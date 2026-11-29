@@ -7,6 +7,19 @@ use tauri_plugin_dialog::DialogExt;
 pub struct BackgroundMode(pub AtomicBool);
 
 #[tauri::command]
+pub fn system_host_os() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "other"
+    }
+}
+
+#[tauri::command]
 pub fn system_autostart_enabled(app: AppHandle) -> Result<bool, String> {
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
 }

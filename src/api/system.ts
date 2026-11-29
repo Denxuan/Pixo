@@ -15,6 +15,7 @@ export type UpdateStatus = {
 };
 
 export const checkForUpdate = () => invoke<UpdateStatus>("system_check_update");
+export const systemHostOs = () => invoke<string>("system_host_os");
 
 export type DataProfile = {
   appDataDir: string;

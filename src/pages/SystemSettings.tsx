@@ -1,8 +1,10 @@
+import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { clipboardSetEnabled, clipboardStatus } from "@/api/clipboard";
 import { screenshotGetSettings, screenshotSetEnabled, screenshotStatus } from "@/api/screenshot";
 import { dockerSetEnabled, dockerStatus } from "@/api/docker";
+import { brewSetEnabled, brewStatus } from "@/api/brew";
 import { sshSetEnabled, sshStatus } from "@/api/ssh";
 import { getAutostart, setAutostart, setBackground, setLauncherShortcut, setTrayIcon } from "@/api/system";
 import ShortcutField from "@/components/clipboard/ShortcutField";
@@ -23,6 +25,7 @@ import SshSettingsPage from "@/pages/SshSettings";
 import { useSettingsStore, useTrayIcon, type Language, type ThemeMode } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { isDesktop } from "@/utils/desktop";
+import { useHostOs } from "@/hooks/useHostOs";
 import { confirmToolChange } from "@/utils/toolToggle";
 
 function VersionCheck({ desktop }: { desktop: boolean }) {
@@ -246,29 +249,56 @@ export default function SystemSettingsPage() {
   const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
   const [sshOn, setSshOn] = useState<boolean | null>(null);
   const [dockerOn, setDockerOn] = useState<boolean | null>(null);
+  const [brewOn, setBrewOn] = useState<boolean | null>(null);
+  const [brewBusy, setBrewBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const desktop = isDesktop();
+  const hostOs = useHostOs();
+  const brewVisible = hostOs === "macos";
 
   useEffect(() => {
     if (!desktop) { setLoading(false); return; }
+    if (hostOs === null) return;
     let alive = true;
-    void Promise.all([getAutostart(), clipboardStatus(), screenshotGetSettings(), sshStatus(), dockerStatus()]).then(([enabled, clipboard, screenshot, ssh, docker]) => {
+    void Promise.all([getAutostart(), clipboardStatus(), screenshotGetSettings(), sshStatus(), dockerStatus(), hostOs === "macos" ? brewStatus() : Promise.resolve(null)]).then(([enabled, clipboard, screenshot, ssh, docker, brew]) => {
       if (!alive) return;
       setAutostartState(enabled);
       setClipboardOn(clipboard.enabled);
       setScreenshotOn(screenshot.enabled);
       setSshOn(ssh.enabled);
       setDockerOn(docker.enabled);
+      setBrewOn(brew?.enabled ?? null);
+      setBrewBusy(brew?.busy ?? false);
     }).catch(() => { if (alive) setError(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [desktop]);
+  }, [desktop, hostOs]);
 
-  async function update(kind: "autostart" | "background" | "clipboard" | "screenshot" | "ssh" | "docker", enabled: boolean) {
+  useEffect(() => {
+    if (!desktop || hostOs !== "macos") return;
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void listen("brew://snapshot", () => {
+      void brewStatus().then((status) => {
+        if (disposed) return;
+        setBrewOn(status.enabled);
+        setBrewBusy(status.busy);
+      }).catch(() => undefined);
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, [desktop, hostOs]);
+
+  async function update(kind: "autostart" | "background" | "clipboard" | "screenshot" | "ssh" | "docker" | "brew", enabled: boolean) {
     setBusy(true);
     setError(false);
     try {
@@ -280,8 +310,10 @@ export default function SystemSettingsPage() {
         setScreenshotOn(next.enabled);
       } else if (kind === "ssh") {
         setSshOn((await sshSetEnabled(enabled)).enabled);
-      } else {
+      } else if (kind === "docker") {
         setDockerOn((await dockerSetEnabled(enabled)).enabled);
+      } else if (kind === "brew") {
+        setBrewOn((await brewSetEnabled(enabled)).enabled);
       }
     } catch { setError(true); }
     finally { setBusy(false); }
@@ -303,6 +335,10 @@ export default function SystemSettingsPage() {
     confirmToolChange(t, "docker", enabled, () => update("docker", enabled));
   }
 
+  function changeBrew(enabled: boolean) {
+    confirmToolChange(t, "brew", enabled, () => update("brew", enabled));
+  }
+
   const { token } = antdTheme.useToken();
   const section = location.pathname === "/settings/clipboard"
     ? "clipboard"
@@ -312,7 +348,9 @@ export default function SystemSettingsPage() {
         ? "ssh"
         : location.pathname === "/settings/docker"
           ? "docker"
-          : location.pathname === "/settings/data"
+          : location.pathname === "/settings/brew" && brewVisible
+            ? "brew"
+            : location.pathname === "/settings/data"
             ? "data"
             : "general";
   const headings = {
@@ -322,6 +360,7 @@ export default function SystemSettingsPage() {
     screenshot: { title: t("zdx.label.system.screenshot"), description: t("zdx.text.screenshot.settingsDescription") },
     ssh: { title: t("zdx.label.system.ssh"), description: t("zdx.text.ssh.settingsDescription") },
     docker: { title: t("zdx.label.system.docker"), description: t("zdx.text.docker.settingsDescription") },
+    brew: { title: t("zdx.label.system.brew"), description: t("zdx.text.brew.settingsDescription") },
   } as const;
   const heading = headings[section];
   const sections = [
@@ -331,6 +370,7 @@ export default function SystemSettingsPage() {
     { key: "screenshot" as const, label: t("zdx.label.system.screenshot"), off: screenshotOn === false },
     { key: "ssh" as const, label: t("zdx.label.system.ssh"), off: sshOn === false },
     { key: "docker" as const, label: t("zdx.label.system.docker"), off: dockerOn === false },
+    ...(brewVisible ? [{ key: "brew" as const, label: t("zdx.label.system.brew"), off: brewOn === false }] : []),
   ];
   const switchDisabled = !desktop || busy;
   const toolCopy = (enabled: boolean | null) => !desktop
@@ -378,6 +418,7 @@ export default function SystemSettingsPage() {
                 <FeatureSwitch label={t("zdx.label.system.screenshotFeature")} description={t("zdx.text.system.screenshotFeature")} checked={screenshotOn === true} disabled={switchDisabled || screenshotOn === null} onChange={changeScreenshot} onConfigure={() => navigate("/settings/screenshot")} />
                 <FeatureSwitch label={t("zdx.label.system.sshFeature")} description={t("zdx.text.system.sshFeature")} checked={sshOn === true} disabled={switchDisabled || sshOn === null} onChange={changeSsh} onConfigure={() => navigate("/settings/ssh")} />
                 <FeatureSwitch label={t("zdx.label.system.dockerFeature")} description={t("zdx.text.system.dockerFeature")} checked={dockerOn === true} disabled={switchDisabled || dockerOn === null} onChange={changeDocker} onConfigure={() => navigate("/settings/docker")} />
+                {brewVisible && <FeatureSwitch label={t("zdx.label.system.brewFeature")} description={t("zdx.text.system.brewFeature")} checked={brewOn === true} disabled={switchDisabled || brewOn === null || brewBusy} onChange={changeBrew} onConfigure={() => navigate("/settings/brew")} />}
               </SettingGroup>
               <SettingGroup title={t("zdx.label.system.startup")}>
                 <SettingRow label={t("zdx.label.system.autostart")} description={t("zdx.text.system.autostart")}>
@@ -435,6 +476,11 @@ export default function SystemSettingsPage() {
               )}
               <DockerSettingsPage />
             </Flex>
+          )}
+          {section === "brew" && desktop && (
+            <SettingGroup>
+              <FeatureSwitch label={t("zdx.label.system.brewFeature")} description={toolCopy(brewOn)} checked={brewOn === true} disabled={switchDisabled || brewOn === null || brewBusy} onChange={changeBrew} />
+            </SettingGroup>
           )}
         </Page>
       </div>

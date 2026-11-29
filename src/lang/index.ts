@@ -27,6 +27,8 @@ function pushTrayLabels() {
       docker: i18n.t("zdx.label.docker.title"),
       openDocker: i18n.t("zdx.label.docker.trayAll"),
       noEndpoints: i18n.t("zdx.text.docker.trayEmpty"),
+      brew: i18n.t("zdx.label.brew.title"),
+      brewCount: i18n.t("zdx.text.clipboard.trayBrew"),
       history: i18n.t("zdx.label.clipboard.openHistory"),
       settings: i18n.t("zdx.label.clipboard.settings"),
       quit: i18n.t("zdx.label.clipboard.quit"),
@@ -37,6 +39,7 @@ function pushTrayLabels() {
       tooltipCapture: i18n.t("zdx.text.clipboard.trayCapture"),
       tooltipSsh: i18n.t("zdx.text.clipboard.traySsh"),
       tooltipDocker: i18n.t("zdx.text.clipboard.trayDocker"),
+      tooltipBrew: i18n.t("zdx.text.clipboard.tooltipBrew"),
     },
   });
 }

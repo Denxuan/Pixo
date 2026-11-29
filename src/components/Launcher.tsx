@@ -2,9 +2,12 @@ import type { InputRef } from "antd";
 
 import { clipboardCopy, clipboardGetSettings, clipboardList, clipboardPasteText, clipboardSetPaused, clipboardShowPanel, clipboardStatus } from "@/api/clipboard";
 import { dockerEndpoints } from "@/api/docker";
+import { brewCached } from "@/api/brew";
 import { screenshotLibrary, screenshotLibraryCopy, screenshotLibraryPin, screenshotPinClipboard, screenshotStart, screenshotStartMode } from "@/api/screenshot";
 import { sshHosts, sshSnippets } from "@/api/ssh";
 import { arrangeLauncherHits, matchCommands, type CommandId } from "@/commands/registry";
+import type { BrewPackage } from "@/types/brew";
+import { launcherPackages } from "@/utils/brewList";
 import type { ClipSummary } from "@/types/clipboard";
 import { isDesktop } from "@/utils/desktop";
 import { clipboardUse, imageCanPin, launcherDetailKey, type LauncherUse } from "@/utils/launcherAction";
@@ -27,6 +30,7 @@ export default function Launcher({
   screenshotOn,
   sshOn,
   dockerOn,
+  brewOn,
   yieldPaste = false,
   onClose,
 }: {
@@ -35,6 +39,7 @@ export default function Launcher({
   screenshotOn: boolean | null;
   sshOn: boolean | null;
   dockerOn: boolean | null;
+  brewOn: boolean | null;
   yieldPaste?: boolean;
   onClose: () => void;
 }) {
@@ -59,7 +64,7 @@ export default function Launcher({
       void load(query);
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [open, query, clipboardOn, screenshotOn, sshOn, dockerOn, yieldPaste]);
+  }, [open, query, clipboardOn, screenshotOn, sshOn, dockerOn, brewOn, yieldPaste]);
 
   async function runCommand(id: CommandId) {
     if (id === "screenshot.capture") await screenshotStart();
@@ -70,6 +75,7 @@ export default function Launcher({
     else if (id === "clipboard.pause") await clipboardSetPaused(true);
     else if (id === "clipboard.resume") await clipboardSetPaused(false);
     else if (id === "settings.open") navigate("/settings");
+    else if (id === "brew.open") navigate("/brew");
     else navigate("/settings/data");
   }
 
@@ -162,6 +168,13 @@ export default function Launcher({
         }
       }).catch(() => undefined));
     }
+    if (brewOn) {
+      tasks.push(brewCached().then((current) => {
+        for (const item of launcherPackages(current.packages, text)) {
+          objects.push(brewHit(item));
+        }
+      }).catch(() => undefined));
+    }
     await Promise.all(tasks);
     if (ticket.current !== current) return;
     objects.unshift(...clips.map((item) => {
@@ -181,6 +194,7 @@ export default function Launcher({
       clipboardOn: clipboardOn === true,
       clipboardPaused: paused,
       screenshotOn: screenshotOn === true,
+      brewOn: brewOn === true,
     }).map((command) => ({
       key: command.id,
       group: t("zdx.label.launcher.actions"),
@@ -190,6 +204,16 @@ export default function Launcher({
     }));
     setHits(arrangeLauncherHits(text, commands, objects));
     setActive(0);
+  }
+
+  function brewHit(item: BrewPackage): Hit {
+    return {
+      key: `brew-${item.id}`,
+      group: t("zdx.label.nav.brew"),
+      title: item.displayName,
+      detail: item.installedVersion,
+      run: () => navigate("/brew", { state: { package: item.id } }),
+    };
   }
 
   async function useClipboard(id: number, use: LauncherUse) {

@@ -1,15 +1,17 @@
 import { clipboardSetEnabled, clipboardStatus } from "@/api/clipboard";
 import { dockerSetEnabled, dockerStatus } from "@/api/docker";
+import { brewSetEnabled, brewStatus } from "@/api/brew";
 import { permissionsOpen, permissionsPrepare, permissionsStatus, type SystemPermission } from "@/api/permissions";
 import { ScreenshotRequestError, openScreenRecordingSettings, screenshotGetSettings, screenshotRequestAccess, screenshotSetEnabled, screenshotStatus } from "@/api/screenshot";
 import { sshSetEnabled, sshStatus } from "@/api/ssh";
 import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
 import { holdPermissionPrompt } from "@/utils/permissionGate";
+import { useHostOs } from "@/hooks/useHostOs";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
-type ToolId = "clipboard" | "screenshot" | "ssh" | "docker";
+type ToolId = "clipboard" | "screenshot" | "ssh" | "docker" | "brew";
 type Step = "tools" | "access" | "ready";
 
 const TOOLS: ToolId[] = ["clipboard", "screenshot", "ssh", "docker"];
@@ -25,27 +27,36 @@ export default function FirstRun() {
     () => true,
   );
   const [step, setStep] = useState<Step>("tools");
-  const [picked, setPicked] = useState<Record<ToolId, boolean>>({ clipboard: false, screenshot: false, ssh: false, docker: false });
+  const [picked, setPicked] = useState<Record<ToolId, boolean>>({ clipboard: false, screenshot: false, ssh: false, docker: false, brew: false });
   const [known, setKnown] = useState(false);
   const [missing, setMissing] = useState<SystemPermission["id"][]>([]);
   const [screenMissing, setScreenMissing] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const desktop = isDesktop();
+  const hostOs = useHostOs();
+  const tools: ToolId[] = hostOs === "macos" ? [...TOOLS, "brew"] : TOOLS;
   const open = desktop && hydrated && !introduced;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || (desktop && hostOs === null)) return;
     let alive = true;
     setKnown(false);
-    void Promise.all([clipboardStatus(), screenshotGetSettings(), sshStatus(), dockerStatus()])
-      .then(([clipboard, screenshot, ssh, docker]) => {
+    void Promise.all([
+      clipboardStatus(),
+      screenshotGetSettings(),
+      sshStatus(),
+      dockerStatus(),
+      hostOs === "macos" ? brewStatus() : Promise.resolve(null),
+    ])
+      .then(([clipboard, screenshot, ssh, docker, brew]) => {
         if (!alive) return;
         setPicked({
           clipboard: clipboard.enabled,
           screenshot: screenshot.enabled,
           ssh: ssh.enabled,
           docker: docker.enabled,
+          brew: brew?.enabled ?? false,
         });
         setKnown(true);
       })
@@ -55,7 +66,7 @@ export default function FirstRun() {
     return () => {
       alive = false;
     };
-  }, [open]);
+  }, [open, hostOs, desktop]);
 
   function finish() {
     holdPermissionPrompt();
@@ -96,6 +107,7 @@ export default function FirstRun() {
       await screenshotSetEnabled(picked.screenshot);
       await sshSetEnabled(picked.ssh);
       await dockerSetEnabled(picked.docker);
+      if (hostOs === "macos") await brewSetEnabled(picked.brew);
       const blocked = await collectAccess();
       setStep(blocked ? "access" : "ready");
     } catch (error) {
@@ -126,7 +138,7 @@ export default function FirstRun() {
       {step === "tools" && (
         <Flex vertical gap={12}>
           <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.tools")}</Typography.Paragraph>
-          {TOOLS.map((id) => (
+          {tools.map((id) => (
             <Checkbox key={id} checked={picked[id]} disabled={!known || busy} onChange={(event) => toggle(id, event.target.checked)}>
               <span className="inline-flex flex-col">
                 <span>{t(`zdx.label.intro.tool.${id}`)}</span>

@@ -79,6 +79,7 @@ export default defineConfig(() => ({
             "CaretRightOutlined",
             "CloudDownloadOutlined",
             "CloudServerOutlined",
+            "CoffeeOutlined",
             "DockerOutlined",
             "EyeOutlined",
             "CopyOutlined",

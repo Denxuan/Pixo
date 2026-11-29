@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod brew;
 mod clipboard;
 mod docker;
 mod panel_anchor;
@@ -11,68 +13,9 @@ mod tray;
 use tauri::window::Color;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if args.iter().any(|arg| arg == "--clipboard-panel") {
-                shortcut::show_panel(app);
-            } else if args.iter().any(|arg| arg == "--screenshot") {
-                screenshot::commands::screenshot_open_capture(app.clone());
-            } else if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }))
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init())
-        .manage(system_settings::BackgroundMode::default())
-        .on_window_event(system_settings::hide_on_close)
-        .setup(|app| {
-            let state = clipboard::initialize(app.handle().clone()).map_err(|error| {
-                eprintln!("clipboard init: {error}");
-                Box::new(error) as Box<dyn std::error::Error>
-            })?;
-            app.manage(state);
-            if let Ok(screenshot) = screenshot::initialize(app.handle().clone()) {
-                app.manage(screenshot);
-            } else {
-                eprintln!("screenshot init failed");
-            }
-            if let Ok(ssh) = ssh::initialize(app.handle().clone()) {
-                app.manage(ssh);
-            } else {
-                eprintln!("ssh init failed");
-            }
-            if let Ok(docker) = docker::initialize(app.handle().clone()) {
-                app.manage(docker);
-            } else {
-                eprintln!("docker init failed");
-            }
-            #[cfg(target_os = "macos")]
-            if let Err(error) = shortcut::prepare_panel(app.handle()) {
-                eprintln!("clipboard panel: {error}");
-            }
-            if let Err(error) = tray::install(app.handle()) {
-                eprintln!("clipboard tray: {error}");
-            }
-            ensure_main_window(app.handle())?;
-            if std::env::args().any(|arg| arg == "--clipboard-panel") {
-                shortcut::show_panel(app.handle());
-                permissions::prepare();
-            }
-            if std::env::args().any(|arg| arg == "--screenshot") {
-                screenshot::commands::screenshot_open_capture(app.handle().clone());
-            }
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
+macro_rules! shared_commands {
+    ($($extra:path),* $(,)?) => {
+        tauri::generate_handler![
             clipboard::commands::clipboard_list,
             clipboard::commands::clipboard_get,
             clipboard::commands::clipboard_image,
@@ -251,7 +194,99 @@ pub fn run() {
             docker::commands::docker_compose_remove,
             docker::commands::docker_compose_file,
             docker::commands::docker_compose_logs,
-        ])
+            system_settings::system_host_os,
+            $($extra),*
+        ]
+    };
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|arg| arg == "--clipboard-panel") {
+                shortcut::show_panel(app);
+            } else if args.iter().any(|arg| arg == "--screenshot") {
+                screenshot::commands::screenshot_open_capture(app.clone());
+            } else if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(system_settings::BackgroundMode::default())
+        .on_window_event(system_settings::hide_on_close)
+        .setup(|app| {
+            let state = clipboard::initialize(app.handle().clone()).map_err(|error| {
+                eprintln!("clipboard init: {error}");
+                Box::new(error) as Box<dyn std::error::Error>
+            })?;
+            app.manage(state);
+            if let Ok(screenshot) = screenshot::initialize(app.handle().clone()) {
+                app.manage(screenshot);
+            } else {
+                eprintln!("screenshot init failed");
+            }
+            if let Ok(ssh) = ssh::initialize(app.handle().clone()) {
+                app.manage(ssh);
+            } else {
+                eprintln!("ssh init failed");
+            }
+            if let Ok(docker) = docker::initialize(app.handle().clone()) {
+                app.manage(docker);
+            } else {
+                eprintln!("docker init failed");
+            }
+            #[cfg(target_os = "macos")]
+            if let Ok(brew) = brew::initialize(app.handle().clone()) {
+                app.manage(brew);
+                brew::warm(app.handle());
+            } else {
+                eprintln!("brew init failed");
+            }
+            #[cfg(target_os = "macos")]
+            if let Err(error) = shortcut::prepare_panel(app.handle()) {
+                eprintln!("clipboard panel: {error}");
+            }
+            if let Err(error) = tray::install(app.handle()) {
+                eprintln!("clipboard tray: {error}");
+            }
+            ensure_main_window(app.handle())?;
+            if std::env::args().any(|arg| arg == "--clipboard-panel") {
+                shortcut::show_panel(app.handle());
+                permissions::prepare();
+            }
+            if std::env::args().any(|arg| arg == "--screenshot") {
+                screenshot::commands::screenshot_open_capture(app.handle().clone());
+            }
+            Ok(())
+        });
+    #[cfg(target_os = "macos")]
+    let builder = builder.invoke_handler(shared_commands![
+        brew::commands::brew_status,
+        brew::commands::brew_set_enabled,
+        brew::commands::brew_snapshot,
+        brew::commands::brew_cached,
+        brew::commands::brew_check_updates,
+        brew::commands::brew_search,
+        brew::commands::brew_install,
+        brew::commands::brew_upgrade,
+        brew::commands::brew_upgrade_all,
+        brew::commands::brew_uninstall,
+        brew::commands::brew_pin,
+        brew::commands::brew_open,
+    ]);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.invoke_handler(shared_commands![]);
+
+    builder
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

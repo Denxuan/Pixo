@@ -1,8 +1,11 @@
 import { clipboardStatus } from "@/api/clipboard";
 import { dockerStatus } from "@/api/docker";
+import { brewStatus } from "@/api/brew";
 import { screenshotGetSettings } from "@/api/screenshot";
 import { sshStatus } from "@/api/ssh";
+import { systemHostOs } from "@/api/system";
 import AppShell from "@/layout/AppShell";
+import BrewPage from "@/pages/Brew";
 import ClipboardPage from "@/pages/Clipboard";
 import DockerPage from "@/pages/Docker";
 import ScreenshotPage from "@/pages/Screenshot";
@@ -22,15 +25,23 @@ function HomeRedirect() {
         alive = false;
       };
     }
-    void Promise.all([clipboardStatus(), screenshotGetSettings(), sshStatus(), dockerStatus()])
-      .then(([clipboard, screenshot, ssh, docker]) => {
+    void systemHostOs()
+      .then(async (host) => {
+        const [clipboard, screenshot, ssh, docker] = await Promise.all([
+          clipboardStatus(),
+          screenshotGetSettings(),
+          sshStatus(),
+          dockerStatus(),
+        ]);
+        const brew = host === "macos" ? await brewStatus().catch(() => ({ enabled: false })) : null;
         if (!alive) return;
         navigate(homeForTools({
           clipboard: clipboard.enabled,
           screenshot: screenshot.enabled,
           ssh: ssh.enabled,
           docker: docker.enabled,
-        }) ?? "/settings", { replace: true });
+          brew: host === "macos" ? (brew?.enabled ?? false) : null,
+        }, host) ?? "/settings", { replace: true });
       })
       .catch(() => {
         if (alive) navigate("/settings", { replace: true });
@@ -53,6 +64,7 @@ export default function AppRouter() {
           <Route path="/screenshot" element={<ScreenshotPage />} />
           <Route path="/ssh" element={<SshPage />} />
           <Route path="/docker" element={<DockerPage />} />
+          <Route path="/brew" element={<BrewPage />} />
           <Route path="/clipboard/settings" element={<Navigate to="/settings/clipboard" replace />} />
           <Route path="/settings/:section?" element={<SystemSettingsPage />} />
           <Route path="*" element={<HomeRedirect />} />

@@ -25,6 +25,7 @@ declare global {
   const CloudDownloadOutlined: typeof import('@ant-design/icons').CloudDownloadOutlined
   const CloudServerOutlined: typeof import('@ant-design/icons').CloudServerOutlined
   const CodeOutlined: typeof import('@ant-design/icons').CodeOutlined
+  const CoffeeOutlined: typeof import('@ant-design/icons').CoffeeOutlined
   const ColumnHeightOutlined: typeof import('@ant-design/icons').ColumnHeightOutlined
   const ConfigProvider: typeof import('antd').ConfigProvider
   const CopyOutlined: typeof import('@ant-design/icons').CopyOutlined

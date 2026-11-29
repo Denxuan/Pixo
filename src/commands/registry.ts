@@ -7,13 +7,15 @@ export type CommandId =
   | "clipboard.pause"
   | "clipboard.resume"
   | "settings.open"
-  | "settings.data";
+  | "settings.data"
+  | "brew.open";
 
 export type CommandContext = {
   query: string;
   clipboardOn: boolean;
   clipboardPaused: boolean;
   screenshotOn: boolean;
+  brewOn: boolean;
 };
 
 export type CommandDef = {
@@ -87,6 +89,13 @@ const COMMANDS: CommandDef[] = [
     detailKey: "zdx.text.launcher.data",
     keywords: ["数据", "隐私", "导出", "data", "privacy", "export"],
     when: () => true,
+  },
+  {
+    id: "brew.open",
+    titleKey: "zdx.label.launcher.brew",
+    detailKey: "zdx.text.launcher.brew",
+    keywords: ["brew", "homebrew", "软件"],
+    when: (context) => context.brewOn,
   },
 ];
 

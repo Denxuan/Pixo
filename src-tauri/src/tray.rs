@@ -35,7 +35,15 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let icon = TrayIconBuilder::with_id("clipboard-status")
         .icon(glyph_image(glyph_for(enabled, paused)))
         .icon_as_template(cfg!(target_os = "macos"))
-        .tooltip(tooltip_for(&labels, enabled, paused, false, 0, 0))
+        .tooltip(tooltip_for(
+            &labels,
+            enabled,
+            paused,
+            false,
+            0,
+            0,
+            brew_menu(app).unwrap_or(0),
+        ))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|icon, event| match event {
@@ -79,6 +87,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let _ = app.listen("ssh://sessions", move |_| refresh(&handle));
     let handle = app.clone();
     let _ = app.listen("docker://links", move |_| refresh(&handle));
+    let handle = app.clone();
+    let _ = app.listen("brew://enabled", move |_| refresh(&handle));
+    let handle = app.clone();
+    let _ = app.listen("brew://snapshot", move |_| refresh(&handle));
     let handle = app.clone();
     let _ = app.listen("screenshot://record", move |_| refresh(&handle));
     Ok(())
@@ -154,6 +166,10 @@ pub struct TrayLabels {
     open_docker: String,
     #[serde(default = "default_no_endpoints_label")]
     no_endpoints: String,
+    #[serde(default = "default_brew_label")]
+    brew: String,
+    #[serde(default = "default_brew_count_label")]
+    brew_count: String,
     history: String,
     settings: String,
     quit: String,
@@ -169,6 +185,8 @@ pub struct TrayLabels {
     tooltip_ssh: String,
     #[serde(default)]
     tooltip_docker: String,
+    #[serde(default)]
+    tooltip_brew: String,
 }
 
 impl Default for TrayLabels {
@@ -192,6 +210,8 @@ impl Default for TrayLabels {
             docker: default_docker_label(),
             open_docker: default_open_docker_label(),
             no_endpoints: default_no_endpoints_label(),
+            brew: default_brew_label(),
+            brew_count: default_brew_count_label(),
             history: "打开全部历史".into(),
             settings: "设置".into(),
             quit: "退出 Pixo".into(),
@@ -202,8 +222,17 @@ impl Default for TrayLabels {
             tooltip_capture: "正在录屏".into(),
             tooltip_ssh: "SSH {count}".into(),
             tooltip_docker: "Docker {count}".into(),
+            tooltip_brew: "Homebrew {count}".into(),
         }
     }
+}
+
+fn default_brew_label() -> String {
+    "Homebrew".into()
+}
+
+fn default_brew_count_label() -> String {
+    "Homebrew · {count}".into()
 }
 
 fn default_screenshot_label() -> String {
@@ -381,6 +410,11 @@ fn on_menu(app: &AppHandle, event: &MenuEvent) {
                 shortcut::present_tool(app, "/docker", None);
             }
         }
+        MenuAction::OpenBrew => {
+            if brew_menu(app).is_some() {
+                shortcut::present_tool(app, "/brew", None);
+            }
+        }
         MenuAction::OpenEndpoint(id) => {
             if crate::docker::menu_endpoints(app).0 {
                 shortcut::present_tool(app, "/docker", Some(id));
@@ -459,6 +493,7 @@ fn refresh(app: &AppHandle) {
         crate::screenshot::capture_active(),
         crate::ssh::live_sessions(app),
         crate::docker::live_links(app),
+        brew_menu(app).unwrap_or(0),
     )));
     if let Ok(menu) = build_menu(app, &labels) {
         let _ = host.icon.set_menu(Some(menu));
@@ -476,6 +511,7 @@ enum MenuAction {
     OpenShots,
     OpenHosts,
     OpenDocker,
+    OpenBrew,
     CopyShot(i64),
     OpenHost(i64),
     OpenEndpoint(i64),
@@ -515,6 +551,7 @@ fn menu_action(id: &str) -> MenuAction {
         "tray-shots-open" => MenuAction::OpenShots,
         "tray-hosts-open" => MenuAction::OpenHosts,
         "tray-docker-open" => MenuAction::OpenDocker,
+        "tray-brew" => MenuAction::OpenBrew,
         "tray-history" => MenuAction::History,
         "tray-settings" => MenuAction::Settings,
         "tray-quit" => MenuAction::Quit,
@@ -531,6 +568,7 @@ enum TrayEntry {
     Shots,
     Hosts,
     Endpoints,
+    Brew,
     ToolGap,
     QuitGap,
     Pause,
@@ -540,7 +578,13 @@ enum TrayEntry {
     Quit,
 }
 
-fn tray_entries(clipboard: bool, screenshot: bool, ssh: bool, docker: bool) -> Vec<TrayEntry> {
+fn tray_entries(
+    clipboard: bool,
+    screenshot: bool,
+    ssh: bool,
+    docker: bool,
+    brew: bool,
+) -> Vec<TrayEntry> {
     let mut entries = Vec::new();
     if screenshot {
         entries.push(TrayEntry::Capture);
@@ -555,7 +599,10 @@ fn tray_entries(clipboard: bool, screenshot: bool, ssh: bool, docker: bool) -> V
     if docker {
         entries.push(TrayEntry::Endpoints);
     }
-    let other_tools = screenshot || ssh || docker;
+    if brew {
+        entries.push(TrayEntry::Brew);
+    }
+    let other_tools = screenshot || ssh || docker || brew;
     if other_tools && clipboard {
         entries.push(TrayEntry::ToolGap);
     }
@@ -586,6 +633,8 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
     let shots_on = crate::screenshot::commands::screenshot_is_enabled(app);
     let (hosts_on, hosts) = crate::ssh::menu_hosts(app);
     let (docker_on, endpoints) = crate::docker::menu_endpoints(app);
+    let brew_count = brew_menu(app);
+    let brew_on = brew_count.is_some();
     let shots = if shots_on {
         crate::screenshot::commands::screenshot_menu_shots(app)
     } else {
@@ -623,6 +672,13 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
     let shot_menu = shot_submenu(app, labels, true, &shots)?;
     let host_menu = host_submenu(app, labels, true, &hosts)?;
     let endpoint_menu = endpoint_submenu(app, labels, true, &endpoints)?;
+    let brew_item = MenuItem::with_id(
+        app,
+        "tray-brew",
+        brew_item_label(labels, brew_count.unwrap_or(0)),
+        true,
+        None::<&str>,
+    )?;
     let pause = MenuItem::with_id(
         app,
         "tray-record",
@@ -656,7 +712,7 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
         entries.push(&show);
         entries.push(&gap_show);
     }
-    for entry in tray_entries(enabled, shots_on, hosts_on, docker_on) {
+    for entry in tray_entries(enabled, shots_on, hosts_on, docker_on, brew_on) {
         match entry {
             TrayEntry::Capture => entries.push(&capture),
             TrayEntry::RecordScreen => entries.push(&record_screen),
@@ -665,6 +721,7 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
             TrayEntry::Shots => entries.push(&shot_menu),
             TrayEntry::Hosts => entries.push(&host_menu),
             TrayEntry::Endpoints => entries.push(&endpoint_menu),
+            TrayEntry::Brew => entries.push(&brew_item),
             TrayEntry::ToolGap => entries.push(&gap_tools),
             TrayEntry::QuitGap => entries.push(&gap_quit),
             TrayEntry::Pause => entries.push(&pause),
@@ -827,6 +884,26 @@ fn menu_text(value: &str) -> String {
     text
 }
 
+fn brew_item_label(labels: &TrayLabels, count: u32) -> String {
+    if count == 0 {
+        text_or(&labels.brew, &default_brew_label())
+    } else {
+        text_or(&labels.brew_count, &default_brew_count_label()).replace("{count}", &count.to_string())
+    }
+}
+
+fn brew_menu(app: &AppHandle) -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::brew::menu_count(app)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
 fn record_label(labels: &TrayLabels, enabled: bool, paused: bool) -> String {
     if !enabled {
         labels.enable.clone()
@@ -844,6 +921,7 @@ fn tooltip_for(
     capture: bool,
     ssh: usize,
     docker: usize,
+    brew: u32,
 ) -> String {
     let base = if !enabled {
         labels.tooltip_disabled.clone()
@@ -864,6 +942,12 @@ fn tooltip_for(
         parts.push(
             text_or(&labels.tooltip_docker, "Docker {count}")
                 .replace("{count}", &docker.to_string()),
+        );
+    }
+    if brew > 0 {
+        parts.push(
+            text_or(&labels.tooltip_brew, "Homebrew {count}")
+                .replace("{count}", &brew.to_string()),
         );
     }
     if parts.is_empty() {
@@ -1327,7 +1411,10 @@ fn dist_to_segment(px: f64, py: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f64 
 
 #[cfg(test)]
 mod tests {
-    use super::{Glyph, TrayEntry, TrayMark, glyph_alpha, main_request_path, tray_entries};
+    use super::{
+        Glyph, TrayEntry, TrayLabels, TrayMark, brew_item_label, glyph_alpha, main_request_path,
+        tray_entries,
+    };
 
     #[test]
     fn paused_slash_appears_only_on_the_paused_icon() {
@@ -1434,6 +1521,10 @@ mod tests {
             super::MenuAction::OpenDocker
         ));
         assert!(matches!(
+            super::menu_action("tray-brew"),
+            super::MenuAction::OpenBrew
+        ));
+        assert!(matches!(
             super::menu_action("tray-endpoint-3"),
             super::MenuAction::OpenEndpoint(3)
         ));
@@ -1463,8 +1554,15 @@ mod tests {
     }
 
     #[test]
+    fn brew_menu_hides_a_zero_count() {
+        let labels = TrayLabels::default();
+        assert_eq!(brew_item_label(&labels, 0), "Homebrew");
+        assert_eq!(brew_item_label(&labels, 3), "Homebrew · 3");
+    }
+
+    #[test]
     fn a_turned_off_tool_leaves_the_tray() {
-        let clipboard_off = tray_entries(false, true, true, true);
+        let clipboard_off = tray_entries(false, true, true, true, false);
         assert!(!clipboard_off.contains(&TrayEntry::Pause));
         assert!(!clipboard_off.contains(&TrayEntry::Ignore));
         assert!(!clipboard_off.contains(&TrayEntry::History));
@@ -1473,8 +1571,10 @@ mod tests {
         assert!(clipboard_off.contains(&TrayEntry::Ocr));
         assert!(clipboard_off.contains(&TrayEntry::Hosts));
         assert!(clipboard_off.contains(&TrayEntry::Endpoints));
+        assert!(!clipboard_off.contains(&TrayEntry::Brew));
+        assert!(tray_entries(false, false, false, false, true).contains(&TrayEntry::Brew));
         assert_eq!(
-            tray_entries(true, false, false, false),
+            tray_entries(true, false, false, false, false),
             vec![
                 TrayEntry::Pause,
                 TrayEntry::Ignore,
@@ -1485,7 +1585,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            tray_entries(false, false, false, false),
+            tray_entries(false, false, false, false, false),
             vec![TrayEntry::Settings, TrayEntry::Quit]
         );
     }
@@ -1546,12 +1646,16 @@ mod tests {
     fn tooltip_puts_live_work_ahead_of_the_clipboard_state() {
         let labels = super::TrayLabels::default();
         assert_eq!(
-            super::tooltip_for(&labels, true, false, false, 0, 0),
+            super::tooltip_for(&labels, true, false, false, 0, 0, 0),
             "正在记录剪贴板"
         );
         assert_eq!(
-            super::tooltip_for(&labels, false, false, true, 2, 1),
+            super::tooltip_for(&labels, false, false, true, 2, 1, 0),
             "正在录屏 · SSH 2 · Docker 1 · 剪贴板记录未开启"
+        );
+        assert_eq!(
+            super::tooltip_for(&labels, false, false, true, 2, 1, 3),
+            "正在录屏 · SSH 2 · Docker 1 · Homebrew 3 · 剪贴板记录未开启"
         );
     }
 }

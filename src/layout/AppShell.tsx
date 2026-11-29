@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 
 import { clipboardStatus, takeClipboardMainRequest } from "@/api/clipboard";
+import { brewStatus } from "@/api/brew";
 import { dockerStatus } from "@/api/docker";
 import { screenshotGetSettings } from "@/api/screenshot";
 import { sshStatus } from "@/api/ssh";
@@ -12,6 +13,7 @@ import type { ClipboardStatus } from "@/types/clipboard";
 import Kbd from "@/components/Kbd";
 import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
+import { useHostOs } from "@/hooks/useHostOs";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
 const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -24,8 +26,8 @@ function mainWindowPath(path: string) {
   const clean = path.split("?")[0];
   if (clean === "/settings" || clean === "/settings/clipboard" || clean === "/settings/screenshot") return clean;
   if (clean === "/clipboard/settings") return "/settings/clipboard";
-  if (clean === "/settings/ssh" || clean === "/settings/docker" || clean === "/settings/data") return clean;
-  if (clean === "/clipboard" || clean === "/screenshot" || clean === "/ssh" || clean === "/docker") return clean;
+  if (clean === "/settings/ssh" || clean === "/settings/docker" || clean === "/settings/brew" || clean === "/settings/data") return clean;
+  if (clean === "/clipboard" || clean === "/screenshot" || clean === "/ssh" || clean === "/docker" || clean === "/brew") return clean;
   return "/clipboard";
 }
 
@@ -77,6 +79,8 @@ export default function AppShell() {
   const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
   const [sshOn, setSshOn] = useState<boolean | null>(null);
   const [dockerOn, setDockerOn] = useState<boolean | null>(null);
+  const [brewOn, setBrewOn] = useState<boolean | null>(null);
+  const hostOs = useHostOs();
   const reduceMotion = useSyncExternalStore(subscribeMotion, () => motionQuery.matches);
   const onSettings = location.pathname.startsWith("/settings");
   const selected = location.pathname.startsWith("/screenshot")
@@ -85,23 +89,28 @@ export default function AppShell() {
       ? "ssh"
       : location.pathname.startsWith("/docker")
         ? "docker"
-        : location.pathname.startsWith("/clipboard")
+        : location.pathname.startsWith("/brew")
+          ? "brew"
+          : location.pathname.startsWith("/clipboard")
         ? "clipboard"
         : "";
   const clipboardItem = { key: "clipboard", icon: <HistoryOutlined />, label: t("zdx.label.nav.clipboard") };
   const screenshotItem = { key: "screenshot", icon: <ScreenshotNavIcon />, label: t("zdx.label.nav.screenshot") };
   const sshItem = { key: "ssh", icon: <CloudServerOutlined />, label: t("zdx.label.nav.ssh") };
   const dockerItem = { key: "docker", icon: <DockerOutlined />, label: t("zdx.label.nav.docker") };
+  const brewItem = { key: "brew", icon: <CoffeeOutlined />, label: t("zdx.label.nav.brew") };
   const stays = (tool: string) => location.pathname === `/${tool}` || location.pathname.startsWith(`/${tool}/`);
   const showClipboard = !isDesktop() || clipboardOn !== false || stays("clipboard");
   const showScreenshot = !isDesktop() || screenshotOn !== false || stays("screenshot");
   const showSsh = !isDesktop() || sshOn !== false || stays("ssh");
   const showDocker = !isDesktop() || dockerOn !== false || stays("docker");
+  const showBrew = hostOs === "macos" && (brewOn !== false || stays("brew"));
   const navItems = [
     ...(showClipboard ? [clipboardItem] : []),
     ...(showScreenshot ? [screenshotItem] : []),
     ...(showSsh ? [sshItem] : []),
     ...(showDocker ? [dockerItem] : []),
+    ...(showBrew ? [brewItem] : []),
   ];
 
   useEffect(() => {
@@ -157,6 +166,11 @@ export default function AppShell() {
     void dockerStatus().then((status) => {
       if (!disposed) setDockerOn(status.enabled);
     }).catch(() => undefined);
+    if (hostOs === "macos") {
+      void brewStatus().then((status) => {
+        if (!disposed) setBrewOn(status.enabled);
+      }).catch(() => undefined);
+    }
     void listen<ClipboardStatus>("clipboard://status", (event) => {
       setClipboardOn(event.payload.enabled);
     }).then((unlisten) => {
@@ -183,17 +197,27 @@ export default function AppShell() {
       if (disposed) unlisten();
       else stopDocker = unlisten;
     });
+    let stopBrew: (() => void) | undefined;
+    if (hostOs === "macos") {
+      void listen<boolean>("brew://enabled", (event) => {
+        setBrewOn(event.payload);
+      }).then((unlisten) => {
+        if (disposed) unlisten();
+        else stopBrew = unlisten;
+      });
+    }
     return () => {
       disposed = true;
       stopStatus?.();
       stopScreenshot?.();
       stopSsh?.();
       stopDocker?.();
+      stopBrew?.();
     };
-  }, []);
+  }, [hostOs]);
 
   useEffect(() => {
-    const onTool = location.pathname === "/ssh" || location.pathname.startsWith("/ssh/") || location.pathname === "/docker" || location.pathname.startsWith("/docker/");
+    const onTool = location.pathname === "/ssh" || location.pathname.startsWith("/ssh/") || location.pathname === "/docker" || location.pathname.startsWith("/docker/") || location.pathname === "/brew" || location.pathname.startsWith("/brew/");
     if (onTool) {
       setCollapsed((value) => {
         if (!value) collapsedByTool.current = true;
@@ -241,6 +265,7 @@ export default function AppShell() {
               if (key === "screenshot") navigate("/screenshot");
               if (key === "ssh") navigate("/ssh");
               if (key === "docker") navigate("/docker");
+              if (key === "brew") navigate("/brew");
             }}
             items={collapsed ? navItems : [{ type: "group", label: t("zdx.label.nav.tools"), children: navItems }]}
           />
@@ -283,6 +308,7 @@ export default function AppShell() {
         screenshotOn={screenshotOn}
         sshOn={sshOn}
         dockerOn={dockerOn}
+        brewOn={hostOs === "macos" ? brewOn : false}
         yieldPaste={launcherYield}
         onClose={() => { setLauncherYield(false); setLauncherOpen(false); }}
       />

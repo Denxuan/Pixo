@@ -19,6 +19,7 @@
         "screenshot": "截图",
         "ssh": "SSH",
         "docker": "Docker",
+        "brew": "Homebrew",
         "collapse": "收起菜单",
         "expand": "展开菜单"
       },
@@ -540,6 +541,36 @@
         "registryPassword": "仓库密码",
         "rememberRegistry": "记住仓库密码"
       },
+      "brew": {
+        "title": "Homebrew",
+        "enable": "启用 Homebrew",
+        "disable": "关闭 Homebrew",
+        "check": "检查更新",
+        "update": "更新",
+        "updateAll": "全部更新",
+        "install": "安装",
+        "uninstall": "卸载",
+        "pin": "钉住",
+        "unpin": "取消钉住",
+        "pinned": "已钉住",
+        "pulledIn": "依赖带入",
+        "expand": "展开依赖",
+        "collapse": "收起依赖",
+        "open": "打开",
+        "installDocs": "查看安装说明",
+        "all": "全部",
+        "formula": "命令行",
+        "cask": "图形",
+        "updatable": "可更新",
+        "selfUpdating": "自己会更新",
+        "installed": "已安装",
+        "available": "可安装",
+        "cancel": "取消",
+        "kind": {
+          "formula": "命令行",
+          "cask": "图形"
+        }
+      },
       "system": {
         "title": "设置",
         "general": "常规",
@@ -551,8 +582,10 @@
         "screenshotFeature": "截图",
         "sshFeature": "SSH",
         "dockerFeature": "Docker",
+        "brewFeature": "Homebrew",
         "ssh": "SSH",
         "docker": "Docker",
+        "brew": "Homebrew",
         "session": "当前会话",
         "launcher": "搜索快捷键",
         "trayIcon": "任务栏图标",
@@ -606,7 +639,8 @@
           "clipboard": "剪贴板",
           "screenshot": "截图",
           "ssh": "SSH",
-          "docker": "Docker"
+          "docker": "Docker",
+          "brew": "Homebrew"
         }
       },
       "launcher": {
@@ -621,7 +655,8 @@
         "pause": "暂停记录",
         "resume": "继续记录",
         "settings": "打开设置",
-        "data": "打开数据说明"
+        "data": "打开数据说明",
+        "brew": "打开 Homebrew"
       }
     },
     "text": {
@@ -645,7 +680,8 @@
         "pause": "暂停监听剪贴板",
         "resume": "继续监听剪贴板",
         "settings": "主题、工具开关和快捷键",
-        "data": "数据位置、保留和导出"
+        "data": "数据位置、保留和导出",
+        "brew": "打开已安装的 Homebrew 软件"
       },
       "permission": {
         "intro": "Pixo 需要这些权限才能记录剪贴板、把快速面板放在输入框旁边，并接收键盘。应用会把自己加入系统设置的列表。开关只能由你打开。",
@@ -671,6 +707,8 @@
         "trayCapture": "正在录屏",
         "traySsh": "SSH {count}",
         "trayDocker": "Docker {count}",
+        "trayBrew": "Homebrew · {count}",
+        "tooltipBrew": "Homebrew {count}",
         "loading": "正在加载记录。",
         "copied": "已复制",
         "pasted": "已粘贴",
@@ -757,6 +795,7 @@
         "screenshotFeature": "截图和录屏。关闭后快捷键停止，并从左侧工具栏收起。",
         "sshFeature": "连接远程主机。关闭后会断开当前会话，并从左侧工具栏收起。",
         "dockerFeature": "查看本机或远程的容器。关闭后会断开连接，并从左侧工具栏收起。",
+        "brewFeature": "查看这台 Mac 上 Homebrew 已安装的软件，并标出可以更新的。关闭后从左侧工具栏收起。",
         "versionCurrent": "当前版本 {{version}}",
         "versionHelp": "版本号来自当前安装的构建。发布时由 GitHub 标签写入，检查更新会对照最新发布。",
         "updateTitle": "发现新版本",
@@ -899,7 +938,7 @@
         }
       },
       "intro": {
-        "tools": "四个工具默认都关闭。勾选的会在这一步打开，没勾的保持关闭。数据只留在这台电脑上。",
+        "tools": "这些工具默认都关闭。勾选的会在这一步打开，没勾的保持关闭。数据只留在这台电脑上。",
         "access": "只申请刚才勾选的工具需要的权限。开关要你自己在系统设置里打开。",
         "ready": "按 {{shortcut}} 打开搜索。里面可以找到记录和主机，也可以直接开始截图或暂停剪贴板。",
         "needScreen": "还没有屏幕录制权限。允许 Pixo 后，截图和录屏才能开始。",
@@ -908,7 +947,8 @@
           "clipboard": "在本机记下复制过的文本、图片和文件路径。",
           "screenshot": "框选、标注、录屏，结果保存在这台电脑上。",
           "ssh": "连接远程主机，打开终端，并传输文件。",
-          "docker": "管理本机或远端的 Docker、Podman 引擎。"
+          "docker": "管理本机或远端的 Docker、Podman 引擎。",
+          "brew": "查看这台 Mac 上 Homebrew 已安装的命令行工具和图形应用，并标出可以更新的。"
         }
       },
       "ssh": {
@@ -1219,6 +1259,55 @@
           "symlink": "这一项包含符号链接，没有复制。",
           "unknown": "操作没有完成，请稍后再试。"
         }
+      },
+      "brew": {
+        "description": "查看这台 Mac 上 Homebrew 已安装的命令行工具和图形应用。",
+        "settingsDescription": "只使用这台 Mac 上已经安装的 Homebrew。没有安装时，可以打开官网的安装说明。",
+        "desktopOnly": "Homebrew 只能在 Pixo 的 Mac 版中使用。",
+        "disabled": "Homebrew 还没有启用。",
+        "missing": "这台 Mac 上没有找到 Homebrew。",
+        "missingHelp": "Pixo 只查找 /opt/homebrew 和 /usr/local 里的 Homebrew，不会替你安装。",
+        "localHint": "版本来自本机已有的 Homebrew 目录。检查更新才会联网。",
+        "treeHint": "顶层是没有被其他已安装软件依赖的项目。下一层是它直接依赖的软件。",
+        "checkedAt": "最近一次读取：{{time}}",
+        "emptyInstalled": "还没有通过 Homebrew 安装软件。",
+        "noMatch": "已安装的软件里没有匹配的名字。",
+        "emptyUpdatable": "现在没有需要由 Homebrew 更新的软件。",
+        "emptySearch": "没有找到可以安装的软件。",
+        "updateAllTitle": "更新全部可更新的软件",
+        "updateAllBody": "这会升级当前可以更新的软件。自己会更新的应用和已钉住的软件不会被升上去。",
+        "uninstallTitle": "卸载 {{name}}",
+        "uninstallBody": "这会从 Homebrew 里卸掉它。应用自己留下的数据不会清除。",
+        "enableTitle": "启用 Homebrew",
+        "enableBody": "Pixo 会读取这台 Mac 上已有的 Homebrew，列出已安装的软件，并在你确认后安装、更新或卸载。软件清单不会上传。",
+        "disableTitle": "关闭 Homebrew",
+        "disableBody": "关闭后隐藏入口和托盘项。已经在进行的 Homebrew 操作会继续跑完。",
+        "passwordPrompt": "Pixo 需要你的密码，才能让 Homebrew 完成这次更改。",
+        "phase": {
+          "reading": "正在读取本机的 Homebrew 目录。",
+          "checking": "正在检查 Homebrew 的更新。",
+          "installing": "正在安装。",
+          "upgrading": "正在更新。",
+          "uninstalling": "正在卸载。",
+          "searching": "正在搜索。",
+          "pinning": "正在更改钉住状态。"
+        },
+        "error": {
+          "missing": "这台 Mac 上没有找到 Homebrew。",
+          "busy": "Homebrew 正在忙，请等这次操作结束。",
+          "not_installed": "这个软件不在当前列表里。",
+          "pinned": "这个软件已钉住，不会被更新。",
+          "no_app": "这个软件没有可以打开的应用。",
+          "sudo_cancelled": "已取消管理员密码。",
+          "sudo_required": "这次操作需要管理员密码，但没有完成授权。",
+          "update_failed": "检查更新没有完成。{{detail}}",
+          "brew_failed": "Homebrew 没有完成这次操作。{{detail}}",
+          "disabled": "Homebrew 还没有启用。",
+          "invalid_input": "这个名字无法交给 Homebrew。",
+          "storage": "本机设置暂时无法保存。",
+          "desktop_only": "Homebrew 只能在 Pixo 的 Mac 版中使用。",
+          "unknown": "操作没有完成，请稍后再试。"
+        }
       }
     },
     "placeholder": {
@@ -1280,6 +1369,9 @@
         "composeDirectory": "/opt/my-project",
         "choose": "请选择",
         "composeYaml": "services:\n  web:\n    image: nginx:latest\n    ports:\n      - \"8080:80\""
+      },
+      "brew": {
+        "search": "搜索已安装或可安装的软件"
       },
       "launcher": {
         "query": "搜索剪贴板、主机、连接或截图"

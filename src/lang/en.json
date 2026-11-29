@@ -19,6 +19,7 @@
         "screenshot": "Screenshot",
         "ssh": "SSH",
         "docker": "Docker",
+        "brew": "Homebrew",
         "collapse": "Collapse menu",
         "expand": "Expand menu"
       },
@@ -540,6 +541,36 @@
         "registryPassword": "Registry password",
         "rememberRegistry": "Remember registry password"
       },
+      "brew": {
+        "title": "Homebrew",
+        "enable": "Turn on Homebrew",
+        "disable": "Turn off Homebrew",
+        "check": "Check for updates",
+        "update": "Update",
+        "updateAll": "Update all",
+        "install": "Install",
+        "uninstall": "Uninstall",
+        "pin": "Pin",
+        "unpin": "Unpin",
+        "pinned": "Pinned",
+        "pulledIn": "Pulled in",
+        "expand": "Show dependencies",
+        "collapse": "Hide dependencies",
+        "open": "Open",
+        "installDocs": "Install instructions",
+        "all": "All",
+        "formula": "Command line",
+        "cask": "Apps",
+        "updatable": "Can update",
+        "selfUpdating": "Updates itself",
+        "installed": "Installed",
+        "available": "Available to install",
+        "cancel": "Cancel",
+        "kind": {
+          "formula": "Command line",
+          "cask": "App"
+        }
+      },
       "system": {
         "title": "Settings",
         "general": "General",
@@ -551,8 +582,10 @@
         "screenshotFeature": "Screenshot",
         "sshFeature": "SSH",
         "dockerFeature": "Docker",
+        "brewFeature": "Homebrew",
         "ssh": "SSH",
         "docker": "Docker",
+        "brew": "Homebrew",
         "session": "This session",
         "launcher": "Search shortcut",
         "trayIcon": "Menu bar icon",
@@ -606,7 +639,8 @@
           "clipboard": "Clipboard",
           "screenshot": "Screenshot",
           "ssh": "SSH",
-          "docker": "Docker"
+          "docker": "Docker",
+          "brew": "Homebrew"
         }
       },
       "launcher": {
@@ -621,7 +655,8 @@
         "pause": "Pause history",
         "resume": "Resume history",
         "settings": "Open settings",
-        "data": "Open data"
+        "data": "Open data",
+        "brew": "Open Homebrew"
       }
     },
     "text": {
@@ -645,7 +680,8 @@
         "pause": "Pause clipboard history",
         "resume": "Resume clipboard history",
         "settings": "Theme, tool switches, and shortcuts",
-        "data": "Where data lives, retention, and export"
+        "data": "Where data lives, retention, and export",
+        "brew": "Open installed Homebrew packages"
       },
       "permission": {
         "intro": "Pixo needs these permissions to record the clipboard, place the quick panel beside the text field, and receive the keyboard. It adds itself to the list in System Settings. You have to turn each switch on.",
@@ -671,6 +707,8 @@
         "trayCapture": "Recording the screen",
         "traySsh": "SSH {count}",
         "trayDocker": "Docker {count}",
+        "trayBrew": "Homebrew · {count}",
+        "tooltipBrew": "Homebrew {count}",
         "loading": "Loading history.",
         "copied": "Copied",
         "pasted": "Pasted",
@@ -757,6 +795,7 @@
         "screenshotFeature": "Captures and records the screen. Turning it off stops the shortcuts and removes it from the sidebar.",
         "sshFeature": "Connects to remote hosts. Turning it off disconnects open sessions and removes it from the sidebar.",
         "dockerFeature": "Shows local or remote containers. Turning it off disconnects and removes it from the sidebar.",
+        "brewFeature": "Shows software Homebrew installed on this Mac, and which of it can be updated. Turning it off removes it from the sidebar.",
         "versionCurrent": "Current version {{version}}",
         "versionHelp": "The version comes from this installation. Releases take their version from the GitHub tag, and this check compares it with the latest release.",
         "updateTitle": "A new version is available",
@@ -899,7 +938,7 @@
         }
       },
       "intro": {
-        "tools": "All four tools start off. The ones you check turn on now. The others stay off. Data stays on this computer.",
+        "tools": "These tools start off. The ones you check turn on now. The others stay off. Data stays on this computer.",
         "access": "Pixo asks only for the permissions those tools need. You turn each switch on yourself.",
         "ready": "Press {{shortcut}} to open search. It finds history and hosts, and it can start a screenshot or pause the clipboard.",
         "needScreen": "Screen recording is still off. Allow Pixo before a screenshot or recording can start.",
@@ -908,7 +947,8 @@
           "clipboard": "Keep copied text, images, and file paths on this computer.",
           "screenshot": "Select, annotate, and record. Results stay on this computer.",
           "ssh": "Connect to a remote host, open a terminal, and transfer files.",
-          "docker": "Manage Docker or Podman engines on this computer or over SSH."
+          "docker": "Manage Docker or Podman engines on this computer or over SSH.",
+          "brew": "See the command-line tools and apps Homebrew installed on this Mac, and which of them can be updated."
         }
       },
       "ssh": {
@@ -1219,6 +1259,55 @@
           "symlink": "This item contains a symbolic link, so it was not copied.",
           "unknown": "The action did not finish. Try again."
         }
+      },
+      "brew": {
+        "description": "See the command-line tools and apps Homebrew installed on this Mac.",
+        "settingsDescription": "Uses the Homebrew already installed on this Mac. If it is missing, you can open the official install page.",
+        "desktopOnly": "Homebrew is available in the Pixo app on Mac.",
+        "disabled": "Homebrew is off.",
+        "missing": "Homebrew was not found on this Mac.",
+        "missingHelp": "Pixo only looks in /opt/homebrew and /usr/local. It does not install Homebrew for you.",
+        "localHint": "Versions come from the Homebrew directories already on this Mac. Only Check for updates uses the network.",
+        "treeHint": "The top level is software nothing else installed depends on. The next level is what it directly depends on.",
+        "checkedAt": "Last read: {{time}}",
+        "emptyInstalled": "Nothing is installed with Homebrew yet.",
+        "noMatch": "No installed package matches that name.",
+        "emptyUpdatable": "Nothing needs a Homebrew update right now.",
+        "emptySearch": "Nothing installable matched.",
+        "updateAllTitle": "Update everything that can be updated",
+        "updateAllBody": "This upgrades packages Homebrew can update. Self-updating apps and pinned packages stay as they are.",
+        "uninstallTitle": "Uninstall {{name}}",
+        "uninstallBody": "This removes it from Homebrew. Data the app kept for itself is left in place.",
+        "enableTitle": "Turn on Homebrew",
+        "enableBody": "Pixo reads the Homebrew already on this Mac, lists what is installed, and installs, updates, or uninstalls only after you confirm. The list is not uploaded.",
+        "disableTitle": "Turn off Homebrew",
+        "disableBody": "Hides the entry and the menu bar item. A Homebrew action already running will finish.",
+        "passwordPrompt": "Pixo needs your password so Homebrew can finish this change.",
+        "phase": {
+          "reading": "Reading the Homebrew directories on this Mac.",
+          "checking": "Checking Homebrew for updates.",
+          "installing": "Installing.",
+          "upgrading": "Updating.",
+          "uninstalling": "Uninstalling.",
+          "searching": "Searching.",
+          "pinning": "Changing the pin."
+        },
+        "error": {
+          "missing": "Homebrew was not found on this Mac.",
+          "busy": "Homebrew is busy. Wait for the current action to finish.",
+          "not_installed": "That package is not in the current list.",
+          "pinned": "That package is pinned, so it will not be updated.",
+          "no_app": "That package has no app to open.",
+          "sudo_cancelled": "The administrator password was cancelled.",
+          "sudo_required": "This action needs an administrator password, and authorization did not finish.",
+          "update_failed": "The update check did not finish. {{detail}}",
+          "brew_failed": "Homebrew did not finish this action. {{detail}}",
+          "disabled": "Homebrew is off.",
+          "invalid_input": "That name cannot be passed to Homebrew.",
+          "storage": "The local setting could not be saved.",
+          "desktop_only": "Homebrew is available in the Pixo app on Mac.",
+          "unknown": "The action did not finish. Try again."
+        }
       }
     },
     "placeholder": {
@@ -1280,6 +1369,9 @@
         "composeDirectory": "/opt/my-project",
         "choose": "Choose",
         "composeYaml": "services:\n  web:\n    image: nginx:latest\n    ports:\n      - \"8080:80\""
+      },
+      "brew": {
+        "search": "Search installed or installable software"
       },
       "launcher": {
         "query": "Search clipboard items, hosts, connections, or screenshots"
