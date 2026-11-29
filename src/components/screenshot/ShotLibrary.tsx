@@ -1,18 +1,19 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
-import { ScreenshotRequestError, screenshotCopyText, screenshotLibrary, screenshotLibraryCopy, screenshotLibraryDelete, screenshotLibraryPath, screenshotLibraryPin, screenshotLibraryRecognize, screenshotLibraryThumb } from "@/api/screenshot";
+import { ScreenshotRequestError, screenshotCopyText, screenshotLibrary, screenshotLibraryCopy, screenshotLibraryDelete, screenshotLibraryEdit, screenshotLibraryPath, screenshotLibraryPin, screenshotLibraryRecognize, screenshotLibraryThumb } from "@/api/screenshot";
 import type { ShotFile } from "@/types/screenshot";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { inkFrameStyle } from "@/utils/theme";
 import { formatBytes, formatRelativeTime } from "@/utils/time";
 
-export default function ShotLibrary() {
+export default function ShotLibrary({ initialItems }: { initialItems: ShotFile[] }) {
   const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
-  const [items, setItems] = useState<ShotFile[]>([]);
+  const [items, setItems] = useState(initialItems);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [reading, setReading] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
   const [recognized, setRecognized] = useState("");
 
   const load = useCallback(async () => {
@@ -23,10 +24,6 @@ export default function ShotLibrary() {
     }
   }, [t]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   async function copy(id: number) {
     setError("");
     try {
@@ -34,6 +31,18 @@ export default function ShotLibrary() {
       setNotice(t("zdx.text.clipboard.copied"));
     } catch (caught) {
       if (caught instanceof ScreenshotRequestError) setError(screenshotErrorText(t, caught));
+    }
+  }
+
+  async function edit(id: number) {
+    setError("");
+    setEditing(id);
+    try {
+      await screenshotLibraryEdit(id);
+    } catch (caught) {
+      if (caught instanceof ScreenshotRequestError) setError(screenshotErrorText(t, caught));
+    } finally {
+      setEditing(null);
     }
   }
 
@@ -113,11 +122,12 @@ export default function ShotLibrary() {
                   {" · "}
                   {formatRelativeTime(item.createdAt, i18n.language)}
                 </Typography.Text>
-                <div className="mt-auto flex flex-wrap gap-1">
-                  <Button size="small" type="link" onClick={() => void copy(item.id)}>{t("zdx.label.screenshot.copyShot")}</Button>
-                  {item.kind === "image" && <Button size="small" type="link" loading={reading === item.id} disabled={reading !== null && reading !== item.id} onClick={() => void recognize(item.id)}>{t("zdx.label.screenshot.libraryOcr")}</Button>}
-                  {item.kind === "image" && <Button size="small" type="link" onClick={() => void pin(item.id)}>{t("zdx.label.screenshot.pin")}</Button>}
-                  <Button size="small" type="link" onClick={() => void reveal(item.id)}>{t("zdx.label.screenshot.reveal")}</Button>
+                <div className="mt-auto flex items-center">
+                  <ShotAction label={t("zdx.label.screenshot.copyShot")} icon={<CopyOutlined />} onClick={() => void copy(item.id)} />
+                  {item.kind === "image" && <ShotAction label={t("zdx.label.screenshot.annotate")} icon={<EditOutlined />} loading={editing === item.id} disabled={editing !== null && editing !== item.id} onClick={() => void edit(item.id)} />}
+                  {item.kind === "image" && <ShotAction label={t("zdx.label.screenshot.libraryOcr")} icon={<ScanOutlined />} loading={reading === item.id} disabled={reading !== null && reading !== item.id} onClick={() => void recognize(item.id)} />}
+                  {item.kind === "image" && <ShotAction label={t("zdx.label.screenshot.pin")} icon={<PushpinOutlined />} onClick={() => void pin(item.id)} />}
+                  <ShotAction label={t("zdx.label.screenshot.reveal")} icon={<FolderOpenOutlined />} onClick={() => void reveal(item.id)} />
                   <Popconfirm
                     title={t("zdx.label.screenshot.deleteShot")}
                     okText={t("zdx.label.clipboard.confirm")}
@@ -125,7 +135,7 @@ export default function ShotLibrary() {
                     okButtonProps={{ danger: true }}
                     onConfirm={() => remove(item.id)}
                   >
-                    <Button size="small" type="link" danger>{t("zdx.label.screenshot.deleteShot")}</Button>
+                    <Button type="text" size="small" danger aria-label={t("zdx.label.screenshot.deleteShot")} icon={<DeleteOutlined />} />
                   </Popconfirm>
                 </div>
               </div>
@@ -145,6 +155,14 @@ export default function ShotLibrary() {
         <Typography.Paragraph className="mb-0 max-h-80 overflow-auto whitespace-pre-wrap">{recognized}</Typography.Paragraph>
       </Modal>
     </Flex>
+  );
+}
+
+function ShotAction({ label, icon, loading, disabled, onClick }: { label: string; icon: ReactNode; loading?: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <Tooltip title={label}>
+      <Button type="text" size="small" aria-label={label} icon={icon} loading={loading} disabled={disabled} onClick={onClick} />
+    </Tooltip>
   );
 }
 

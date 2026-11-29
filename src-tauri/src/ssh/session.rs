@@ -351,6 +351,70 @@ impl SshState {
         Ok(saved)
     }
 
+    pub fn import_bundle(&self, body: &str) -> Result<super::bundle::ImportCounts, SshError> {
+        let prepared = super::bundle::prepare_hosts(body)?;
+        let existing = lock(&self.inner.store).list()?;
+        let mut identity_to_id = HashMap::<(String, String, u16), i64>::new();
+        for host in &existing {
+            identity_to_id.insert(
+                (host.username.clone(), host.host.clone(), host.port),
+                host.id,
+            );
+        }
+        let mut old_to_new = HashMap::<i64, i64>::new();
+        let mut created = Vec::new();
+        let mut imported = 0u32;
+        let mut skipped = 0u32;
+        for host in prepared {
+            let key = (host.username.clone(), host.host.clone(), host.port);
+            if let Some(id) = identity_to_id.get(&key).copied() {
+                old_to_new.insert(host.old_id, id);
+                skipped += 1;
+                continue;
+            }
+            let saved = self.save(host.draft)?;
+            identity_to_id.insert(key, saved.id);
+            old_to_new.insert(host.old_id, saved.id);
+            created.push((saved, host.jumps));
+            imported += 1;
+        }
+        let mut dropped = 0u32;
+        for (saved, jumps) in created {
+            let (resolved, missing) = super::bundle::resolve_jumps(&old_to_new, &jumps);
+            dropped += missing;
+            if resolved.is_empty() {
+                continue;
+            }
+            let linked = self.save(HostDraft {
+                id: Some(saved.id),
+                name: saved.name,
+                group_name: saved.group_name,
+                host: saved.host,
+                port: saved.port,
+                username: saved.username,
+                auth: saved.auth,
+                key_path: saved.key_path,
+                remember: saved.remember,
+                start_dir: saved.start_dir,
+                term: Some(saved.term),
+                jumps: resolved.clone(),
+                agent_forward: saved.agent_forward,
+            });
+            if let Err(error) = linked {
+                if error.code != "invalid_input" {
+                    return Err(error);
+                }
+                dropped += u32::try_from(resolved.len()).unwrap_or(u32::MAX);
+            }
+        }
+        Ok(super::bundle::ImportCounts {
+            imported,
+            skipped,
+            unmatched: 0,
+            dropped,
+        })
+    }
+
     pub fn forget_key(&self, id: i64) -> Result<(), SshError> {
         let host = lock(&self.inner.store).get(id)?;
         lock(&self.inner.known).forget(&host.host, host.port)

@@ -13,7 +13,6 @@ import Kbd from "@/components/Kbd";
 import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
-import { redirectForClosedTool } from "@/utils/toolEntry";
 
 const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const subscribeMotion = (onChange: () => void) => {
@@ -71,8 +70,9 @@ export default function AppShell() {
   const navigate = useNavigate();
   const { token } = antdTheme.useToken();
   const [collapsed, setCollapsed] = useState(false);
-  const [launcherOpen, setLauncherOpen] = useState(false);
   const collapsedByTool = useRef(false);
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  const [launcherYield, setLauncherYield] = useState(false);
   const [clipboardOn, setClipboardOn] = useState<boolean | null>(null);
   const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
   const [sshOn, setSshOn] = useState<boolean | null>(null);
@@ -92,10 +92,11 @@ export default function AppShell() {
   const screenshotItem = { key: "screenshot", icon: <ScreenshotNavIcon />, label: t("zdx.label.nav.screenshot") };
   const sshItem = { key: "ssh", icon: <CloudServerOutlined />, label: t("zdx.label.nav.ssh") };
   const dockerItem = { key: "docker", icon: <DockerOutlined />, label: t("zdx.label.nav.docker") };
-  const showClipboard = !isDesktop() || clipboardOn !== false;
-  const showScreenshot = !isDesktop() || screenshotOn !== false;
-  const showSsh = !isDesktop() || sshOn !== false;
-  const showDocker = !isDesktop() || dockerOn !== false;
+  const stays = (tool: string) => location.pathname === `/${tool}` || location.pathname.startsWith(`/${tool}/`);
+  const showClipboard = !isDesktop() || clipboardOn !== false || stays("clipboard");
+  const showScreenshot = !isDesktop() || screenshotOn !== false || stays("screenshot");
+  const showSsh = !isDesktop() || sshOn !== false || stays("ssh");
+  const showDocker = !isDesktop() || dockerOn !== false || stays("docker");
   const navItems = [
     ...(showClipboard ? [clipboardItem] : []),
     ...(showScreenshot ? [screenshotItem] : []),
@@ -112,8 +113,12 @@ export default function AppShell() {
       const hostId = typeof request.hostId === "number" ? request.hostId : null;
       navigate(mainWindowPath(request.path), { state: request.enable || hostId ? { enable: request.enable, hostId } : null });
     };
-    void listen("launcher://toggle", () => {
-      setLauncherOpen((open) => !open);
+    void listen<boolean>("launcher://toggle", (event) => {
+      setLauncherOpen((open) => {
+        const next = !open;
+        setLauncherYield(next && event.payload === true);
+        return next;
+      });
     }).then((unlisten) => {
       if (disposed) unlisten();
       else stopLauncher = unlisten;
@@ -188,18 +193,7 @@ export default function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (!isDesktop()) return;
-    const next = redirectForClosedTool(location.pathname, {
-      clipboard: clipboardOn,
-      screenshot: screenshotOn,
-      ssh: sshOn,
-      docker: dockerOn,
-    });
-    if (next) navigate(next, { replace: true });
-  }, [clipboardOn, dockerOn, location.pathname, navigate, screenshotOn, sshOn]);
-
-  useEffect(() => {
-    const onTool = location.pathname.startsWith("/ssh") || location.pathname.startsWith("/docker");
+    const onTool = location.pathname === "/ssh" || location.pathname.startsWith("/ssh/") || location.pathname === "/docker" || location.pathname.startsWith("/docker/");
     if (onTool) {
       setCollapsed((value) => {
         if (!value) collapsedByTool.current = true;
@@ -235,7 +229,7 @@ export default function AppShell() {
               </div>
             )}
           </div>
-          <SearchLaunch collapsed={collapsed} onOpen={() => setLauncherOpen(true)} />
+          <SearchLaunch collapsed={collapsed} onOpen={() => { setLauncherYield(false); setLauncherOpen(true); }} />
           <Menu
             mode="inline"
             inlineCollapsed={collapsed}
@@ -289,7 +283,8 @@ export default function AppShell() {
         screenshotOn={screenshotOn}
         sshOn={sshOn}
         dockerOn={dockerOn}
-        onClose={() => setLauncherOpen(false)}
+        yieldPaste={launcherYield}
+        onClose={() => { setLauncherYield(false); setLauncherOpen(false); }}
       />
       <PermissionPrompt />
       <UpdatePrompt />

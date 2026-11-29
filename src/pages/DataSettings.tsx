@@ -1,11 +1,32 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import { ClipboardRequestError, clipboardClear, clipboardGetSettings } from "@/api/clipboard";
-import { dataProfile, exportBundle, type DataProfile } from "@/api/system";
+import { dataProfile, exportBundle, importBundle, type BundleReport, type DataProfile } from "@/api/system";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import type { ClipboardSettings } from "@/types/clipboard";
 import { clipboardErrorText } from "@/utils/clipboardMessage";
 import { isDesktop } from "@/utils/desktop";
+
+function importNotice(t: (key: string, options?: Record<string, unknown>) => string, report: BundleReport) {
+  const parts = [
+    report.imported > 0 ? t("zdx.text.system.importDone", { imported: report.imported }) : "",
+    report.skipped > 0 ? t("zdx.text.system.importSkipped", { skipped: report.skipped }) : "",
+    report.unmatched > 0 ? t("zdx.text.system.importUnmatched", { unmatched: report.unmatched }) : "",
+    report.dropped > 0 ? t("zdx.text.system.importDropped", { dropped: report.dropped }) : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(t("zdx.text.system.activityJoin")) : t("zdx.text.system.importEmpty");
+}
+
+function importErrorText(t: (key: string) => string, caught: unknown) {
+  const code = typeof caught === "string"
+    ? caught
+    : caught && typeof caught === "object" && "message" in caught
+      ? String((caught as { message: unknown }).message)
+      : "";
+  if (code === "invalid_input") return t("zdx.text.system.importInvalid");
+  if (code === "too_large") return t("zdx.text.system.importTooLarge");
+  return t("zdx.text.system.dataFailed");
+}
 
 export default function DataSettingsPage() {
   const { t } = useTranslation();
@@ -14,7 +35,7 @@ export default function DataSettingsPage() {
   const [settings, setSettings] = useState<ClipboardSettings | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<"hosts" | "endpoints" | "">("");
+  const [busy, setBusy] = useState<"hosts" | "endpoints" | "hosts-in" | "endpoints-in" | "">("");
 
   useEffect(() => {
     if (!desktop) return;
@@ -52,6 +73,21 @@ export default function DataSettingsPage() {
       if (saved) setNotice(t("zdx.text.system.exportDone"));
     } catch {
       setError(t("zdx.text.system.dataFailed"));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function importKind(kind: "hosts" | "endpoints") {
+    const key = kind === "hosts" ? "hosts-in" : "endpoints-in";
+    setBusy(key);
+    setNotice("");
+    setError("");
+    try {
+      const report = await importBundle(kind, t(kind === "hosts" ? "zdx.label.system.importHosts" : "zdx.label.system.importEndpoints"));
+      if (report) setNotice(importNotice(t, report));
+    } catch (caught) {
+      setError(importErrorText(t, caught));
     } finally {
       setBusy("");
     }
@@ -123,10 +159,16 @@ export default function DataSettingsPage() {
       </SettingGroup>
       <SettingGroup title={t("zdx.label.system.dataExport")}>
         <SettingRow label={t("zdx.label.system.exportHosts")} description={t("zdx.text.system.exportHosts")}>
-          <Button onClick={() => void exportKind("hosts")} loading={busy === "hosts"} disabled={!desktop}>{t("zdx.label.system.exportHosts")}</Button>
+          <Space>
+            <Button onClick={() => void exportKind("hosts")} loading={busy === "hosts"} disabled={!desktop || busy === "hosts-in"}>{t("zdx.label.system.exportHosts")}</Button>
+            <Button onClick={() => void importKind("hosts")} loading={busy === "hosts-in"} disabled={!desktop || busy === "hosts"}>{t("zdx.label.system.importHosts")}</Button>
+          </Space>
         </SettingRow>
         <SettingRow label={t("zdx.label.system.exportEndpoints")} description={t("zdx.text.system.exportEndpoints")}>
-          <Button onClick={() => void exportKind("endpoints")} loading={busy === "endpoints"} disabled={!desktop}>{t("zdx.label.system.exportEndpoints")}</Button>
+          <Space>
+            <Button onClick={() => void exportKind("endpoints")} loading={busy === "endpoints"} disabled={!desktop || busy === "endpoints-in"}>{t("zdx.label.system.exportEndpoints")}</Button>
+            <Button onClick={() => void importKind("endpoints")} loading={busy === "endpoints-in"} disabled={!desktop || busy === "endpoints"}>{t("zdx.label.system.importEndpoints")}</Button>
+          </Space>
         </SettingRow>
       </SettingGroup>
     </Flex>

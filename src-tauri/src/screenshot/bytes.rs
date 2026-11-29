@@ -66,7 +66,12 @@ fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     (width > 0 && height > 0).then_some((width, height))
 }
 
-/// Shrinks an image to the pin frame. A PNG that already fits is returned unchanged.
+/// The pin window scales a normal picture itself. Only an edge past this
+/// budget is decoded and shrunk, so a screen-sized PNG is not rewritten.
+const PIN_RAW_EDGE: u32 = 8_192;
+
+/// Shrinks an image that is too large for the pin view. A PNG the view can
+/// scale is returned unchanged.
 pub fn fit_pin_png(
     bytes: Vec<u8>,
     max_width: u32,
@@ -78,7 +83,10 @@ pub fn fit_pin_png(
     }
     let max_width = max_width.max(1);
     let max_height = max_height.max(1);
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && width <= max_width && height <= max_height {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        && width <= PIN_RAW_EDGE
+        && height <= PIN_RAW_EDGE
+    {
         return Ok(bytes);
     }
     let image = image::load_from_memory(&bytes).map_err(|error| {
@@ -168,12 +176,14 @@ mod tests {
     }
 
     #[test]
-    fn a_small_png_is_pinned_unchanged_and_a_wide_one_shrinks() {
+    fn a_screen_png_is_pinned_unchanged_and_a_long_one_shrinks() {
         let small = encode_png(2, 2, &[255, 0, 0, 255].repeat(4)).unwrap();
         assert_eq!(fit_pin_png(small.clone(), 8, 8).unwrap(), small);
-        let wide = encode_png(40, 10, &[0, 0, 255, 255].repeat(400)).unwrap();
-        let fitted = fit_pin_png(wide, 8, 8).unwrap();
-        assert_eq!(image_size(&fitted).unwrap(), (8, 2));
+        let screen = encode_png(40, 10, &[0, 0, 255, 255].repeat(400)).unwrap();
+        assert_eq!(fit_pin_png(screen.clone(), 8, 8).unwrap(), screen);
+        let long = encode_png(9_000, 2, &[0, 255, 0, 255].repeat(18_000)).unwrap();
+        let fitted = fit_pin_png(long, 8, 8).unwrap();
+        assert_eq!(image_size(&fitted).unwrap(), (8, 1));
     }
 
     #[test]

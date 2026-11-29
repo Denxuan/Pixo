@@ -12,8 +12,6 @@ export default function HostList({
   onCreate,
   onImport,
   onSettings,
-  keepalive,
-  onKeepalive,
 }: {
   hosts: SshHost[];
   query: string;
@@ -26,8 +24,6 @@ export default function HostList({
   onCreate: () => void;
   onImport: () => void;
   onSettings: () => void;
-  keepalive: number;
-  onKeepalive: (seconds: number) => void;
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
@@ -67,22 +63,6 @@ export default function HostList({
             <Button aria-label={t("zdx.label.nav.settings")} icon={<SettingOutlined />} onClick={onSettings} />
           </Tooltip>
         </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-2 px-3 pb-3">
-        <Tooltip title={t("zdx.text.ssh.keepaliveHint")}>
-          <span className="shrink-0 text-xs">{t("zdx.label.ssh.keepalive")}</span>
-        </Tooltip>
-        <InputNumber
-          min={0}
-          max={600}
-          size="small"
-          className="w-20"
-          aria-label={t("zdx.label.ssh.keepalive")}
-          value={keepalive}
-          onChange={(value) => {
-            if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 600) onKeepalive(value);
-          }}
-        />
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-2 pb-3" role="listbox" aria-label={t("zdx.label.ssh.hosts")}>
         {visible.length === 0 && (

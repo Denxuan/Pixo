@@ -7,6 +7,8 @@ test("an empty search offers actions for tools that are on", () => {
   expect(matchCommands(ready).map((command) => command.id)).toEqual([
     "screenshot.capture",
     "screenshot.record",
+    "screenshot.scroll",
+    "screenshot.ocr",
     "clipboard.panel",
     "clipboard.pause",
   ]);
@@ -21,6 +23,12 @@ test("a paused clipboard offers resume instead of pause", () => {
 test("a turned-off tool stays out of search", () => {
   const ids = matchCommands({ ...ready, screenshotOn: false, clipboardOn: false }).map((command) => command.id);
   expect(ids).toEqual([]);
+});
+
+test("scroll capture and text extraction are searchable", () => {
+  const ids = matchCommands({ ...ready, query: "ocr" }).map((command) => command.id);
+  expect(ids).toEqual(["screenshot.ocr"]);
+  expect(matchCommands({ ...ready, query: "滚动" }).map((command) => command.id)).toEqual(["screenshot.scroll"]);
 });
 
 test("settings appear when the query names them", () => {

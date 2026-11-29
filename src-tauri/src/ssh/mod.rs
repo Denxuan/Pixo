@@ -1,6 +1,7 @@
 use tauri::Manager;
 
 mod agent;
+mod bundle;
 mod auth;
 pub(crate) mod commands;
 mod config_import;
@@ -36,6 +37,16 @@ pub(crate) fn hosts_json(app: &tauri::AppHandle) -> Result<String, String> {
     let state = app.try_state::<session::SshState>().ok_or("storage")?;
     let hosts = state.list().map_err(|error| error.code.to_string())?;
     serde_json::to_string_pretty(&hosts).map_err(|_| "storage".to_string())
+}
+
+pub(crate) fn import_hosts_json(
+    app: &tauri::AppHandle,
+    body: &str,
+) -> Result<bundle::ImportCounts, String> {
+    let state = app.try_state::<session::SshState>().ok_or("storage")?;
+    state
+        .import_bundle(body)
+        .map_err(|error| error.code.to_string())
 }
 
 pub(crate) fn menu_hosts(app: &tauri::AppHandle) -> (bool, Vec<(i64, String)>) {

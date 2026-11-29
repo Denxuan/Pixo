@@ -20,6 +20,7 @@ import {
   screenshotCameraOpen,
   screenshotRecordStart,
   screenshotReleasePin,
+  screenshotPickSaveDir,
   screenshotSave,
   screenshotScroll,
   screenshotScrollStop,
@@ -216,6 +217,9 @@ export default function ScreenshotOverlay() {
   const [notice, setNotice] = useState("");
   const [tool, setTool] = useState<ShotTool>("adjust");
   const [shotMode, setShotMode] = useState<"capture" | "record" | "scroll">("capture");
+  const [libraryEdit, setLibraryEdit] = useState(false);
+  const [ocrIntent, setOcrIntent] = useState(false);
+  const ocrIntentRef = useRef(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [styles, setStyles] = useState(freshStyles);
   const [mosaicMode, setMosaicMode] = useState<"brush" | "box">("brush");
@@ -444,6 +448,8 @@ export default function ScreenshotOverlay() {
   const readySession = useRef<number | null>(null);
   const acceptPaint = useRef(true);
   const copyingRef = useRef(false);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const readingRef = useRef(false);
   const scrollingRef = useRef(false);
   const copyingOcrRef = useRef(false);
@@ -520,7 +526,12 @@ export default function ScreenshotOverlay() {
         hideMagnifier();
         setClearMarks(false);
         setTool("adjust");
-        const mode = current.mode === "record" ? "record" : "capture";
+        const editing = current.mode === "edit";
+        const recognizing = current.mode === "ocr";
+        const mode = current.mode === "record" ? "record" : current.mode === "scroll" ? "scroll" : "capture";
+        setLibraryEdit(editing);
+        ocrIntentRef.current = recognizing;
+        setOcrIntent(recognizing);
         shotModeRef.current = mode;
         setShotMode(mode);
         if (mode === "record") hideMagnifier();
@@ -1068,6 +1079,7 @@ export default function ScreenshotOverlay() {
         setClearMarks(false);
         setTool("adjust");
         if (hit && shotModeRef.current === "scroll") await scrollCapture();
+        else if (ocrIntentRef.current) await followOcr();
         return;
       }
       const selection = clampSelection({ x: Math.min(gesture.start.x, point.x), y: Math.min(gesture.start.y, point.y), w: Math.abs(point.x - gesture.start.x), h: Math.abs(point.y - gesture.start.y) }, currentImage.width, currentImage.height);
@@ -1075,6 +1087,7 @@ export default function ScreenshotOverlay() {
         await edit((document) => ({ ...document, monitorIndex: index, selection }));
         setTool("adjust");
         if (shotModeRef.current === "scroll") await scrollCapture();
+        else if (ocrIntentRef.current) await followOcr();
       }
       setClearMarks(false);
       return;
@@ -1252,15 +1265,23 @@ export default function ScreenshotOverlay() {
   }
 
   async function saveImage() {
+    if (savingRef.current) return;
     const currentImage = imageRef.current;
     const base = await currentEditor();
     if (!currentImage || !base) return;
+    savingRef.current = true;
+    setSaving(true);
     try {
       const exported = await selectionPng(currentImage, base.document);
-      const saved = await screenshotSave(exported.png);
-      setNotice(t("zdx.text.screenshot.saved", { path: saved.path }));
+      const directory = await screenshotPickSaveDir(t("zdx.label.screenshot.chooseSaveDir"));
+      if (!directory) return;
+      await screenshotSave(exported.png, directory);
+      await screenshotFinish();
     } catch (caught) {
       setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -1532,8 +1553,16 @@ export default function ScreenshotOverlay() {
     }
   }
 
+  async function followOcr() {
+    ocrIntentRef.current = false;
+    setOcrIntent(false);
+    await readText();
+  }
+
   function chooseShotMode(mode: "capture" | "record" | "scroll") {
     if (countingRef.current) return;
+    ocrIntentRef.current = false;
+    setOcrIntent(false);
     shotModeRef.current = mode;
     setShotMode(mode);
     if (mode !== "capture") {
@@ -1974,17 +2003,17 @@ export default function ScreenshotOverlay() {
             <ToolbarDivider />
             <ToolButton label={t("zdx.label.screenshot.undo")} disabled={!view?.canUndo} onClick={() => void undo()}><ShotGlyph name="undo" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.redo")} disabled={!view?.canRedo} onClick={() => void redo()}><ShotGlyph name="redo" /></ToolButton>
-            <ToolButton label={t("zdx.label.screenshot.scroll")} disabled={!shown || reading || scrolling || shotMode !== "capture"} onClick={() => void scrollCapture()}><ShotGlyph name="scroll" /></ToolButton>
+            <ToolButton label={t("zdx.label.screenshot.scroll")} disabled={!shown || reading || scrolling || shotMode !== "capture" || libraryEdit} onClick={() => void scrollCapture()}><ShotGlyph name="scroll" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.ocr")} disabled={reading} onClick={() => void readText()}><ShotGlyph name="ocr" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.pin")} onClick={() => void pinImage()}><ShotGlyph name="pin" /></ToolButton>
             <ToolbarDivider />
-            <ToolButton label={t("zdx.label.screenshot.download")} onClick={() => void saveImage()}><ShotGlyph name="download" /></ToolButton>
+            <ToolButton label={t("zdx.label.screenshot.download")} disabled={saving} onClick={() => void saveImage()}><ShotGlyph name="download" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.cancel")} tone="danger" onClick={() => cancelCapture()}><ShotGlyph name="cancel" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.confirm")} tone="ok" onClick={() => void copyImage()}><ShotGlyph name="confirm" /></ToolButton>
           </div>
         </div>
       )}
-      {!pinned && (
+      {!pinned && !libraryEdit && (
         <div className="absolute top-12 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2" data-shot-ui="true" onMouseDown={(event) => event.preventDefault()}>
           <div role="group" aria-label={t("zdx.label.screenshot.mode")} className="flex items-center gap-1 rounded-lg p-1" style={{ background: "rgba(28, 28, 28, 0.92)" }}>
             <ChoiceButton label={t("zdx.label.screenshot.modeCapture")} pressed={shotMode === "capture"} onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); chooseShotMode("capture"); }} />
@@ -1993,6 +2022,12 @@ export default function ScreenshotOverlay() {
           </div>
           {shotMode === "record" && !recordReady && <span className="max-w-md rounded-lg bg-black/80 px-3 py-1 text-center text-xs leading-5 text-white">{t("zdx.text.screenshot.recordHint")}</span>}
           {shotMode === "scroll" && <span className="max-w-md rounded-lg bg-black/80 px-3 py-1 text-center text-xs leading-5 text-white">{t("zdx.text.screenshot.scrollModeHint")}</span>}
+          {ocrIntent && shotMode === "capture" && <span className="max-w-md rounded-lg bg-black/80 px-3 py-1 text-center text-xs leading-5 text-white">{t("zdx.text.screenshot.ocrModeHint")}</span>}
+        </div>
+      )}
+      {!pinned && libraryEdit && (
+        <div className="absolute top-12 left-1/2 z-30 -translate-x-1/2" data-shot-ui="true">
+          <span className="max-w-md rounded-lg bg-black/80 px-3 py-1 text-center text-xs leading-5 text-white">{t("zdx.text.screenshot.editHint")}</span>
         </div>
       )}
       {countdown != null && (

@@ -23,6 +23,7 @@ import SshSettingsPage from "@/pages/SshSettings";
 import { useSettingsStore, useTrayIcon, type Language, type ThemeMode } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { isDesktop } from "@/utils/desktop";
+import { confirmToolChange } from "@/utils/toolToggle";
 
 function VersionCheck({ desktop }: { desktop: boolean }) {
   const { t } = useTranslation();
@@ -286,38 +287,20 @@ export default function SystemSettingsPage() {
     finally { setBusy(false); }
   }
 
+  function changeClipboard(enabled: boolean) {
+    confirmToolChange(t, "clipboard", enabled, () => update("clipboard", enabled));
+  }
+
+  function changeScreenshot(enabled: boolean) {
+    confirmToolChange(t, "screenshot", enabled, () => update("screenshot", enabled));
+  }
+
   function changeSsh(enabled: boolean) {
-    Modal.confirm({
-      title: t(enabled ? "zdx.text.ssh.enableTitle" : "zdx.text.ssh.disableTitle"),
-      content: t(enabled ? "zdx.text.ssh.enableBody" : "zdx.text.ssh.disableBody"),
-      okText: t(enabled ? "zdx.label.ssh.enable" : "zdx.label.ssh.confirm"),
-      cancelText: t("zdx.label.ssh.cancel"),
-      onOk: () => update("ssh", enabled),
-    });
+    confirmToolChange(t, "ssh", enabled, () => update("ssh", enabled));
   }
 
   function changeDocker(enabled: boolean) {
-    Modal.confirm({
-      title: t(enabled ? "zdx.text.docker.enableTitle" : "zdx.text.docker.disableTitle"),
-      content: t(enabled ? "zdx.text.docker.enableBody" : "zdx.text.docker.disableBody"),
-      okText: t(enabled ? "zdx.label.docker.enable" : "zdx.label.docker.confirm"),
-      cancelText: t("zdx.label.docker.cancel"),
-      onOk: () => update("docker", enabled),
-    });
-  }
-
-  function changeClipboard(enabled: boolean) {
-    if (!enabled) {
-      void update("clipboard", false);
-      return;
-    }
-    Modal.confirm({
-      title: t("zdx.text.clipboard.enableTitle"),
-      content: t("zdx.text.clipboard.enableBody"),
-      okText: t("zdx.label.clipboard.enable"),
-      cancelText: t("zdx.label.clipboard.cancel"),
-      onOk: () => update("clipboard", true),
-    });
+    confirmToolChange(t, "docker", enabled, () => update("docker", enabled));
   }
 
   const { token } = antdTheme.useToken();
@@ -392,7 +375,7 @@ export default function SystemSettingsPage() {
               <AppearanceSettings />
               <SettingGroup title={t("zdx.label.system.features")}>
                 <FeatureSwitch label={t("zdx.label.system.clipboardFeature")} description={t("zdx.text.system.clipboardFeature")} checked={clipboardOn === true} disabled={switchDisabled || clipboardOn === null} onChange={changeClipboard} onConfigure={() => navigate("/settings/clipboard")} />
-                <FeatureSwitch label={t("zdx.label.system.screenshotFeature")} description={t("zdx.text.system.screenshotFeature")} checked={screenshotOn === true} disabled={switchDisabled || screenshotOn === null} onChange={(enabled) => void update("screenshot", enabled)} onConfigure={() => navigate("/settings/screenshot")} />
+                <FeatureSwitch label={t("zdx.label.system.screenshotFeature")} description={t("zdx.text.system.screenshotFeature")} checked={screenshotOn === true} disabled={switchDisabled || screenshotOn === null} onChange={changeScreenshot} onConfigure={() => navigate("/settings/screenshot")} />
                 <FeatureSwitch label={t("zdx.label.system.sshFeature")} description={t("zdx.text.system.sshFeature")} checked={sshOn === true} disabled={switchDisabled || sshOn === null} onChange={changeSsh} onConfigure={() => navigate("/settings/ssh")} />
                 <FeatureSwitch label={t("zdx.label.system.dockerFeature")} description={t("zdx.text.system.dockerFeature")} checked={dockerOn === true} disabled={switchDisabled || dockerOn === null} onChange={changeDocker} onConfigure={() => navigate("/settings/docker")} />
               </SettingGroup>
@@ -427,7 +410,7 @@ export default function SystemSettingsPage() {
             <Flex vertical gap={24}>
               {desktop && (
                 <SettingGroup>
-                  <FeatureSwitch label={t("zdx.label.system.screenshotFeature")} description={toolCopy(screenshotOn)} checked={screenshotOn === true} disabled={switchDisabled || screenshotOn === null} onChange={(enabled) => void update("screenshot", enabled)} />
+                  <FeatureSwitch label={t("zdx.label.system.screenshotFeature")} description={toolCopy(screenshotOn)} checked={screenshotOn === true} disabled={switchDisabled || screenshotOn === null} onChange={changeScreenshot} />
                 </SettingGroup>
               )}
               <ScreenshotSettingsPage />

@@ -7,8 +7,8 @@ use super::compose::{ComposePreview, ComposeProject, ComposeProjectRequest};
 use super::context::ContextPreview;
 use super::error::DockerError;
 use super::model::{
-    ContainerRow, DockerStatus, Endpoint, EndpointDraft, EngineSummary, HostDirListing, ImageRow,
-    NetworkRow,
+    ContainerListing, ContainerRow, DockerStatus, Endpoint, EndpointDraft, EngineSummary,
+    HostDirListing, ImageRow, NetworkRow,
 };
 use super::service::DockerState;
 use super::sockets::SocketCandidate;
@@ -120,6 +120,99 @@ pub async fn docker_pick_folder(
         }
         None => Ok(None),
     }
+}
+
+#[tauri::command]
+pub async fn docker_container_files(
+    state: State<'_, DockerState>,
+    endpoint_id: i64,
+    container_id: String,
+    path: String,
+) -> Result<ContainerListing, DockerError> {
+    if container_id.len() > 128 || path.len() > 4096 {
+        return Err(DockerError::new("invalid_input"));
+    }
+    state
+        .list_container_files(endpoint_id, &container_id, &path)
+        .await
+}
+
+#[tauri::command]
+pub async fn docker_container_download(
+    app: AppHandle,
+    state: State<'_, DockerState>,
+    endpoint_id: i64,
+    container_id: String,
+    paths: Vec<String>,
+    title: String,
+) -> Result<Option<Vec<String>>, DockerError> {
+    if title.chars().count() > 80
+        || container_id.len() > 128
+        || paths.is_empty()
+        || paths.len() > 20
+        || paths.iter().any(|path| path.len() > 4096)
+    {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title(title).blocking_pick_folder()
+    })
+    .await
+    .map_err(|_| DockerError::new("storage"))?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let dest = picked
+        .into_path()
+        .map_err(|_| DockerError::new("invalid_input"))?;
+    let mut names = Vec::with_capacity(paths.len());
+    for path in paths {
+        names.push(
+            state
+                .copy_from_container(endpoint_id, &container_id, &path, &dest)
+                .await?,
+        );
+    }
+    Ok(Some(names))
+}
+
+#[tauri::command]
+pub async fn docker_container_upload(
+    app: AppHandle,
+    state: State<'_, DockerState>,
+    endpoint_id: i64,
+    container_id: String,
+    path: String,
+    kind: String,
+    title: String,
+) -> Result<Option<String>, DockerError> {
+    if title.chars().count() > 80
+        || container_id.len() > 128
+        || path.len() > 4096
+        || (kind != "file" && kind != "folder")
+    {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let dialog = app.dialog().file().set_title(title);
+        if kind == "folder" {
+            dialog.blocking_pick_folder()
+        } else {
+            dialog.blocking_pick_file()
+        }
+    })
+    .await
+    .map_err(|_| DockerError::new("storage"))?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let source = picked
+        .into_path()
+        .map_err(|_| DockerError::new("invalid_input"))?;
+    state
+        .copy_to_container(endpoint_id, &container_id, &source, &path)
+        .await
+        .map(Some)
 }
 
 #[tauri::command]
@@ -262,6 +355,22 @@ pub async fn docker_image_remove(
     name: String,
 ) -> Result<(), DockerError> {
     state.image_remove(endpoint_id, &name).await
+}
+
+#[tauri::command]
+pub async fn docker_images_unused(
+    state: State<'_, DockerState>,
+    endpoint_id: i64,
+) -> Result<super::model::UnusedImagePlan, DockerError> {
+    state.unused_image_plan(endpoint_id).await
+}
+
+#[tauri::command]
+pub async fn docker_images_prune(
+    state: State<'_, DockerState>,
+    endpoint_id: i64,
+) -> Result<super::model::ImagePrune, DockerError> {
+    state.prune_unused_images(endpoint_id).await
 }
 
 #[tauri::command]

@@ -1,11 +1,16 @@
 import type { InputRef } from "antd";
 
-import { clipboardCopy, clipboardList, clipboardSetPaused, clipboardShowPanel, clipboardStatus } from "@/api/clipboard";
+import { clipboardCopy, clipboardGetSettings, clipboardList, clipboardPasteText, clipboardSetPaused, clipboardShowPanel, clipboardStatus } from "@/api/clipboard";
 import { dockerEndpoints } from "@/api/docker";
-import { screenshotLibrary, screenshotLibraryCopy, screenshotStart, screenshotStartMode } from "@/api/screenshot";
-import { sshHosts } from "@/api/ssh";
+import { screenshotLibrary, screenshotLibraryCopy, screenshotLibraryPin, screenshotPinClipboard, screenshotStart, screenshotStartMode } from "@/api/screenshot";
+import { sshHosts, sshSnippets } from "@/api/ssh";
 import { arrangeLauncherHits, matchCommands, type CommandId } from "@/commands/registry";
+import type { ClipSummary } from "@/types/clipboard";
 import { isDesktop } from "@/utils/desktop";
+import { clipboardUse, imageCanPin, launcherDetailKey, type LauncherUse } from "@/utils/launcherAction";
+import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
+
+class LauncherNotice extends Error {}
 
 type Hit = {
   key: string;
@@ -13,6 +18,7 @@ type Hit = {
   title: string;
   detail: string;
   run: () => void | Promise<void>;
+  pin?: () => void | Promise<void>;
 };
 
 export default function Launcher({
@@ -21,6 +27,7 @@ export default function Launcher({
   screenshotOn,
   sshOn,
   dockerOn,
+  yieldPaste = false,
   onClose,
 }: {
   open: boolean;
@@ -28,6 +35,7 @@ export default function Launcher({
   screenshotOn: boolean | null;
   sshOn: boolean | null;
   dockerOn: boolean | null;
+  yieldPaste?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -51,11 +59,13 @@ export default function Launcher({
       void load(query);
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [open, query, clipboardOn, screenshotOn, sshOn, dockerOn]);
+  }, [open, query, clipboardOn, screenshotOn, sshOn, dockerOn, yieldPaste]);
 
   async function runCommand(id: CommandId) {
     if (id === "screenshot.capture") await screenshotStart();
     else if (id === "screenshot.record") await screenshotStartMode("record");
+    else if (id === "screenshot.scroll") await screenshotStartMode("scroll");
+    else if (id === "screenshot.ocr") await screenshotStartMode("ocr");
     else if (id === "clipboard.panel") await clipboardShowPanel();
     else if (id === "clipboard.pause") await clipboardSetPaused(true);
     else if (id === "clipboard.resume") await clipboardSetPaused(false);
@@ -68,24 +78,21 @@ export default function Launcher({
     const current = ticket.current + 1;
     ticket.current = current;
     const needle = text.trim().toLowerCase();
+    const shortcut = formatShortcut("Alt+Enter", isApplePlatform());
     const objects: Hit[] = [];
     const tasks: Array<Promise<void>> = [];
+    const clips: ClipSummary[] = [];
     let paused = false;
+    let pasteAutomatically = false;
     if (clipboardOn === true) {
       tasks.push(clipboardStatus().then((status) => {
         paused = status.paused;
       }).catch(() => undefined));
+      tasks.push(clipboardGetSettings().then((settings) => {
+        pasteAutomatically = settings.pasteAutomatically !== false;
+      }).catch(() => undefined));
       tasks.push(clipboardList({ query: text.trim(), limit: 6 }).then((page) => {
-        for (const item of page.items) {
-          const title = item.label || item.preview || item.fileNames[0] || t("zdx.label.clipboard.text");
-          objects.push({
-            key: `clip-${item.id}`,
-            group: t("zdx.label.nav.clipboard"),
-            title,
-            detail: t("zdx.text.launcher.copy"),
-            run: () => clipboardCopy(item.id).then(() => undefined),
-          });
-        }
+        clips.push(...page.items);
       }).catch(() => undefined));
     }
     if (sshOn) {
@@ -103,6 +110,23 @@ export default function Launcher({
           if (objects.filter((item) => item.key.startsWith("host-")).length >= 6) break;
         }
       }).catch(() => undefined));
+      if (needle) {
+        tasks.push(sshSnippets().then((snippets) => {
+          for (const snippet of snippets) {
+            const haystack = `${snippet.title} ${snippet.body}`.toLowerCase();
+            if (!haystack.includes(needle)) continue;
+            const preview = snippet.body.trim().split("\n")[0] ?? "";
+            objects.push({
+              key: `snippet-${snippet.id}`,
+              group: t("zdx.label.ssh.snippets"),
+              title: snippet.title,
+              detail: preview ? `${t("zdx.text.launcher.paste")} · ${preview}` : t("zdx.text.launcher.paste"),
+              run: () => clipboardPasteText(snippet.body, { yieldFocus: yieldPaste }),
+            });
+            if (objects.filter((item) => item.key.startsWith("snippet-")).length >= 6) break;
+          }
+        }).catch(() => undefined));
+      }
     }
     if (dockerOn) {
       tasks.push(dockerEndpoints().then((endpoints) => {
@@ -123,23 +147,36 @@ export default function Launcher({
     if (screenshotOn === true) {
       tasks.push(screenshotLibrary(text.trim()).then((items) => {
         for (const item of items.slice(0, 6)) {
-          const image = item.kind === "image";
+          const pin = imageCanPin(item.kind);
           objects.push({
             key: `shot-${item.id}`,
             group: t("zdx.label.nav.screenshot"),
             title: item.text?.trim() || item.name,
-            detail: image ? t("zdx.text.launcher.copy") : t("zdx.text.launcher.open"),
+            detail: t(launcherDetailKey(pin ? "copy" : "open", pin), { shortcut }),
             run: () => {
-              if (image) return screenshotLibraryCopy(item.id).then(() => undefined);
+              if (pin) return screenshotLibraryCopy(item.id).then(() => undefined);
               navigate("/screenshot");
             },
+            pin: pin ? () => screenshotLibraryPin(item.id).then(() => undefined) : undefined,
           });
         }
       }).catch(() => undefined));
     }
     await Promise.all(tasks);
     if (ticket.current !== current) return;
-    const commands = matchCommands({
+    objects.unshift(...clips.map((item) => {
+      const use = clipboardUse(pasteAutomatically);
+      const pin = imageCanPin(item.kind);
+      return {
+        key: `clip-${item.id}`,
+        group: t("zdx.label.nav.clipboard"),
+        title: item.label || item.preview || item.fileNames[0] || t("zdx.label.clipboard.text"),
+        detail: t(launcherDetailKey(use, pin), { shortcut }),
+        run: () => useClipboard(item.id, use),
+        pin: pin ? () => screenshotPinClipboard(item.id).then(() => undefined) : undefined,
+      };
+    }));
+    const commands: Hit[] = matchCommands({
       query: text,
       clipboardOn: clipboardOn === true,
       clipboardPaused: paused,
@@ -155,15 +192,25 @@ export default function Launcher({
     setActive(0);
   }
 
-  async function choose(index: number) {
+  async function useClipboard(id: number, use: LauncherUse) {
+    const result = await clipboardCopy(id, { paste: use === "paste", yieldFocus: yieldPaste && use === "paste" });
+    if (result.missing.length > 0) throw new LauncherNotice(t("zdx.text.clipboard.fileMissing", { count: result.missing.length }));
+    if (result.pasteError) {
+      throw new LauncherNotice(t(result.pasteError === "permission_denied" ? "zdx.text.clipboard.pasteNeedsAccess" : "zdx.text.clipboard.pasteUnsupported"));
+    }
+  }
+
+  async function choose(index: number, mode: "run" | "pin" = "run") {
     const hit = hits[index];
     if (!hit) return;
+    const action = mode === "pin" ? hit.pin : hit.run;
+    if (!action) return;
     setError("");
     try {
-      await hit.run();
+      await action();
       onClose();
-    } catch {
-      setError(t("zdx.text.launcher.failed"));
+    } catch (caught) {
+      setError(caught instanceof LauncherNotice ? caught.message : t("zdx.text.launcher.failed"));
     }
   }
 
@@ -190,6 +237,9 @@ export default function Launcher({
             } else if (event.key === "ArrowUp") {
               event.preventDefault();
               setActive((value) => Math.max(0, value - 1));
+            } else if (event.key === "Enter" && event.altKey) {
+              event.preventDefault();
+              void choose(active, "pin");
             } else if (event.key === "Enter") {
               event.preventDefault();
               void choose(active);

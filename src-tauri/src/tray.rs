@@ -132,6 +132,10 @@ pub struct TrayLabels {
     screenshot: String,
     #[serde(default = "default_record_label")]
     record_screen: String,
+    #[serde(default = "default_scroll_label")]
+    scroll: String,
+    #[serde(default = "default_ocr_label")]
+    ocr: String,
     #[serde(default = "default_recent_shots_label")]
     recent_shots: String,
     #[serde(default = "default_hosts_label")]
@@ -177,6 +181,8 @@ impl Default for TrayLabels {
             ignore_next_armed: "将忽略下一次复制".into(),
             screenshot: default_screenshot_label(),
             record_screen: default_record_label(),
+            scroll: default_scroll_label(),
+            ocr: default_ocr_label(),
             recent_shots: default_recent_shots_label(),
             hosts: default_hosts_label(),
             open_shots: default_open_shots_label(),
@@ -206,6 +212,14 @@ fn default_screenshot_label() -> String {
 
 fn default_record_label() -> String {
     "录屏".into()
+}
+
+fn default_scroll_label() -> String {
+    "滚动截图".into()
+}
+
+fn default_ocr_label() -> String {
+    "提取文字".into()
 }
 
 fn default_recent_shots_label() -> String {
@@ -332,6 +346,16 @@ fn on_menu(app: &AppHandle, event: &MenuEvent) {
                 crate::screenshot::commands::screenshot_open_record(app.clone());
             }
         }
+        MenuAction::Scroll => {
+            if crate::screenshot::commands::screenshot_is_enabled(app) {
+                crate::screenshot::commands::screenshot_open_scroll(app.clone());
+            }
+        }
+        MenuAction::Ocr => {
+            if crate::screenshot::commands::screenshot_is_enabled(app) {
+                crate::screenshot::commands::screenshot_open_ocr(app.clone());
+            }
+        }
         MenuAction::OpenShots => {
             if crate::screenshot::commands::screenshot_is_enabled(app) {
                 shortcut::present_tool(app, "/screenshot", None);
@@ -447,6 +471,8 @@ enum MenuAction {
     Ignore,
     Capture,
     RecordScreen,
+    Scroll,
+    Ocr,
     OpenShots,
     OpenHosts,
     OpenDocker,
@@ -484,6 +510,8 @@ fn menu_action(id: &str) -> MenuAction {
         "tray-ignore" => MenuAction::Ignore,
         "tray-screenshot" => MenuAction::Capture,
         "tray-record-screen" => MenuAction::RecordScreen,
+        "tray-scroll" => MenuAction::Scroll,
+        "tray-ocr" => MenuAction::Ocr,
         "tray-shots-open" => MenuAction::OpenShots,
         "tray-hosts-open" => MenuAction::OpenHosts,
         "tray-docker-open" => MenuAction::OpenDocker,
@@ -498,6 +526,8 @@ fn menu_action(id: &str) -> MenuAction {
 enum TrayEntry {
     Capture,
     RecordScreen,
+    Scroll,
+    Ocr,
     Shots,
     Hosts,
     Endpoints,
@@ -515,6 +545,8 @@ fn tray_entries(clipboard: bool, screenshot: bool, ssh: bool, docker: bool) -> V
     if screenshot {
         entries.push(TrayEntry::Capture);
         entries.push(TrayEntry::RecordScreen);
+        entries.push(TrayEntry::Scroll);
+        entries.push(TrayEntry::Ocr);
         entries.push(TrayEntry::Shots);
     }
     if ssh {
@@ -574,6 +606,20 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
         true,
         None::<&str>,
     )?;
+    let scroll = MenuItem::with_id(
+        app,
+        "tray-scroll",
+        text_or(&labels.scroll, &default_scroll_label()),
+        true,
+        None::<&str>,
+    )?;
+    let ocr = MenuItem::with_id(
+        app,
+        "tray-ocr",
+        text_or(&labels.ocr, &default_ocr_label()),
+        true,
+        None::<&str>,
+    )?;
     let shot_menu = shot_submenu(app, labels, true, &shots)?;
     let host_menu = host_submenu(app, labels, true, &hosts)?;
     let endpoint_menu = endpoint_submenu(app, labels, true, &endpoints)?;
@@ -614,6 +660,8 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
         match entry {
             TrayEntry::Capture => entries.push(&capture),
             TrayEntry::RecordScreen => entries.push(&record_screen),
+            TrayEntry::Scroll => entries.push(&scroll),
+            TrayEntry::Ocr => entries.push(&ocr),
             TrayEntry::Shots => entries.push(&shot_menu),
             TrayEntry::Hosts => entries.push(&host_menu),
             TrayEntry::Endpoints => entries.push(&endpoint_menu),
@@ -1369,6 +1417,11 @@ mod tests {
             super::MenuAction::RecordScreen
         ));
         assert!(matches!(
+            super::menu_action("tray-scroll"),
+            super::MenuAction::Scroll
+        ));
+        assert!(matches!(super::menu_action("tray-ocr"), super::MenuAction::Ocr));
+        assert!(matches!(
             super::menu_action("tray-shot-12"),
             super::MenuAction::CopyShot(12)
         ));
@@ -1416,6 +1469,8 @@ mod tests {
         assert!(!clipboard_off.contains(&TrayEntry::Ignore));
         assert!(!clipboard_off.contains(&TrayEntry::History));
         assert!(clipboard_off.contains(&TrayEntry::Capture));
+        assert!(clipboard_off.contains(&TrayEntry::Scroll));
+        assert!(clipboard_off.contains(&TrayEntry::Ocr));
         assert!(clipboard_off.contains(&TrayEntry::Hosts));
         assert!(clipboard_off.contains(&TrayEntry::Endpoints));
         assert_eq!(

@@ -88,6 +88,16 @@ export type ImageRow = {
   created: number;
 };
 
+export type UnusedImagePlan = {
+  count: number;
+  names: string[];
+};
+
+export type ImagePrune = {
+  removed: number;
+  skipped: number;
+};
+
 export type NetworkRow = {
   id: string;
   name: string;
@@ -137,6 +147,19 @@ export type HostDirListing = {
   path: string;
   parent: string | null;
   entries: HostDirEntry[];
+};
+
+export type ContainerFile = {
+  name: string;
+  path: string;
+  kind: string;
+  size: number;
+};
+
+export type ContainerListing = {
+  path: string;
+  parent: string | null;
+  entries: ContainerFile[];
 };
 
 export type DockerConnectEvent =

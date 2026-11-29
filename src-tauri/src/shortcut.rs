@@ -243,6 +243,7 @@ pub fn launcher_set_shortcut(app: AppHandle, shortcut: String) -> Result<(), Cli
 fn open_launcher(app: &AppHandle) {
     let app = app.clone();
     let _ = app.clone().run_on_main_thread(move || {
+        crate::clipboard::paste::remember_launcher_target();
         dismiss(&app);
         if crate::ensure_main_window(&app).is_err() {
             return;
@@ -253,8 +254,21 @@ fn open_launcher(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
-        let _ = window.emit("launcher://toggle", ());
+        let _ = window.emit("launcher://toggle", true);
     });
+}
+
+pub(crate) fn deactivate_for_paste() {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(marker) = MainThreadMarker::new() else {
+            return;
+        };
+        let application = NSApplication::sharedApplication(marker);
+        if responds(&application, sel!(setIsActive:)) {
+            let _: () = unsafe { msg_send![&*application, setIsActive: false] };
+        }
+    }
 }
 
 #[tauri::command]

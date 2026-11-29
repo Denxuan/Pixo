@@ -2,13 +2,14 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { ClipboardRequestError, clipboardSetLabel, dismissClipboardPanel } from "@/api/clipboard";
 import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
-import { screenshotErrorText } from "@/utils/screenshotMessage";
+import { ClearHistoryButton, ClipboardUseHints, confirmClipboardClear, DeleteUndo } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
-import Kbd from "@/components/Kbd";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
 import { clipboardErrorText } from "@/utils/clipboardMessage";
+import { clipGesture, isTextEditingTarget } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
+import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { DEFAULT_DELETE_SHORTCUT, DEFAULT_PIN_SHORTCUT, eventMatchesShortcut, formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
 function focusSearch() {
@@ -31,7 +32,6 @@ export default function ClipboardPanel() {
   const [stickingId, setStickingId] = useState<number | null>(null);
   const [messageTone, setMessageTone] = useState<"success" | "warning">("success");
   const [clearOpen, setClearOpen] = useState(false);
-  const [clearAll, setClearAll] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
   const copyTimer = useRef(0);
   const copySeq = useRef(0);
@@ -51,12 +51,9 @@ export default function ClipboardPanel() {
     option: macos ? "⌥" : "Alt",
     command: macos ? "⌘" : "Ctrl",
   };
-  const hintKeys = {
-    paste: formatShortcut("Alt+Enter", macos),
-    plain: formatShortcut("Alt+Shift+Enter", macos),
-  };
+  const plainShortcut = formatShortcut("Alt+Shift+Enter", macos);
   const panelHelpKey = pasteAutomatically ? "zdx.text.clipboard.panelHelpPaste" : copyOnSelect ? "zdx.text.clipboard.panelHelpSelect" : "zdx.text.clipboard.panelHelp";
-  const panelHelp = t(panelHelpKey, { ...shortcutHelp, plain: hintKeys.plain });
+  const panelHelp = t(panelHelpKey, { ...shortcutHelp, plain: plainShortcut });
   const numberShortcuts = Array.from({ length: 9 }, (_, position) => {
     const number = String(position + 1);
     return {
@@ -211,23 +208,22 @@ export default function ClipboardPanel() {
     copyTimer.current = window.setTimeout(() => void useItem(id, "copy", false), 120);
   }
 
+  function selectOnly(id: number) {
+    const next = history.items.findIndex((item) => item.id === id);
+    if (next < 0) return;
+    selectedId.current = id;
+    setIndex(next);
+  }
+
   function choose(id: number, pointer?: { altKey: boolean; shiftKey: boolean }) {
     const next = history.items.findIndex((item) => item.id === id);
     if (next >= 0) {
       selectedId.current = id;
       setIndex(next);
     }
-    const mode = selectedMode(pointer);
-    if (mode === "copy" && (!copyOnSelect || pendingClose.current === id)) return;
     pendingClose.current = id;
     window.clearTimeout(copyTimer.current);
-    void useItem(id, mode, true);
-  }
-
-  function selectedMode(pointer?: { altKey: boolean; shiftKey: boolean }) {
-    if (pointer?.altKey && pointer.shiftKey) return "plain" as const;
-    if (pointer?.altKey) return pasteAutomatically ? "copy" as const : "paste" as const;
-    return pasteAutomatically ? "paste" as const : "copy" as const;
+    void useItem(id, clipGesture(pasteAutomatically, pointer), true);
   }
 
   function move(delta: number) {
@@ -241,8 +237,13 @@ export default function ClipboardPanel() {
 
   function askClear(all: boolean) {
     window.clearTimeout(copyTimer.current);
-    setClearAll(all);
     setClearOpen(true);
+    confirmClipboardClear(t, all, () => history.clearHistory(!all).then(() => {
+      setMessageTone("success");
+      setMessage(t(all ? "zdx.text.clipboard.clearedAll" : "zdx.text.clipboard.cleared"));
+    }).catch((error: unknown) => {
+      if (error instanceof ClipboardRequestError) setMessage(clipboardErrorText(t, error));
+    }), () => setClearOpen(false));
   }
 
   async function saveLabel() {
@@ -268,13 +269,21 @@ export default function ClipboardPanel() {
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (clearOpen || event.nativeEvent.isComposing) return;
-    const field = event.target instanceof Element ? event.target.closest("input, textarea") : null;
-    if (field instanceof HTMLInputElement && field.id === "clipboard-pin-title") {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        field.blur();
+    if (isTextEditingTarget(event.target)) {
+      const pinTitle = event.target instanceof Element && event.target.closest("#clipboard-pin-title");
+      if (pinTitle) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          if (pinTitle instanceof HTMLElement) pinTitle.blur();
+        }
+        return;
       }
-      return;
+      const digit = /^Digit([1-9])$/.exec(event.code) ?? /^Numpad([1-9])$/.exec(event.code);
+      const position = digit ? Number(digit[1]) - 1 : null;
+      const chord = position !== null && (((event.metaKey || event.ctrlKey) && !event.altKey) || (event.altKey && !event.metaKey && !event.ctrlKey));
+      const clearChord = event.key === "Backspace" && event.altKey && (event.metaKey || event.ctrlKey);
+      const navigate = event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === "Escape";
+      if (!navigate && !chord && !clearChord) return;
     }
     if (event.key !== "Escape" && event.target instanceof Element && event.target.closest(".ant-select")) return;
     const digit = /^Digit([1-9])$/.exec(event.code) ?? /^Numpad([1-9])$/.exec(event.code);
@@ -307,7 +316,7 @@ export default function ClipboardPanel() {
       if (event.target instanceof Element && event.target.closest("button")) return;
       event.preventDefault();
       window.clearTimeout(copyTimer.current);
-      if (active) void useItem(active.id, selectedMode({ altKey: event.altKey, shiftKey: event.shiftKey }), true);
+      if (active) void useItem(active.id, clipGesture(pasteAutomatically, { altKey: event.altKey, shiftKey: event.shiftKey }), true);
     } else if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && history.query.length === 0 && event.key.length === 1) {
       const item = history.items.find((entry) => entry.pinKey === event.key.toLowerCase());
       if (!item) return;
@@ -324,17 +333,6 @@ export default function ClipboardPanel() {
     }
   }
 
-  const keyHints = pasteAutomatically
-      ? [
-          { keys: formatShortcut("Enter", macos), label: t("zdx.label.clipboard.paste") },
-          { keys: hintKeys.paste, label: t("zdx.label.clipboard.copy") },
-          { keys: hintKeys.plain, label: t("zdx.label.clipboard.pastePlain") },
-        ]
-      : [
-          { keys: formatShortcut("Enter", macos), label: t("zdx.label.clipboard.copy") },
-          { keys: hintKeys.paste, label: t("zdx.label.clipboard.paste") },
-          { keys: hintKeys.plain, label: t("zdx.label.clipboard.pastePlain") },
-        ];
   const helpContent = (
     <Flex vertical gap={6} style={{ maxWidth: 320 }}>
       <span>{panelHelp}</span>
@@ -385,9 +383,14 @@ export default function ClipboardPanel() {
             items={history.items}
             activeId={active?.id ?? null}
             onActive={choose}
+            onSelect={selectOnly}
             onCopy={(id) => {
               window.clearTimeout(copyTimer.current);
               void useItem(id, "copy", true);
+            }}
+            onPlain={(id) => {
+              window.clearTimeout(copyTimer.current);
+              void useItem(id, "plain", true);
             }}
             onPin={(id, pinned) => {
               if (pinned && active?.id === id) focusTitle.current = true;
@@ -411,6 +414,7 @@ export default function ClipboardPanel() {
         )}
       </div>
       {message && <Alert type={messageTone} showIcon message={message} style={{ margin: "0 8px 8px" }} />}
+      {history.pendingDeleteId != null && <div className="px-2 pb-2"><DeleteUndo open onUndo={() => history.undoDelete()} /></div>}
       {active?.pinned && (
         <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">
           <Input
@@ -432,13 +436,8 @@ export default function ClipboardPanel() {
         </div>
       )}
       <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-2 pl-3 pr-1.5" style={{ borderTop: `1px solid ${token.colorBorder}`, background: token.colorFillQuaternary }}>
-        <div data-tauri-drag-region aria-label={t("zdx.label.clipboard.shortcutHints")} className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
-          {keyHints.map((hint) => (
-            <span key={hint.label} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap" style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>
-              <Kbd>{hint.keys}</Kbd>
-              {hint.label}
-            </span>
-          ))}
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <ClipboardUseHints pasteAutomatically={pasteAutomatically} />
         </div>
         <Flex align="center" className="shrink-0">
           <Tooltip
@@ -451,31 +450,15 @@ export default function ClipboardPanel() {
           >
             <Button type="text" size="small" aria-label={t("zdx.label.clipboard.help")} aria-description={panelHelp} icon={<InfoCircleOutlined />} style={{ color: token.colorTextSecondary }} />
           </Tooltip>
-          <Popconfirm
-            title={t("zdx.label.clipboard.clear")}
-            description={t(clearAll ? "zdx.text.clipboard.clearAllConfirm" : "zdx.text.clipboard.clearConfirm")}
-            okText={t("zdx.label.clipboard.confirm")}
-            cancelText={t("zdx.label.clipboard.cancel")}
-            okButtonProps={{ danger: true }}
-            placement="topRight"
-            open={clearOpen}
-            onOpenChange={(open) => {
-              if (open) window.clearTimeout(copyTimer.current);
-              setClearOpen(open);
-            }}
-            onConfirm={() => {
-              setClearOpen(false);
-              return history.clearHistory(!clearAll).then(() => {
-                setMessageTone("success");
-                setMessage(t(clearAll ? "zdx.text.clipboard.clearedAll" : "zdx.text.clipboard.cleared"));
-              }).catch((error) => {
-                if (error instanceof ClipboardRequestError) setMessage(clipboardErrorText(t, error));
-                throw error;
-              });
-            }}
-          >
-            <Button type="text" size="small" danger aria-label={t("zdx.label.clipboard.clear")} icon={<ClearOutlined />} onMouseDown={(event) => setClearAll(event.altKey && event.shiftKey)} />
-          </Popconfirm>
+          <ClearHistoryButton compact onClear={(all) => {
+            window.clearTimeout(copyTimer.current);
+            return history.clearHistory(!all).then(() => {
+              setMessageTone("success");
+              setMessage(t(all ? "zdx.text.clipboard.clearedAll" : "zdx.text.clipboard.cleared"));
+            }).catch((error: unknown) => {
+              if (error instanceof ClipboardRequestError) setMessage(clipboardErrorText(t, error));
+            });
+          }} />
           <Button type="text" size="small" aria-label={t("zdx.label.clipboard.close")} icon={<CloseOutlined />} style={{ color: token.colorTextSecondary }} onClick={() => dismissClipboardPanel()} />
         </Flex>
       </div>

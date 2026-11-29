@@ -186,7 +186,9 @@ export default function HistoryList({
   items,
   activeId,
   onActive,
+  onSelect,
   onCopy,
+  onPlain,
   onPin,
   onStick,
   stickingId,
@@ -196,7 +198,9 @@ export default function HistoryList({
   items: ClipSummary[];
   activeId: number | null;
   onActive: (id: number, pointer?: { altKey: boolean; shiftKey: boolean }) => void;
+  onSelect?: (id: number) => void;
   onCopy: (id: number) => void;
+  onPlain?: (id: number) => void;
   onPin: (id: number, pinned: boolean) => void;
   onStick?: (id: number) => void;
   stickingId?: number | null;
@@ -233,8 +237,8 @@ export default function HistoryList({
               onActive(item.id, event);
             }}
             onFocus={(event) => {
-              if (event.target instanceof Element && event.target.closest("button")) return;
-              onActive(item.id);
+              if (!onSelect || (event.target instanceof Element && event.target.closest("button"))) return;
+              onSelect(item.id);
             }}
             className={active ? "group outline-none" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
             style={{
@@ -268,6 +272,7 @@ export default function HistoryList({
                 <div className={active ? "flex items-center" : "flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"}>
                   <Button type="text" size="small" aria-label={item.pinned ? t("zdx.label.clipboard.unpin") : t("zdx.label.clipboard.pin")} aria-pressed={item.pinned} icon={item.pinned ? <PushpinFilled /> : <PushpinOutlined />} style={item.pinned ? { color: token.colorWarning } : { color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPin(item.id, !item.pinned); }} />
                   {item.kind === "image" && onStick && <Button type="text" size="small" loading={stickingId === item.id} aria-label={t("zdx.label.clipboard.stick")} icon={<BorderOuterOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onStick(item.id); }} />}
+                  {item.kind === "text" && onPlain && <Button type="text" size="small" aria-label={t("zdx.label.clipboard.pastePlain")} icon={<FontSizeOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPlain(item.id); }} />}
                   <Button type="text" size="small" aria-label={t("zdx.label.clipboard.copy")} icon={<CopyOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onCopy(item.id); }} />
                   <Button type="text" size="small" danger aria-label={t("zdx.label.clipboard.delete")} icon={<DeleteOutlined />} onClick={(event) => { event.stopPropagation(); onDelete(item.id); }} />
                 </div>

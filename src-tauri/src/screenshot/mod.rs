@@ -5,6 +5,7 @@ mod bytes;
 mod capture;
 mod clock;
 pub mod commands;
+mod edit;
 mod error;
 mod frame;
 mod hotkey;

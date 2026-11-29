@@ -71,15 +71,42 @@ pub fn clipboard_copy(
     id: i64,
     plain: Option<bool>,
     paste: Option<bool>,
+    yield_focus: Option<bool>,
 ) -> Result<CopyOutcome, ClipboardError> {
     let mut outcome = state.copy(id, plain.unwrap_or(false))?;
     if paste.unwrap_or(false) && outcome.missing.is_empty() {
-        match super::paste::schedule(&app) {
+        let schedule = if yield_focus.unwrap_or(false) {
+            super::paste::schedule_yielding(&app)
+        } else {
+            super::paste::schedule(&app)
+        };
+        match schedule {
             Ok(()) => outcome.pasted = true,
             Err(code) => outcome.paste_error = Some(code.to_string()),
         }
     }
     Ok(outcome)
+}
+
+#[tauri::command]
+pub fn clipboard_paste_text(
+    app: tauri::AppHandle,
+    state: State<'_, ClipboardState>,
+    text: String,
+    yield_focus: Option<bool>,
+) -> Result<(), ClipboardError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 4_000 {
+        return Err(ClipboardError::new("invalid_input"));
+    }
+    state.note_text(trimmed, "ssh-snippet")?;
+    let schedule = if yield_focus.unwrap_or(false) {
+        super::paste::schedule_yielding(&app)
+    } else {
+        super::paste::schedule(&app)
+    };
+    let _ = schedule;
+    Ok(())
 }
 
 #[tauri::command]

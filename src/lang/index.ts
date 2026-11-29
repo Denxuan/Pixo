@@ -16,6 +16,8 @@ function pushTrayLabels() {
       ignoreNextArmed: i18n.t("zdx.label.clipboard.ignoreNextArmed"),
       screenshot: i18n.t("zdx.label.screenshot.tray"),
       recordScreen: i18n.t("zdx.label.screenshot.record"),
+      scroll: i18n.t("zdx.label.screenshot.scroll"),
+      ocr: i18n.t("zdx.label.screenshot.ocr"),
       recentShots: i18n.t("zdx.label.clipboard.quickShots"),
       hosts: i18n.t("zdx.label.clipboard.quickHosts"),
       openShots: i18n.t("zdx.label.screenshot.trayAll"),

@@ -1,13 +1,16 @@
-import { ClipboardRequestError, clipboardSetLabel } from "@/api/clipboard";
+import { ClipboardRequestError, clipboardSetEnabled, clipboardSetLabel } from "@/api/clipboard";
 import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
-import { screenshotErrorText } from "@/utils/screenshotMessage";
+import { ClearHistoryButton, ClipboardUseHints, DeleteUndo } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
 import Page from "@/components/Page";
 import { useClipboardHistory } from "@/hooks/useClipboard";
-import { CLIP_FILTERS, isClipFilter, toSettingsUpdate } from "@/types/clipboard";
+import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
 import { clipboardErrorText, clipboardReasonText, clipboardStatusText } from "@/utils/clipboardMessage";
+import { clipGesture, isTextEditingTarget, type ClipGesture } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
+import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { DEFAULT_DELETE_SHORTCUT, DEFAULT_PIN_SHORTCUT, eventMatchesShortcut } from "@/utils/shortcut";
+import { confirmToolChange } from "@/utils/toolToggle";
 
 export default function ClipboardPage() {
   const { t } = useTranslation();
@@ -17,20 +20,19 @@ export default function ClipboardPage() {
   const [activeId, setActiveId] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState<"success" | "warning">("success");
-  const [clearAll, setClearAll] = useState(false);
-  const [enableOpen, setEnableOpen] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<number | null>(null);
   const [stickingId, setStickingId] = useState<number | null>(null);
+  const askedEnable = useRef(false);
   const [labelDraft, setLabelDraft] = useState("");
   const desktop = isDesktop();
   const active = history.items.find((item) => item.id === activeId) ?? null;
 
   useEffect(() => {
     const state = location.state as { enable?: boolean } | null;
-    if (!state?.enable) return;
-    setEnableOpen(true);
+    if (!state?.enable || askedEnable.current) return;
+    askedEnable.current = true;
     navigate("/clipboard", { replace: true, state: null });
-  }, [location.state, navigate]);
+    confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); });
+  }, [location.state, navigate, t]);
 
   useEffect(() => {
     setLabelDraft(active?.label ?? "");
@@ -59,17 +61,32 @@ export default function ClipboardPage() {
     }
   }
 
-  async function copy(id: number) {
+  async function applyClip(id: number, gesture: ClipGesture) {
     try {
-      const result = await history.copyItem(id);
-      setNoticeTone(result.missing.length > 0 ? "warning" : "success");
-      setNotice(result.missing.length > 0 ? t("zdx.text.clipboard.fileMissing", { count: result.missing.length }) : t("zdx.text.clipboard.copied"));
+      const result = await history.copyItem(id, { plain: gesture === "plain", paste: gesture !== "copy" });
+      if (result.missing.length > 0) {
+        setNoticeTone("warning");
+        setNotice(t("zdx.text.clipboard.fileMissing", { count: result.missing.length }));
+        return;
+      }
+      if (result.pasteError) {
+        setNoticeTone("warning");
+        setNotice(t(result.pasteError === "permission_denied" ? "zdx.text.clipboard.pasteNeedsAccess" : "zdx.text.clipboard.pasteUnsupported"));
+        return;
+      }
+      setNoticeTone("success");
+      setNotice(t(gesture === "copy" ? "zdx.text.clipboard.copied" : "zdx.text.clipboard.pasted"));
     } catch (error) {
       if (error instanceof ClipboardRequestError) {
         setNoticeTone("warning");
         setNotice(clipboardErrorText(t, error));
       }
     }
+  }
+
+  function choose(id: number, pointer?: { altKey: boolean; shiftKey: boolean }) {
+    setActiveId(id);
+    void applyClip(id, clipGesture(pasteAutomatically, pointer));
   }
 
   async function stick(id: number) {
@@ -88,24 +105,24 @@ export default function ClipboardPage() {
     }
   }
 
-  async function enable() {
-    const current = history.settings ?? await history.loadSettings();
-    await history.saveSettings(toSettingsUpdate({ ...current, enabled: true }));
-    setEnableOpen(false);
-  }
-
   const pinShortcut = history.settings?.pinShortcut || DEFAULT_PIN_SHORTCUT;
   const deleteShortcut = history.settings?.deleteShortcut || DEFAULT_DELETE_SHORTCUT;
+  const pasteAutomatically = history.settings?.pasteAutomatically !== false;
 
   function onKeyDown(event: React.KeyboardEvent) {
+    if (event.nativeEvent.isComposing || isTextEditingTarget(event.target)) return;
+    if (event.target instanceof Element && event.target.closest("button, a, .ant-dropdown, .ant-select")) return;
     const item = history.items.find((entry) => entry.id === activeId);
     if (!item) return;
-    if (eventMatchesShortcut(event, pinShortcut)) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void applyClip(item.id, clipGesture(pasteAutomatically, { altKey: event.altKey, shiftKey: event.shiftKey }));
+    } else if (eventMatchesShortcut(event, pinShortcut)) {
       event.preventDefault();
       void history.pinItem(item.id, !item.pinned);
-    } else if (eventMatchesShortcut(event, deleteShortcut) && pendingDelete === null) {
+    } else if (eventMatchesShortcut(event, deleteShortcut)) {
       event.preventDefault();
-      setPendingDelete(item.id);
+      void history.deleteItem(item.id);
     }
   }
 
@@ -128,7 +145,8 @@ export default function ClipboardPage() {
       description={t("zdx.text.clipboard.description")}
       extra={desktop && (
         <>
-          {!status?.enabled && <Button type="primary" onClick={() => setEnableOpen(true)}>{t("zdx.label.clipboard.enable")}</Button>}
+          {status?.enabled === false && <Button type="primary" onClick={() => confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); })}>{t("zdx.label.clipboard.enable")}</Button>}
+          {status?.enabled && <Button onClick={() => confirmToolChange(t, "clipboard", false, async () => { await clipboardSetEnabled(false); })}>{t("zdx.label.clipboard.disable")}</Button>}
           {status?.enabled && !status.paused && <Button icon={<PauseOutlined />} onClick={() => void history.setPaused(true)}>{t("zdx.label.clipboard.pause")}</Button>}
           {status?.enabled && status.paused && <Button icon={<PlayCircleOutlined />} onClick={() => void history.setPaused(false)}>{t("zdx.label.clipboard.resume")}</Button>}
           <Tooltip title={t("zdx.label.clipboard.readNow")}>
@@ -137,17 +155,7 @@ export default function ClipboardPage() {
           <Tooltip title={t("zdx.label.clipboard.settings")}>
             <Button icon={<SettingOutlined />} aria-label={t("zdx.label.clipboard.settings")} onClick={() => navigate("/settings/clipboard")} />
           </Tooltip>
-          <Popconfirm
-            title={t("zdx.label.clipboard.clear")}
-            description={t(clearAll ? "zdx.text.clipboard.clearAllConfirm" : "zdx.text.clipboard.clearConfirm")}
-            okText={t("zdx.label.clipboard.confirm")}
-            cancelText={t("zdx.label.clipboard.cancel")}
-            okButtonProps={{ danger: true }}
-            placement="bottomRight"
-            onConfirm={() => history.clearHistory(!clearAll).then(() => { setNoticeTone("success"); setNotice(t(clearAll ? "zdx.text.clipboard.clearedAll" : "zdx.text.clipboard.cleared")); })}
-          >
-            <Button danger icon={<ClearOutlined />} onMouseDown={(event) => setClearAll(event.altKey && event.shiftKey)}>{t("zdx.label.clipboard.clear")}</Button>
-          </Popconfirm>
+          <ClearHistoryButton onClear={(all) => history.clearHistory(!all).then(() => { setNoticeTone("success"); setNotice(t(all ? "zdx.text.clipboard.clearedAll" : "zdx.text.clipboard.cleared")); })} />
         </>
       )}
     >
@@ -166,6 +174,7 @@ export default function ClipboardPage() {
         {desktop && (
           <>
             {notice && <Alert type={noticeTone} showIcon closable message={notice} onClose={() => setNotice("")} />}
+            <DeleteUndo open={history.pendingDeleteId != null} onUndo={() => history.undoDelete()} />
             <Flex gap={12} wrap align="center" justify="space-between">
               <Input
                 allowClear
@@ -185,24 +194,6 @@ export default function ClipboardPage() {
                 }}
               />
             </Flex>
-            {active?.pinned && (
-              <Input
-                aria-label={t("zdx.label.clipboard.pinTitle")}
-                placeholder={t("zdx.placeholder.clipboard.pinTitle")}
-                value={labelDraft}
-                onChange={(event) => setLabelDraft(event.target.value)}
-                onBlur={() => void saveLabel()}
-                onPressEnter={() => void saveLabel()}
-                style={{ maxWidth: 360 }}
-              />
-            )}
-            {active?.kind === "text" && (
-              <Flex gap={8} wrap>
-                <Button onClick={() => void history.copyItem(active.id, { plain: true }).then(() => { setNoticeTone("success"); setNotice(t("zdx.text.clipboard.copied")); }).catch((error) => {
-                  if (error instanceof ClipboardRequestError) { setNoticeTone("warning"); setNotice(clipboardErrorText(t, error)); }
-                })}>{t("zdx.label.clipboard.pastePlain")}</Button>
-              </Flex>
-            )}
             <div className="-mr-2 min-h-0 flex-1 overflow-auto pr-2">
               {history.loading && history.items.length === 0 && (
                 <Flex align="center" gap={8}>
@@ -213,24 +204,31 @@ export default function ClipboardPage() {
               {!history.loading && history.items.length === 0 && <Empty className="py-12" image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />}
               {history.items.length > 0 && (
                 <>
-                  <HistoryList items={history.items} activeId={activeId} onActive={setActiveId} onCopy={(id) => void copy(id)} onPin={(id, pinned) => void history.pinItem(id, pinned)} onStick={(id) => void stick(id)} stickingId={stickingId} onDelete={setPendingDelete} />
+                  <HistoryList items={history.items} activeId={activeId} onActive={choose} onSelect={setActiveId} onCopy={(id) => { setActiveId(id); void applyClip(id, "copy"); }} onPlain={(id) => { setActiveId(id); void applyClip(id, "plain"); }} onPin={(id, pinned) => void history.pinItem(id, pinned)} onStick={(id) => void stick(id)} stickingId={stickingId} onDelete={(id) => void history.deleteItem(id)} />
                   {history.nextCursor && <Flex justify="center" className="py-2"><Button type="text" onClick={() => void history.loadMore()}>{t("zdx.label.clipboard.loadMore")}</Button></Flex>}
                 </>
               )}
             </div>
-            {history.error && history.error.code !== "desktop_only" && <Alert type="error" showIcon message={clipboardErrorText(t, history.error)} />}
           </>
         )}
 
-        <Typography.Text type="secondary" className="mt-auto shrink-0 text-xs">{t("zdx.text.clipboard.privacy")}</Typography.Text>
-
-        <Modal open={enableOpen} title={t("zdx.text.clipboard.enableTitle")} okText={t("zdx.label.clipboard.enable")} cancelText={t("zdx.label.clipboard.cancel")} onOk={() => void enable()} onCancel={() => setEnableOpen(false)}>
-          <Typography.Paragraph>{t("zdx.text.clipboard.enableBody")}</Typography.Paragraph>
-          {status && <Typography.Paragraph>{t("zdx.text.clipboard.storagePath", { path: status.storagePath })}</Typography.Paragraph>}
-        </Modal>
-        <Modal open={pendingDelete !== null} title={t("zdx.label.clipboard.delete")} okText={t("zdx.label.clipboard.confirm")} cancelText={t("zdx.label.clipboard.cancel")} onOk={() => { if (pendingDelete !== null) void history.deleteItem(pendingDelete).then(() => setPendingDelete(null)); }} onCancel={() => setPendingDelete(null)}>
-          <Typography.Paragraph>{t("zdx.text.clipboard.deleteConfirm")}</Typography.Paragraph>
-        </Modal>
+        <div className="mt-auto flex shrink-0 flex-col gap-3">
+          {desktop && active?.pinned && (
+            <Input
+              id="clipboard-pin-title"
+              aria-label={t("zdx.label.clipboard.pinTitle")}
+              placeholder={t("zdx.placeholder.clipboard.pinTitle")}
+              value={labelDraft}
+              onChange={(event) => setLabelDraft(event.target.value)}
+              onBlur={() => void saveLabel()}
+              onPressEnter={() => void saveLabel()}
+              style={{ maxWidth: 360 }}
+            />
+          )}
+          {desktop && <ClipboardUseHints pasteAutomatically={pasteAutomatically} />}
+          {desktop && history.error && history.error.code !== "desktop_only" && <Alert type="error" showIcon message={clipboardErrorText(t, history.error)} />}
+          <Typography.Text type="secondary" className="text-xs">{t("zdx.text.clipboard.privacy")}</Typography.Text>
+        </div>
       </Flex>
     </Page>
   );

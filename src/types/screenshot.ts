@@ -46,7 +46,7 @@ export type SessionView = {
   canUndo: boolean;
   canRedo: boolean;
   truncated: boolean;
-  mode: "capture" | "record";
+  mode: "capture" | "record" | "scroll" | "ocr" | "edit";
 };
 
 export type ShotStatus = {

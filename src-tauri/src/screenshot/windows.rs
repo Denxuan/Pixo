@@ -30,6 +30,14 @@ fn capture_home_frame(x: f64, y: f64, width: f64, height: f64) -> Option<(f64, f
     }
 }
 
+/// A library pin sits under screenshots that are already stuck to the desktop.
+/// A capture window that has been ordered out still has a black page; showing
+/// it again covers the whole display.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn keep_overlay_above_pin(visible: bool, alpha: f64) -> bool {
+    visible && alpha >= 0.5
+}
+
 /// The frozen capture can sit on the desktop only when this shot's picture is
 /// already in front of the webview and we know the display rect. Otherwise the
 /// window stays off-screen, where a black page cannot flash.
@@ -1733,6 +1741,7 @@ pub fn show_pin(
             // Floating level stays under the screensaver overlay. The page can
             // paint the image there; direct AppKit calls avoid tao's show().
             raise_pin(&window, left, top, frame_width, frame_height);
+            restore_page(&window);
             show_content(&window);
             order_front(&window);
             hold_overlays_above(&app_for_work);
@@ -1801,7 +1810,9 @@ fn hold_overlays_above(app: &AppHandle) {
         let Some(ns_window) = retained(&overlay) else {
             continue;
         };
-        if ns_window.alphaValue() < 0.5 {
+        // A finished capture is only ordered out. Its page is cleared, so
+        // bringing that full-screen window back paints the desktop black.
+        if !keep_overlay_above_pin(ns_window.isVisible(), ns_window.alphaValue()) {
             continue;
         }
         ns_window.setLevel(NSScreenSaverWindowLevel);
@@ -2502,6 +2513,13 @@ mod tests {
             true,
             3
         ));
+    }
+
+    #[test]
+    fn a_hidden_capture_does_not_cover_the_desktop_when_pinning() {
+        assert!(super::keep_overlay_above_pin(true, 1.0));
+        assert!(!super::keep_overlay_above_pin(false, 1.0));
+        assert!(!super::keep_overlay_above_pin(true, 0.0));
     }
 
     #[test]

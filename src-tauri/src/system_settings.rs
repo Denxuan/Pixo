@@ -170,6 +170,68 @@ pub async fn system_export_bundle(
     Ok(true)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BundleReport {
+    pub imported: u32,
+    pub skipped: u32,
+    pub unmatched: u32,
+    pub dropped: u32,
+}
+
+#[tauri::command]
+pub async fn system_import_bundle(
+    app: AppHandle,
+    kind: String,
+    title: String,
+) -> Result<Option<BundleReport>, String> {
+    if title.trim().is_empty() || title.chars().count() > 80 {
+        return Err("invalid_input".into());
+    }
+    if kind != "hosts" && kind != "endpoints" {
+        return Err("invalid_input".into());
+    }
+    let dialog_app = app.clone();
+    let dialog_title = title;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        dialog_app
+            .dialog()
+            .file()
+            .set_title(dialog_title)
+            .add_filter("JSON", &["json"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|_| "storage".to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|_| "invalid_input".to_string())?;
+    let meta = std::fs::metadata(&path).map_err(|_| "storage".to_string())?;
+    if !meta.is_file() {
+        return Err("invalid_input".into());
+    }
+    if meta.len() > 1_048_576 {
+        return Err("too_large".into());
+    }
+    let body = std::fs::read_to_string(&path).map_err(|_| "invalid_input".to_string())?;
+    let (imported, skipped, unmatched, dropped) = if kind == "hosts" {
+        let counts = crate::ssh::import_hosts_json(&app, &body)?;
+        (counts.imported, counts.skipped, counts.unmatched, counts.dropped)
+    } else {
+        let counts = crate::docker::import_endpoints_json(&app, &body)?;
+        (counts.imported, counts.skipped, counts.unmatched, counts.dropped)
+    };
+    Ok(Some(BundleReport {
+        imported,
+        skipped,
+        unmatched,
+        dropped,
+    }))
+}
+
 #[tauri::command]
 pub fn system_check_update(app: AppHandle) -> Result<UpdateStatus, String> {
     let current = app.package_info().version.to_string();

@@ -11,8 +11,11 @@ import type {
   DockerSocket,
   DockerStatus,
   EngineSummary,
+  ContainerListing,
   HostDirListing,
+  ImagePrune,
   ImageRow,
+  UnusedImagePlan,
   NetworkRow,
   ComposePreview,
   ComposeProjectRequest,
@@ -85,9 +88,17 @@ export const dockerContainers = (endpointId: number) => call<ContainerRow[]>("do
 export const dockerContainerAction = (endpointId: number, id: string, action: string, force = false) =>
   call<void>("docker_container_action", { endpointId, id, action, force });
 export const dockerContainerInspect = (endpointId: number, id: string) => call<unknown>("docker_container_inspect", { endpointId, id });
+export const dockerContainerFiles = (endpointId: number, containerId: string, path: string) =>
+  call<ContainerListing>("docker_container_files", { endpointId, containerId, path });
+export const dockerContainerDownload = (endpointId: number, containerId: string, paths: string[], title: string) =>
+  call<string[] | null>("docker_container_download", { endpointId, containerId, paths, title });
+export const dockerContainerUpload = (endpointId: number, containerId: string, path: string, kind: "file" | "folder", title: string) =>
+  call<string | null>("docker_container_upload", { endpointId, containerId, path, kind, title });
 export const dockerImages = (endpointId: number) => call<ImageRow[]>("docker_images", { endpointId });
 export const dockerImageInspect = (endpointId: number, name: string) => call<unknown>("docker_image_inspect", { endpointId, name });
 export const dockerImageRemove = (endpointId: number, name: string) => call<void>("docker_image_remove", { endpointId, name });
+export const dockerImagesUnused = (endpointId: number) => call<UnusedImagePlan>("docker_images_unused", { endpointId });
+export const dockerImagesPrune = (endpointId: number) => call<ImagePrune>("docker_images_prune", { endpointId });
 export const dockerNetworks = (endpointId: number) => call<NetworkRow[]>("docker_networks", { endpointId });
 export const dockerNetworkInspect = (endpointId: number, name: string) => call<unknown>("docker_network_inspect", { endpointId, name });
 export const dockerNetworkRemove = (endpointId: number, name: string) => call<void>("docker_network_remove", { endpointId, name });

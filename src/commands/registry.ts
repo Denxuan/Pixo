@@ -1,6 +1,8 @@
 export type CommandId =
   | "screenshot.capture"
   | "screenshot.record"
+  | "screenshot.scroll"
+  | "screenshot.ocr"
   | "clipboard.panel"
   | "clipboard.pause"
   | "clipboard.resume"
@@ -35,6 +37,20 @@ const COMMANDS: CommandDef[] = [
     titleKey: "zdx.label.launcher.record",
     detailKey: "zdx.text.launcher.record",
     keywords: ["录屏", "record", "recording"],
+    when: (context) => context.screenshotOn,
+  },
+  {
+    id: "screenshot.scroll",
+    titleKey: "zdx.label.launcher.scroll",
+    detailKey: "zdx.text.launcher.scroll",
+    keywords: ["滚动", "长图", "scroll"],
+    when: (context) => context.screenshotOn,
+  },
+  {
+    id: "screenshot.ocr",
+    titleKey: "zdx.label.launcher.ocr",
+    detailKey: "zdx.text.launcher.ocr",
+    keywords: ["识字", "提取", "ocr"],
     when: (context) => context.screenshotOn,
   },
   {

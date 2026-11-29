@@ -75,6 +75,54 @@ fn image_has_tag(repo_tags: &[String]) -> bool {
     })
 }
 
+pub struct ImageCandidate {
+    pub id: String,
+    pub tags: Vec<String>,
+}
+
+pub struct UnusedImage {
+    pub id: String,
+    pub label: String,
+}
+
+pub fn unused_images(images: &[ImageCandidate], containers: &[ImageUse]) -> Vec<UnusedImage> {
+    let mut unused = Vec::new();
+    for image in images {
+        let id = image.id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let tags = image
+            .tags
+            .iter()
+            .map(|tag| tag.trim())
+            .filter(|tag| !tag.is_empty() && *tag != "<none>:<none>")
+            .collect::<Vec<_>>();
+        let used = containers.iter().any(|container| {
+            same_id(&container.image_id, id)
+                || same_id(&container.image, id)
+                || tags.iter().any(|tag| same_ref(&container.image, tag))
+        });
+        if used {
+            continue;
+        }
+        let label = tags
+            .first()
+            .map(|tag| (*tag).to_string())
+            .unwrap_or_else(|| {
+                id.trim_start_matches("sha256:")
+                    .chars()
+                    .take(12)
+                    .collect()
+            });
+        unused.push(UnusedImage {
+            id: id.to_string(),
+            label,
+        });
+    }
+    unused
+}
+
 pub fn containers_using(reference: &str, image_id: &str, containers: &[ImageUse]) -> Vec<String> {
     let mut names = Vec::new();
     for container in containers {
@@ -212,6 +260,28 @@ mod tests {
             ),
             CURRENT
         );
+    }
+
+    #[test]
+    fn unused_images_keep_a_container_tag_or_id() {
+        let images = vec![
+            candidate("sha256:aaaabbbbcccc", &["nginx:latest"]),
+            candidate("sha256:dddd", &["redis:7"]),
+            candidate("sha256:eeeeffff0000", &["<none>:<none>"]),
+        ];
+        let containers = vec![user("web", "nginx:latest", "sha256:aaaabbbbcccc")];
+        let unused = unused_images(&images, &containers);
+        assert_eq!(
+            unused.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(),
+            vec!["redis:7", "eeeeffff0000"]
+        );
+    }
+
+    fn candidate(id: &str, tags: &[&str]) -> ImageCandidate {
+        ImageCandidate {
+            id: id.to_string(),
+            tags: tags.iter().map(|tag| (*tag).to_string()).collect(),
+        }
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use super::bytes::{decode_base64, decode_rgba_png, encode_jpeg};
@@ -246,7 +246,11 @@ impl ScreenshotState {
         Ok(next)
     }
 
-    pub async fn pick_save_dir(&self, title: &str) -> Result<Option<String>, ScreenshotError> {
+    pub async fn pick_save_dir(
+        &self,
+        parent: &WebviewWindow,
+        title: &str,
+    ) -> Result<Option<String>, ScreenshotError> {
         let title = title.trim();
         if title.chars().count() > 80 {
             return Err(ScreenshotError::new("invalid_input"));
@@ -260,9 +264,9 @@ impl ScreenshotState {
         if !title.is_empty() {
             picker = picker.set_title(title);
         }
-        if let Some(window) = self.inner.app.get_webview_window("main") {
-            picker = picker.set_parent(&window);
-        }
+        // The caller is the settings window or the capture overlay. Parenting
+        // to that window keeps the panel above the fullscreen selection.
+        picker = picker.set_parent(parent);
         // The folder panel is delivered to the main run loop. Waiting for it
         // on that same thread leaves the panel unable to run.
         let (tx, mut rx) = tauri::async_runtime::channel(1);
@@ -330,7 +334,7 @@ impl ScreenshotState {
         if !self.lock_settings().enabled {
             return Err(ScreenshotError::new("unsupported"));
         }
-        if mode != "capture" && mode != "record" {
+        if mode != "capture" && mode != "record" && mode != "scroll" && mode != "ocr" {
             return Err(ScreenshotError::new("invalid_input"));
         }
         if self.inner.starting.swap(true, Ordering::SeqCst) {
@@ -721,7 +725,7 @@ impl ScreenshotState {
 
     pub fn save_frame(&self) -> Result<SaveResult, ScreenshotError> {
         let png = self.frame_png()?;
-        self.save_encoded(&png)
+        self.save_encoded(&png, None)
     }
 
     fn frame_png(&self) -> Result<Vec<u8>, ScreenshotError> {
@@ -745,15 +749,19 @@ impl ScreenshotState {
         super::bytes::encode_png(rgba.0, rgba.1, &rgba.2)
     }
 
-    pub fn save_png(&self, png_base64: &str) -> Result<SaveResult, ScreenshotError> {
+    pub fn save_png(
+        &self,
+        png_base64: &str,
+        directory: Option<&str>,
+    ) -> Result<SaveResult, ScreenshotError> {
         let bytes = decode_base64(png_base64)?;
-        self.save_encoded(&bytes)
+        self.save_encoded(&bytes, directory)
     }
 
-    fn save_encoded(&self, bytes: &[u8]) -> Result<SaveResult, ScreenshotError> {
+    fn save_encoded(&self, bytes: &[u8], directory: Option<&str>) -> Result<SaveResult, ScreenshotError> {
         let (width, height, rgba) = decode_rgba_png(bytes)?;
         let settings = self.lock_settings();
-        let directory = PathBuf::from(&settings.save_dir);
+        let directory = resolve_save_directory(directory, &settings.save_dir)?;
         fs::create_dir_all(&directory).map_err(|error| {
             eprintln!("screenshot directory: {error}");
             ScreenshotError::new("storage")
@@ -906,7 +914,11 @@ impl ScreenshotState {
         library.as_ref().map(apply)
     }
 
-    pub fn library_pin(&self, id: i64) -> Result<u8, ScreenshotError> {
+    pub fn prepare_library_pin(
+        &self,
+        id: i64,
+        monitor: Option<super::capture::MonitorLayout>,
+    ) -> Result<PlacedPin, ScreenshotError> {
         let item = self
             .with_library(|library| library.get(id))
             .ok_or_else(|| ScreenshotError::new("storage"))??;
@@ -914,7 +926,7 @@ impl ScreenshotState {
             return Err(ScreenshotError::new("invalid_input"));
         }
         let encoded = fs::read(&item.path).map_err(|_| ScreenshotError::new("not_found"))?;
-        self.place_image(encoded, true)
+        place_clipboard_image(encoded, monitor)
     }
 
     pub fn library_recognize(&self, id: i64) -> Result<super::ocr::OcrText, ScreenshotError> {
@@ -957,21 +969,6 @@ impl ScreenshotState {
             placed.scale,
             false,
         )
-    }
-
-    fn place_image(&self, encoded: Vec<u8>, wait_ready: bool) -> Result<u8, ScreenshotError> {
-        if encoded.len() > 80 * 1024 * 1024 {
-            return Err(ScreenshotError::new("too_large"));
-        }
-        let (width, height) = super::bytes::image_size(&encoded)?;
-        let layouts = super::capture::monitor_layout();
-        let (x, y, frame_w, frame_h, scale) = place_pin(layouts.first(), width, height);
-        let png = super::bytes::fit_pin_png(
-            encoded,
-            frame_w.round().max(1.0) as u32,
-            frame_h.round().max(1.0) as u32,
-        )?;
-        self.show_pin_bytes(png, x, y, frame_w, frame_h, scale, wait_ready)
     }
 
     pub fn pin(
@@ -1207,6 +1204,162 @@ impl ScreenshotState {
             .unwrap_or_else(|error| error.into_inner()) = Some(session);
         self.emit_session("live", None);
         publish_windows(Arc::clone(&self.inner), id, monitors);
+        Ok(view)
+    }
+
+    pub fn library_edit(&self, id: i64) -> Result<SessionView, ScreenshotError> {
+        if super::record::is_active() {
+            return Err(ScreenshotError::new("busy"));
+        }
+        if !self.lock_settings().enabled {
+            return Err(ScreenshotError::new("unsupported"));
+        }
+        let item = self
+            .with_library(|library| library.get(id))
+            .ok_or_else(|| ScreenshotError::new("storage"))??;
+        if item.kind != "image" {
+            return Err(ScreenshotError::new("invalid_input"));
+        }
+        let length = fs::metadata(&item.path)
+            .map(|meta| meta.len())
+            .map_err(|_| ScreenshotError::new("not_found"))?;
+        if length > 80 * 1024 * 1024 {
+            return Err(ScreenshotError::new("too_large"));
+        }
+        let encoded = fs::read(&item.path).map_err(|_| ScreenshotError::new("not_found"))?;
+        if self.inner.starting.swap(true, Ordering::SeqCst) {
+            return Err(ScreenshotError::new("busy"));
+        }
+        let result = self.start_library(&encoded);
+        self.inner.starting.store(false, Ordering::SeqCst);
+        result
+    }
+
+    fn start_library(&self, encoded: &[u8]) -> Result<SessionView, ScreenshotError> {
+        let image = image::load_from_memory(encoded)
+            .map_err(|_| ScreenshotError::new("invalid_input"))?;
+        let (source_width, source_height) = (image.width(), image.height());
+        if u64::from(source_width) * u64::from(source_height) > 160_000_000 {
+            return Err(ScreenshotError::new("too_large"));
+        }
+        let layout = capture::monitor_under_cursor()
+            .or_else(|| capture::monitor_layout().into_iter().next())
+            .unwrap_or(capture::MonitorLayout {
+                origin_x: 0,
+                origin_y: 0,
+                width: 1440,
+                height: 900,
+                scale_factor: 1.0,
+            });
+        let (width, height) = super::edit::fitted_size(
+            source_width,
+            source_height,
+            layout.width.max(1),
+            layout.height.max(1),
+        )
+        .ok_or_else(|| ScreenshotError::new("invalid_input"))?;
+        let rgba = if width == source_width && height == source_height {
+            image.to_rgba8()
+        } else {
+            image
+                .resize_exact(width, height, image::imageops::FilterType::Triangle)
+                .to_rgba8()
+        };
+        let frame_bytes = frame::encode(rgba.width(), rgba.height(), rgba.as_raw())?;
+        let (x, y) = super::edit::centered_origin(
+            layout.origin_x,
+            layout.origin_y,
+            layout.width.max(1),
+            layout.height.max(1),
+            rgba.width(),
+            rgba.height(),
+        );
+        let previous_app = windows::other_front_bundle(&self.inner.app);
+        if self
+            .inner
+            .session
+            .lock()
+            .ok()
+            .is_some_and(|slot| slot.is_some())
+        {
+            let _ = self.cancel();
+        }
+        let hidden = hide_own_windows(&self.inner.app, self.lock_settings().hide_self);
+        let opened = windows::open_overlay(
+            &self.inner.app,
+            0,
+            x,
+            y,
+            rgba.width(),
+            rgba.height(),
+            layout.scale_factor,
+        );
+        let overlay = match opened {
+            Ok(label) => label,
+            Err(error) => {
+                give_back(&self.inner.app, &hidden, previous_app.as_deref());
+                return Err(error);
+            }
+        };
+        let mut editor = Editor::new();
+        if let Err(error) = editor.adopt(
+            EditorDocument {
+                monitor_index: 0,
+                selection: Some(Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    w: f64::from(rgba.width()),
+                    h: f64::from(rgba.height()),
+                }),
+                marks: Vec::new(),
+                watermark: None,
+            },
+            &[rgba.width()],
+            &[rgba.height()],
+        ) {
+            give_back(&self.inner.app, &hidden, previous_app.as_deref());
+            if let Some(window) = self.inner.app.get_webview_window(&overlay) {
+                let _ = window.close();
+            }
+            return Err(error);
+        }
+        let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
+        let monitor = MonitorInfo {
+            index: 0,
+            x,
+            y,
+            width: rgba.width(),
+            height: rgba.height(),
+            scale_factor: layout.scale_factor,
+        };
+        let session = LiveSession {
+            id,
+            frames: vec![frame_bytes],
+            monitors: vec![monitor],
+            windows: Vec::new(),
+            editor,
+            hidden,
+            previous_app,
+            signature: capture::monitor_signature().unwrap_or_else(|| {
+                vec![(
+                    layout.origin_x,
+                    layout.origin_y,
+                    layout.width,
+                    layout.height,
+                )]
+            }),
+            content: vec![(rgba.width(), rgba.height())],
+            truncated: false,
+            mode: "edit".to_string(),
+        };
+        windows::arm_labels(&self.inner.app, &[overlay], &session.frames, id);
+        let view = session.view();
+        *self
+            .inner
+            .session
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(session);
+        self.emit_session("live", None);
         Ok(view)
     }
 
@@ -1582,6 +1735,24 @@ fn default_save_dir(app: &AppHandle) -> String {
     directory.to_string_lossy().into_owned()
 }
 
+pub(crate) fn resolve_save_directory(
+    requested: Option<&str>,
+    fallback: &str,
+) -> Result<PathBuf, ScreenshotError> {
+    let Some(raw) = requested else {
+        return Ok(PathBuf::from(fallback.trim()));
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 1024 || trimmed.contains('\0') {
+        return Err(ScreenshotError::new("invalid_input"));
+    }
+    let directory = PathBuf::from(trimmed);
+    if !directory.is_dir() {
+        return Err(ScreenshotError::new("invalid_input"));
+    }
+    Ok(directory)
+}
+
 pub(crate) fn folder_dialog_start(current: &str, fallback: &Path) -> PathBuf {
     let trimmed = current.trim();
     let candidate = PathBuf::from(trimmed);
@@ -1629,6 +1800,14 @@ pub fn capture_from_hotkey(app: &AppHandle) {
 
 pub fn record_from_hotkey(app: &AppHandle) {
     open_from_hotkey(app, "record");
+}
+
+pub fn scroll_from_hotkey(app: &AppHandle) {
+    open_from_hotkey(app, "scroll");
+}
+
+pub fn ocr_from_hotkey(app: &AppHandle) {
+    open_from_hotkey(app, "ocr");
 }
 
 fn open_from_hotkey(app: &AppHandle, mode: &str) {
@@ -1704,7 +1883,7 @@ pub fn place_clipboard_image(
         return Err(ScreenshotError::new("too_large"));
     }
     let (width, height) = super::bytes::image_size(&encoded)?;
-    let monitor = monitor.or_else(|| super::capture::monitor_layout().into_iter().next());
+    let monitor = pin_monitor(monitor, || super::capture::monitor_layout().into_iter().next());
     let (x, y, width, height, scale) = place_pin(monitor.as_ref(), width, height);
     let png = super::bytes::fit_pin_png(
         encoded,
@@ -1719,6 +1898,13 @@ pub fn place_clipboard_image(
         height,
         scale,
     })
+}
+
+fn pin_monitor(
+    current: Option<super::capture::MonitorLayout>,
+    fallback: impl FnOnce() -> Option<super::capture::MonitorLayout>,
+) -> Option<super::capture::MonitorLayout> {
+    current.or_else(fallback)
 }
 
 fn place_pin(
@@ -1880,9 +2066,32 @@ impl Drop for ScrollRestore<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::folder_dialog_start;
+    use super::{folder_dialog_start, resolve_save_directory};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn resolve_save_directory_keeps_the_setting_until_a_real_folder_is_chosen() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("pixo-save-dir-{stamp}"));
+        let chosen = root.join("chosen");
+        let fallback = root.join("fallback");
+        fs::create_dir_all(&chosen).unwrap();
+        assert_eq!(
+            resolve_save_directory(Some(chosen.to_str().unwrap()), fallback.to_str().unwrap()).unwrap(),
+            chosen
+        );
+        assert_eq!(
+            resolve_save_directory(None, fallback.to_str().unwrap()).unwrap(),
+            fallback
+        );
+        assert!(resolve_save_directory(Some("   "), fallback.to_str().unwrap()).is_err());
+        assert!(resolve_save_directory(Some(root.join("missing").to_str().unwrap()), fallback.to_str().unwrap()).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn folder_dialog_starts_in_the_current_or_parent_directory() {
@@ -1913,6 +2122,34 @@ mod tests {
             fallback
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pin_prefers_the_screen_under_the_pointer() {
+        let primary = super::super::capture::MonitorLayout {
+            origin_x: 0,
+            origin_y: 0,
+            width: 1512,
+            height: 982,
+            scale_factor: 2.0,
+        };
+        let current = super::super::capture::MonitorLayout {
+            origin_x: 3024,
+            origin_y: 0,
+            width: 1920,
+            height: 1080,
+            scale_factor: 1.0,
+        };
+        assert_eq!(
+            super::pin_monitor(Some(current), || Some(primary))
+                .unwrap()
+                .origin_x,
+            3024
+        );
+        assert_eq!(
+            super::pin_monitor(None, || Some(primary)).unwrap().origin_x,
+            0
+        );
     }
 
     #[test]

@@ -25,6 +25,7 @@ declare global {
   const CloudDownloadOutlined: typeof import('@ant-design/icons').CloudDownloadOutlined
   const CloudServerOutlined: typeof import('@ant-design/icons').CloudServerOutlined
   const CodeOutlined: typeof import('@ant-design/icons').CodeOutlined
+  const ColumnHeightOutlined: typeof import('@ant-design/icons').ColumnHeightOutlined
   const ConfigProvider: typeof import('antd').ConfigProvider
   const CopyOutlined: typeof import('@ant-design/icons').CopyOutlined
   const DeleteOutlined: typeof import('@ant-design/icons').DeleteOutlined
@@ -79,6 +80,7 @@ declare global {
   const RightOutlined: typeof import('@ant-design/icons').RightOutlined
   const Route: typeof import('react-router').Route
   const Routes: typeof import('react-router').Routes
+  const ScanOutlined: typeof import('@ant-design/icons').ScanOutlined
   const ScissorOutlined: typeof import('@ant-design/icons').ScissorOutlined
   const SearchOutlined: typeof import('@ant-design/icons').SearchOutlined
   const Segmented: typeof import('antd').Segmented

@@ -15,6 +15,8 @@ import {
   dockerImageInspect,
   dockerImagePull,
   dockerImageRemove,
+  dockerImagesPrune,
+  dockerImagesUnused,
   dockerImageUpdates,
   type DockerImageUpdateEvent,
   dockerImageUsers,
@@ -26,6 +28,7 @@ import {
   dockerNetworks,
   dockerTaskStop,
 } from "@/api/docker";
+import ContainerCopy from "@/components/docker/ContainerCopy";
 import DockerShell from "@/components/docker/DockerShell";
 import HostFolder from "@/components/docker/HostFolder";
 import LogsDialog from "@/components/docker/LogsDialog";
@@ -69,7 +72,7 @@ export default function ResourcePanel({
   const [tick, setTick] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState({ containers: "", images: "", networks: "", compose: "" });
   const [containers, setContainers] = useState<ContainerRow[]>([]);
   const [images, setImages] = useState<ImageRow[]>([]);
   const [networks, setNetworks] = useState<NetworkRow[]>([]);
@@ -87,6 +90,7 @@ export default function ResourcePanel({
   const [inspect, setInspect] = useState<{ title: string; body: string } | null>(null);
   const [composeView, setComposeView] = useState<{ name: string; body: string } | null>(null);
   const [logs, setLogs] = useState<{ name: string; containerId?: string } | null>(null);
+  const [copyTarget, setCopyTarget] = useState<{ id: string; name: string } | null>(null);
   const [acting, setActing] = useState(false);
   const [pullOpen, setPullOpen] = useState(false);
   const [upgradeRef, setUpgradeRef] = useState<string | null>(null);
@@ -97,6 +101,7 @@ export default function ResourcePanel({
   const [runImage, setRunImage] = useState<ImageRow | null>(null);
   const [notice, setNotice] = useState("");
   const [usage, setUsage] = useState<Record<string, ContainerUsage>>({});
+  const [pruning, setPruning] = useState(false);
   const lostRef = useRef(onLost);
   lostRef.current = onLost;
 
@@ -268,6 +273,7 @@ export default function ResourcePanel({
     void openUrl(`${scheme}://${target}:${port}`).catch(() => setError(t("zdx.text.docker.openFailed")));
   }
 
+  const query = tab === "overview" ? "" : filters[tab];
   const needle = query.trim().toLowerCase();
   const containerRows = containers.filter((row) => matches(needle, row.name, row.image, row.id, row.status));
   const imageRows = images.filter((row) => matches(needle, row.id, row.tags.join(" ")));
@@ -329,6 +335,44 @@ export default function ResourcePanel({
     }
   }
 
+  async function pruneImages() {
+    if (pruning) return;
+    setPruning(true);
+    setError("");
+    try {
+      const plan = await dockerImagesUnused(endpointId);
+      if (plan.count === 0) {
+        setNotice(t("zdx.text.docker.pruneImagesEmpty"));
+        setPruning(false);
+        return;
+      }
+      const names = plan.names.join(t("zdx.text.system.activityJoin"));
+      const listed = names && plan.count > plan.names.length ? `${names}…` : names;
+      Modal.confirm({
+        title: t("zdx.text.docker.pruneImagesConfirm", { count: plan.count }),
+        content: listed || undefined,
+        okText: t("zdx.label.docker.pruneImages"),
+        cancelText: t("zdx.label.docker.cancel"),
+        okButtonProps: { danger: true },
+        onOk: async () => {
+          try {
+            const result = await dockerImagesPrune(endpointId);
+            const parts = [t("zdx.text.docker.pruneImagesDone", { count: result.removed })];
+            if (result.skipped > 0) parts.push(t("zdx.text.docker.pruneImagesSkipped", { count: result.skipped }));
+            setNotice(parts.join(t("zdx.text.system.activityJoin")));
+            setTick((value) => value + 1);
+          } catch (caught) {
+            fail(caught);
+          }
+        },
+        afterClose: () => setPruning(false),
+      });
+    } catch (caught) {
+      fail(caught);
+      setPruning(false);
+    }
+  }
+
   async function createCompose() {
     if (!draftName.trim() || !directory.trim() || (source === "file" ? !composeFile : !yaml.trim())) {
       setError(t("zdx.text.docker.error.invalid_input"));
@@ -370,9 +414,13 @@ export default function ResourcePanel({
           {tab === "containers" && <ActionIcon label={t("zdx.label.docker.createContainer")} icon={<PlusOutlined />} onClick={() => { setNotice(""); setRunImage(null); setRunOpen(true); }} />}
           {tab === "images" && imageUpdates && <ActionIcon label={t("zdx.label.docker.checkUpdates")} icon={<SyncOutlined spin={checking} />} onClick={() => void checkUpdates()} />}
           {tab === "images" && <ActionIcon label={t("zdx.label.docker.pull")} icon={<CloudDownloadOutlined />} onClick={() => { setUpgradeRef(null); setPullOpen(true); }} />}
+          {tab === "images" && <ActionIcon label={t("zdx.label.docker.pruneImages")} danger loading={pruning} icon={<ClearOutlined />} onClick={() => void pruneImages()} />}
           {tab === "compose" && <ActionIcon label={t("zdx.label.docker.createCompose")} icon={<PlusOutlined />} onClick={openCreate} />}
         </Space>
-        {tab !== "overview" && <Input allowClear style={{ width: 220 }} value={query} placeholder={t("zdx.placeholder.docker.filter")} aria-label={t("zdx.placeholder.docker.filter")} onChange={(event) => setQuery(event.target.value)} />}
+        {tab !== "overview" && <Input allowClear style={{ width: 220 }} value={query} placeholder={t("zdx.placeholder.docker.filter")} aria-label={t("zdx.placeholder.docker.filter")} onChange={(event) => {
+          const value = event.target.value;
+          setFilters((current) => ({ ...current, [tab]: value }));
+        }} />}
       </div>
       {error && <Alert type="error" showIcon message={error} />}
       {notice && <Alert type="success" showIcon closable message={notice} onClose={() => setNotice("")} />}
@@ -487,6 +535,7 @@ export default function ResourcePanel({
                         { key: "details", icon: <InfoCircleOutlined />, label: t("zdx.label.docker.details") },
                         { key: "shell", icon: <CodeOutlined />, label: t("zdx.label.docker.shell"), disabled: !active },
                         { key: "logs", icon: <FileTextOutlined />, label: t("zdx.label.docker.runLogs") },
+                        { key: "files", icon: <FolderOpenOutlined />, label: t("zdx.label.docker.files") },
                         { type: "divider" },
                         { key: "remove", icon: <DeleteOutlined />, label: t("zdx.label.docker.remove"), danger: true },
                       ],
@@ -495,6 +544,7 @@ export default function ResourcePanel({
                         if (key === "details") void showInspect(row.name, () => dockerContainerInspect(endpointId, row.id));
                         if (key === "shell") setShell({ id: row.id, name: row.name });
                         if (key === "logs") setLogs({ name: row.name, containerId: row.id });
+                        if (key === "files") setCopyTarget({ id: row.id, name: row.name });
                         if (key === "remove") confirmRemove(row.name, (force) => dockerContainerAction(endpointId, row.id, "remove", force).catch(fail), active, t("zdx.text.docker.containerRemoveBody"));
                       },
                     }}
@@ -707,6 +757,7 @@ export default function ResourcePanel({
       />
       <InspectDrawer value={inspect} onClose={() => setInspect(null)} />
       <LogsDialog endpointId={endpointId} target={logs} onClose={() => setLogs(null)} />
+      <ContainerCopy endpointId={endpointId} container={copyTarget} onClose={() => setCopyTarget(null)} onDone={setNotice} />
       <Drawer title={composeView?.name || t("zdx.label.docker.details")} open={composeView !== null} width={720} onClose={() => setComposeView(null)}>
         <pre className="m-0 overflow-auto whitespace-pre-wrap break-all font-mono text-xs">{composeView?.body}</pre>
       </Drawer>
@@ -809,10 +860,10 @@ function actionsColumn<T>(t: (key: string) => string, width: number, render: (va
   };
 }
 
-function ActionIcon({ label, icon, danger, onClick }: { label: string; icon: ReactNode; danger?: boolean; onClick: () => void }) {
+function ActionIcon({ label, icon, danger, loading, onClick }: { label: string; icon: ReactNode; danger?: boolean; loading?: boolean; onClick: () => void }) {
   return (
     <Tooltip title={label}>
-      <Button type="text" size="small" danger={danger} title={label} aria-label={label} icon={icon} style={{ flex: "none" }} onClick={onClick} />
+      <Button type="text" size="small" danger={danger} loading={loading} title={label} aria-label={label} icon={icon} style={{ flex: "none" }} onClick={onClick} />
     </Tooltip>
   );
 }

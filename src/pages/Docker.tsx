@@ -1,14 +1,17 @@
 import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerRenew, dockerStatus } from "@/api/docker";
+import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerRenew, dockerSetEnabled, dockerStatus } from "@/api/docker";
 import { SshRequestError, sshHosts, sshStatus } from "@/api/ssh";
+import Page from "@/components/Page";
+import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import EndpointForm from "@/components/docker/EndpointForm";
 import EndpointList from "@/components/docker/EndpointList";
 import ImportContexts from "@/components/docker/ImportContexts";
 import ResourcePanel from "@/components/docker/ResourcePanel";
-import Page from "@/components/Page";
 import HostSplit from "@/components/ssh/HostSplit";
+import DockerSettingsPage from "@/pages/DockerSettings";
+import { confirmToolChange } from "@/utils/toolToggle";
 import SessionPrompt, { type SshDecision } from "@/components/ssh/SessionPrompt";
 import type { DockerConnectEvent, DockerEndpoint, EngineSummary } from "@/types/docker";
 import type { SshHost, SshSessionEvent } from "@/types/ssh";
@@ -23,6 +26,8 @@ export default function DockerPage() {
   const [hosts, setHosts] = useState<SshHost[]>([]);
   const [sshEnabled, setSshEnabled] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [connectedId, setConnectedId] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [phase, setPhase] = useState("");
   const [summary, setSummary] = useState<EngineSummary | null>(null);
   const [error, setError] = useState("");
@@ -40,6 +45,7 @@ export default function DockerPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const selected = endpoints.find((item) => item.id === selectedId) ?? null;
+  const connected = endpoints.find((item) => item.id === connectedId) ?? null;
   phaseRef.current = phase;
 
   const reload = useCallback(async () => {
@@ -91,11 +97,11 @@ export default function DockerPage() {
     };
   }, []);
 
-  const selectedRef = useRef<number | null>(null);
-  selectedRef.current = selectedId;
+  const connectedRef = useRef<number | null>(null);
+  connectedRef.current = connectedId;
   useEffect(() => () => {
     ticket.current += 1;
-    const id = selectedRef.current;
+    const id = connectedRef.current;
     if (id) void dockerDisconnect(id).catch(() => undefined);
   }, []);
 
@@ -114,19 +120,32 @@ export default function DockerPage() {
     navigate("/docker", { replace: true, state: null });
   }, [enabled, endpoints, location.state, navigate]);
 
-  async function connect(endpoint: DockerEndpoint) {
-    const current = ++ticket.current;
+  function select(endpoint: DockerEndpoint) {
     setSelectedId(endpoint.id);
+  }
+
+  async function connect(endpoint: DockerEndpoint) {
+    if (connectedRef.current === endpoint.id && (phaseRef.current === "connecting" || phaseRef.current === "ready")) {
+      setSelectedId(endpoint.id);
+      return;
+    }
+    const current = ++ticket.current;
+    const previous = connectedRef.current;
+    connectedRef.current = endpoint.id;
+    phaseRef.current = "connecting";
+    setSelectedId(endpoint.id);
+    setConnectedId(endpoint.id);
     setSummary(null);
     setDecision(null);
     setError("");
     if (endpoint.kind === "ssh" && !sshEnabled) {
+      phaseRef.current = "closed";
       setPhase("closed");
       setError(t("zdx.text.docker.sshOff"));
+      if (previous && previous !== endpoint.id) void dockerDisconnect(previous).catch(() => undefined);
       return;
     }
     setPhase("connecting");
-    const previous = selectedId;
     if (previous && previous !== endpoint.id) {
       setNote("");
       void dockerDisconnect(previous).catch(() => undefined);
@@ -138,11 +157,13 @@ export default function DockerPage() {
       if (current !== ticket.current) return;
       if (event.type === "state") setPhase("connecting");
       if (event.type === "ready") {
+        phaseRef.current = "ready";
         setPhase("ready");
         setSummary(event.summary);
         setError("");
       }
       if (event.type === "closed") {
+        phaseRef.current = "closed";
         setPhase("closed");
         setSummary(null);
         if (event.code !== "cancelled") setError(dockerErrorText(t, { code: event.code, params: event.params ?? {} }));
@@ -159,12 +180,13 @@ export default function DockerPage() {
     try {
       gate.id = await dockerConnect(endpoint.id, events);
       if (current !== ticket.current) {
-        void dockerDisconnect(endpoint.id).catch(() => undefined);
+        if (connectedRef.current !== endpoint.id) void dockerDisconnect(endpoint.id).catch(() => undefined);
         return;
       }
       for (const event of pending.splice(0)) apply(event);
     } catch (caught) {
       if (current !== ticket.current) return;
+      phaseRef.current = "closed";
       setPhase("closed");
       if (caught instanceof DockerRequestError) setError(dockerErrorText(t, caught));
     }
@@ -184,8 +206,8 @@ export default function DockerPage() {
   }, [phase]);
 
   useEffect(() => {
-    if (phase !== "ready" || selectedId === null) return;
-    const endpoint = endpoints.find((item) => item.id === selectedId);
+    if (phase !== "ready" || connectedId === null) return;
+    const endpoint = endpoints.find((item) => item.id === connectedId);
     if (!endpoint) return;
     let stopped = false;
     const timer = window.setInterval(() => {
@@ -201,7 +223,7 @@ export default function DockerPage() {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [phase, selectedId, endpoints]);
+  }, [phase, connectedId, endpoints]);
 
   function remove(endpoint: DockerEndpoint) {
     Modal.confirm({
@@ -211,9 +233,12 @@ export default function DockerPage() {
       okButtonProps: { danger: true },
       onOk: async () => {
         await dockerDeleteEndpoint(endpoint.id);
-        if (selectedId === endpoint.id) {
+        if (selectedId === endpoint.id) setSelectedId(null);
+        if (connectedId === endpoint.id) {
           ticket.current += 1;
-          setSelectedId(null);
+          connectedRef.current = null;
+          phaseRef.current = "";
+          setConnectedId(null);
           setPhase("");
           setSummary(null);
         }
@@ -233,6 +258,7 @@ export default function DockerPage() {
       <Page
         title={t("zdx.label.docker.title")}
         description={t("zdx.text.docker.description")}
+        extra={<Button type="primary" onClick={() => confirmToolChange(t, "docker", true, async () => { setEnabled((await dockerSetEnabled(true)).enabled); })}>{t("zdx.label.docker.enable")}</Button>}
       >
         {error && <Alert className="mb-4" type="error" showIcon message={error} />}
         <Empty description={t("zdx.text.docker.disabled")} />
@@ -250,48 +276,56 @@ export default function DockerPage() {
           <EndpointList
             endpoints={endpoints}
             selectedId={selectedId}
+            connectedId={connectedId}
             sshEnabled={sshEnabled}
             phase={phase}
-            onSelect={(endpoint) => void connect(endpoint)}
+            onSelect={select}
+            onConnect={(endpoint) => void connect(endpoint)}
             onCreate={() => { setEditing(null); setFormOpen(true); }}
             onEdit={(endpoint) => { setEditing(endpoint); setFormOpen(true); }}
             onDelete={remove}
             onImport={() => setImportOpen(true)}
-            onSettings={() => navigate("/settings/docker")}
+            onSettings={() => setSettingsOpen(true)}
           />
         )}
         end={(
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-        {!selected && <div className="flex flex-1 items-center justify-center"><Empty description={t("zdx.text.docker.selectEndpoint")} /></div>}
-        {selected && phase === "connecting" && (
+        {!connected && (
+          <div className="flex flex-1 items-center justify-center">
+            <Empty description={selected ? t("zdx.text.docker.connectSelected", { name: selected.name }) : t("zdx.text.docker.selectEndpoint")}>
+              {selected && <Button type="primary" onClick={() => void connect(selected)}>{t("zdx.label.docker.connect")}</Button>}
+            </Empty>
+          </div>
+        )}
+        {connected && phase === "connecting" && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3">
             <Spin />
             <span>{note || t("zdx.text.docker.connecting")}</span>
           </div>
         )}
-        {selected && phase === "closed" && (
+        {connected && phase === "closed" && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
             {note && <Alert className="max-w-md" type="success" showIcon message={note} />}
             <Empty description={error || t("zdx.text.docker.unreachableTitle")}>
-              {selected.kind === "ssh" && !sshEnabled ? (
+              {connected.kind === "ssh" && !sshEnabled ? (
                 <Button onClick={() => navigate("/settings/ssh")}>{t("zdx.label.docker.openSsh")}</Button>
               ) : (
-                <Button onClick={() => void connect(selected)}>{t("zdx.label.docker.connect")}</Button>
+                <Button onClick={() => void connect(connected)}>{t("zdx.label.docker.connect")}</Button>
               )}
             </Empty>
           </div>
         )}
-        {selected && phase === "ready" && summary && (
+        {connected && phase === "ready" && summary && (
           <ResourcePanel
-            endpointId={selected.id}
+            endpointId={connected.id}
             summary={summary}
-            host={containerHost(selected, hosts)}
+            host={containerHost(connected, hosts)}
             imageUpdates={imageUpdates}
             note={note}
             onNoteClear={() => setNote("")}
             onMirrorsSaved={() => setNote(t("zdx.text.docker.mirrorsSaved"))}
             onRenewHold={(held) => { holdRenew.current = held; }}
-            onLost={() => revive(selected)}
+            onLost={() => revive(connected)}
           />
         )}
       </section>
@@ -308,6 +342,18 @@ export default function DockerPage() {
         onHostSaved={(host) => setHosts((rows) => [...rows.filter((item) => item.id !== host.id), host])}
       />
       <ImportContexts open={importOpen} onClose={() => setImportOpen(false)} onImported={() => { setImportOpen(false); void reload(); }} />
+      <Drawer title={t("zdx.label.system.docker")} open={settingsOpen} onClose={() => setSettingsOpen(false)} width={480} destroyOnHidden>
+        <Flex vertical gap={24}>
+          <SettingGroup>
+            <SettingRow label={t("zdx.label.system.dockerFeature")} description={t("zdx.text.system.toolOn")}>
+              <Switch aria-label={t("zdx.label.system.dockerFeature")} checked onChange={(value) => {
+                if (!value) confirmToolChange(t, "docker", false, async () => { setEnabled((await dockerSetEnabled(false)).enabled); });
+              }} />
+            </SettingRow>
+          </SettingGroup>
+          <DockerSettingsPage onImageUpdates={setImageUpdates} />
+        </Flex>
+      </Drawer>
       <SessionPrompt
         decision={decision}
         onDone={() => setDecision(null)}

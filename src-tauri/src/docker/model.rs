@@ -111,6 +111,20 @@ pub struct ImageRow {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UnusedImagePlan {
+    pub count: u32,
+    pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImagePrune {
+    pub removed: u32,
+    pub skipped: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NetworkRow {
     pub id: String,
     pub name: String,
@@ -134,6 +148,23 @@ pub struct HostDirListing {
     pub path: String,
     pub parent: Option<String>,
     pub entries: Vec<HostDirEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerFile {
+    pub name: String,
+    pub path: String,
+    pub kind: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerListing {
+    pub path: String,
+    pub parent: Option<String>,
+    pub entries: Vec<ContainerFile>,
 }
 
 pub fn normalize(draft: EndpointDraft) -> Result<NormalizedEndpoint, DockerError> {

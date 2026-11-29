@@ -2,7 +2,7 @@ import { dockerSetImageUpdates, dockerStatus } from "@/api/docker";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import { isDesktop } from "@/utils/desktop";
 
-export default function DockerSettingsPage() {
+export default function DockerSettingsPage({ onImageUpdates }: { onImageUpdates?: (enabled: boolean) => void }) {
   const { t } = useTranslation();
   const desktop = isDesktop();
   const [imageUpdates, setImageUpdates] = useState<boolean | null>(desktop ? null : false);
@@ -25,7 +25,7 @@ export default function DockerSettingsPage() {
   function changeImageUpdates(enabled: boolean) {
     const previous = imageUpdates;
     setImageUpdates(enabled);
-    void dockerSetImageUpdates(enabled).catch(() => setImageUpdates(previous));
+    void dockerSetImageUpdates(enabled).then(() => onImageUpdates?.(enabled)).catch(() => setImageUpdates(previous));
   }
 
   return (

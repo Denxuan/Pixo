@@ -425,6 +425,20 @@ impl Editor {
         !self.redo.is_empty()
     }
 
+    pub fn adopt(
+        &mut self,
+        document: EditorDocument,
+        widths: &[u32],
+        heights: &[u32],
+    ) -> Result<(), ScreenshotError> {
+        validate_document(&document, widths, heights)?;
+        self.document = document;
+        self.version = 0;
+        self.undo.clear();
+        self.redo.clear();
+        Ok(())
+    }
+
     pub fn commit(
         &mut self,
         base_version: u64,

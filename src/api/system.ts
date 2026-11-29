@@ -37,3 +37,15 @@ export function exportBundle(kind: "hosts" | "endpoints", title: string) {
   if (!isDesktop()) return Promise.resolve(false);
   return invoke<boolean>("system_export_bundle", { kind, title });
 }
+
+export type BundleReport = {
+  imported: number;
+  skipped: number;
+  unmatched: number;
+  dropped: number;
+};
+
+export function importBundle(kind: "hosts" | "endpoints", title: string) {
+  if (!isDesktop()) return Promise.resolve(null);
+  return invoke<BundleReport | null>("system_import_bundle", { kind, title });
+}

@@ -3,9 +3,11 @@ import type { DockerEndpoint, DockerKind } from "@/types/docker";
 export default function EndpointList({
   endpoints,
   selectedId,
+  connectedId,
   sshEnabled,
   phase,
   onSelect,
+  onConnect,
   onCreate,
   onEdit,
   onDelete,
@@ -14,9 +16,11 @@ export default function EndpointList({
 }: {
   endpoints: DockerEndpoint[];
   selectedId: number | null;
+  connectedId: number | null;
   sshEnabled: boolean;
   phase: string;
   onSelect: (endpoint: DockerEndpoint) => void;
+  onConnect: (endpoint: DockerEndpoint) => void;
   onCreate: () => void;
   onEdit: (endpoint: DockerEndpoint) => void;
   onDelete: (endpoint: DockerEndpoint) => void;
@@ -71,18 +75,22 @@ export default function EndpointList({
                   type="button"
                   className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left"
                   onClick={() => onSelect(endpoint)}
+                  onDoubleClick={() => onConnect(endpoint)}
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-1">
                     <span className="truncate text-sm font-medium" style={{ color: token.colorText }}>{endpoint.name}</span>
                     <Tag style={badgeStyle}>{kindLabel(t, endpoint.kind)}</Tag>
-                    {selected && phase === "ready" && <Tag color="success" style={badgeStyle}>{t("zdx.text.docker.ready")}</Tag>}
-                    {selected && phase === "connecting" && <Tag style={badgeStyle}>{t("zdx.text.docker.connecting")}</Tag>}
-                    {selected && phase === "closed" && <Tag color="error" style={badgeStyle}>{t("zdx.text.docker.unreachableTitle")}</Tag>}
+                    {endpoint.id === connectedId && phase === "ready" && <Tag color="success" style={badgeStyle}>{t("zdx.text.docker.ready")}</Tag>}
+                    {endpoint.id === connectedId && phase === "connecting" && <Tag style={badgeStyle}>{t("zdx.text.docker.connecting")}</Tag>}
+                    {endpoint.id === connectedId && phase === "closed" && <Tag color="error" style={badgeStyle}>{t("zdx.text.docker.unreachableTitle")}</Tag>}
                   </div>
                   {detail && <div className="truncate text-xs" style={{ color: token.colorTextTertiary }}>{detail}</div>}
                   {sshOff && <div className="text-xs" style={{ color: token.colorWarning }}>{t("zdx.text.docker.sshOff")}</div>}
                 </button>
                 <div className="flex shrink-0">
+                  <Tooltip title={t("zdx.label.docker.connect")}>
+                    <Button type="text" size="small" aria-label={t("zdx.label.docker.connect")} icon={<CloudServerOutlined />} onClick={() => onConnect(endpoint)} />
+                  </Tooltip>
                   <Tooltip title={t("zdx.label.docker.editEndpoint")}>
                     <Button type="text" size="small" aria-label={t("zdx.label.docker.editEndpoint")} icon={<EditOutlined />} onClick={() => onEdit(endpoint)} />
                   </Tooltip>

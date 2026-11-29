@@ -1,11 +1,14 @@
-import { SshRequestError, sshAnswer, sshDeleteHost, sshDisconnect, sshHostKeyDecide, sshHosts, sshSetEnabled, sshSetKeepalive, sshStatus } from "@/api/ssh";
+import { SshRequestError, sshAnswer, sshDeleteHost, sshDisconnect, sshHostKeyDecide, sshHosts, sshSetEnabled, sshStatus } from "@/api/ssh";
+import Page from "@/components/Page";
+import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import HostForm from "@/components/ssh/HostForm";
 import HostList from "@/components/ssh/HostList";
 import HostSplit from "@/components/ssh/HostSplit";
 import ImportConfig from "@/components/ssh/ImportConfig";
 import SessionPrompt, { type SshDecision } from "@/components/ssh/SessionPrompt";
 import TerminalView from "@/components/ssh/TerminalView";
-import Page from "@/components/Page";
+import SshSettingsPage from "@/pages/SshSettings";
+import { confirmToolChange } from "@/utils/toolToggle";
 import type { SshHost, SshSessionEvent } from "@/types/ssh";
 import { isDesktop } from "@/utils/desktop";
 import { sshErrorText } from "@/utils/sshMessage";
@@ -36,8 +39,8 @@ export default function SshPage() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [keyringAvailable, setKeyringAvailable] = useState(false);
   const [agentAvailable, setAgentAvailable] = useState(false);
-  const [keepalive, setKeepalive] = useState(30);
   const [importOpen, setImportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [hosts, setHosts] = useState<SshHost[]>([]);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -73,7 +76,6 @@ export default function SshPage() {
       setEnabled(status.enabled);
       setKeyringAvailable(status.keyringAvailable);
       setAgentAvailable(status.agentAvailable);
-      setKeepalive(status.keepaliveSecs);
       if (status.enabled) void loadHosts();
     }).catch((caught) => {
       if (alive && caught instanceof SshRequestError) setError(sshErrorText(t, caught));
@@ -81,20 +83,23 @@ export default function SshPage() {
     return () => { alive = false; };
   }, [desktop, loadHosts, t]);
 
+  function applyStatus(status: { enabled: boolean; keyringAvailable: boolean; agentAvailable: boolean }) {
+    setEnabled(status.enabled);
+    setKeyringAvailable(status.keyringAvailable);
+    setAgentAvailable(status.agentAvailable);
+  }
+
   function enable() {
-    Modal.confirm({
-      title: t("zdx.text.ssh.enableTitle"),
-      content: t("zdx.text.ssh.enableBody"),
-      okText: t("zdx.label.ssh.enable"),
-      cancelText: t("zdx.label.ssh.cancel"),
-      onOk: async () => {
-        const status = await sshSetEnabled(true);
-        setEnabled(status.enabled);
-        setKeyringAvailable(status.keyringAvailable);
-        setAgentAvailable(status.agentAvailable);
-        setKeepalive(status.keepaliveSecs);
-        await loadHosts();
-      },
+    confirmToolChange(t, "ssh", true, async () => {
+      const status = await sshSetEnabled(true);
+      applyStatus(status);
+      await loadHosts();
+    });
+  }
+
+  function disable() {
+    confirmToolChange(t, "ssh", false, async () => {
+      applyStatus(await sshSetEnabled(false));
     });
   }
 
@@ -294,14 +299,7 @@ export default function SshPage() {
             onDelete={(host) => void removeHost(host)}
             onCreate={() => { setEditing(null); setFormOpen(true); }}
             onImport={() => setImportOpen(true)}
-            onSettings={() => navigate("/settings/ssh")}
-            keepalive={keepalive}
-            onKeepalive={(seconds) => {
-              setKeepalive(seconds);
-              void sshSetKeepalive(seconds).then((status) => setKeepalive(status.keepaliveSecs)).catch((caught) => {
-                if (caught instanceof SshRequestError) setError(sshErrorText(t, caught));
-              });
-            }}
+            onSettings={() => setSettingsOpen(true)}
           />
         )}
         end={(
@@ -416,6 +414,16 @@ export default function SshPage() {
         onHostKey={(sessionId, accept) => sshHostKeyDecide(sessionId, accept)}
         onAnswer={(sessionId, promptId, secret, remember, cancel) => sshAnswer(sessionId, promptId, secret, remember, cancel)}
       />
+      <Drawer title={t("zdx.label.system.ssh")} open={settingsOpen} onClose={() => setSettingsOpen(false)} width={480} destroyOnHidden>
+        <Flex vertical gap={24}>
+          <SettingGroup>
+            <SettingRow label={t("zdx.label.system.sshFeature")} description={t("zdx.text.system.toolOn")}>
+              <Switch aria-label={t("zdx.label.system.sshFeature")} checked onChange={(value) => { if (!value) disable(); }} />
+            </SettingRow>
+          </SettingGroup>
+          <SshSettingsPage />
+        </Flex>
+      </Drawer>
     </div>
   );
 }

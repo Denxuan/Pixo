@@ -80,7 +80,7 @@ export function screenshotStart(hideSelf?: boolean) {
   return call<SessionView>("screenshot_start", { mode: "capture", hideSelf });
 }
 
-export function screenshotStartMode(mode: "capture" | "record") {
+export function screenshotStartMode(mode: "capture" | "record" | "scroll" | "ocr") {
   return call<SessionView>("screenshot_start", { mode });
 }
 
@@ -94,6 +94,10 @@ export function screenshotLibraryDelete(id: number) {
 
 export function screenshotLibraryCopy(id: number) {
   return call<void>("screenshot_library_copy", { id });
+}
+
+export function screenshotLibraryEdit(id: number) {
+  return call<SessionView>("screenshot_library_edit", { id });
 }
 
 export function screenshotLibraryPin(id: number) {
@@ -221,8 +225,8 @@ export function screenshotCopy(pngBase64: string) {
   return call<CopyResult>("screenshot_copy", { pngBase64 });
 }
 
-export function screenshotSave(pngBase64: string) {
-  return call<SaveResult>("screenshot_save", { pngBase64 });
+export function screenshotSave(pngBase64: string, directory?: string) {
+  return call<SaveResult>("screenshot_save", { pngBase64, directory });
 }
 
 export function screenshotAdoptPin(x: number, y: number, width: number, height: number, scaleFactor: number, cropX: number, cropY: number, pageWidth: number, pageHeight: number) {

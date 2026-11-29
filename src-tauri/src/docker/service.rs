@@ -15,8 +15,9 @@ use bollard::models::{
 use bollard::query_parameters::{
     CreateContainerOptions, CreateImageOptionsBuilder, ListContainersOptionsBuilder,
     ListImagesOptionsBuilder, LogsOptionsBuilder, RemoveContainerOptionsBuilder,
-    RemoveImageOptionsBuilder, RestartContainerOptionsBuilder, StatsOptionsBuilder,
-    StopContainerOptionsBuilder,
+    DownloadFromContainerOptionsBuilder, RemoveImageOptionsBuilder,
+    RestartContainerOptionsBuilder, StatsOptionsBuilder, StopContainerOptionsBuilder,
+    UploadToContainerOptionsBuilder,
 };
 use futures_util::{StreamExt, stream};
 use russh::client;
@@ -39,8 +40,9 @@ use super::context::{self, ContextPreview};
 use super::error::{DockerError, log_docker};
 use super::hostdir;
 use super::model::{
-    ContainerRow, ContainerUsage, DockerStatus, Endpoint, EndpointDraft, EndpointKind,
-    EngineSummary, HostDirEntry, HostDirListing, ImageRow, NetworkRow, NormalizedEndpoint,
+    ContainerFile, ContainerListing, ContainerRow, ContainerUsage, DockerStatus, Endpoint,
+    EndpointDraft, EndpointKind, EngineSummary, HostDirEntry, HostDirListing, ImageRow, NetworkRow,
+    NormalizedEndpoint,
     normalize, normalize_run, split_command, valid_image_ref, valid_resource_name,
 };
 use super::sockets::{self, SocketCandidate};
@@ -252,6 +254,25 @@ impl DockerState {
         }
         self.touch_menu();
         Ok(saved)
+    }
+
+    pub fn import_bundle(&self, body: &str) -> Result<super::bundle::ImportCounts, DockerError> {
+        let existing = lock(&self.inner.store).list()?;
+        let plan = super::bundle::plan_endpoints(body, &self.ssh_host_keys(), &existing)?;
+        let mut imported = 0u32;
+        for endpoint in plan.create {
+            lock(&self.inner.store).save(&endpoint, "manual", now_millis())?;
+            imported += 1;
+        }
+        if imported > 0 {
+            self.touch_menu();
+        }
+        Ok(super::bundle::ImportCounts {
+            imported,
+            skipped: plan.skipped,
+            unmatched: plan.unmatched,
+            dropped: 0,
+        })
     }
 
     pub fn connect(&self, endpoint_id: i64, events: Channel<Value>) -> Result<u64, DockerError> {
@@ -527,6 +548,162 @@ impl DockerState {
             .ok_or_else(|| DockerError::new("not_found"))
     }
 
+    pub async fn copy_from_container(
+        &self,
+        endpoint_id: i64,
+        container: &str,
+        path: &str,
+        dest: &Path,
+    ) -> Result<String, DockerError> {
+        self.require()?;
+        let container = resource_name(container)?.to_string();
+        let path = super::copy::container_path(path).ok_or_else(|| DockerError::new("invalid_input"))?;
+        let (docker, _) = self.client(endpoint_id)?;
+        let options = DownloadFromContainerOptionsBuilder::default()
+            .path(&path)
+            .build();
+        let mut stream = docker.download_from_container(&container, Some(options));
+        let mut body = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|error| map_bollard(error, false))?;
+            if body.len().saturating_add(chunk.len()) > super::copy::MAX_COPY_BYTES as usize {
+                return Err(DockerError::new("too_large"));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        super::copy::unpack_into(&body, dest).map_err(DockerError::new)
+    }
+
+    pub async fn copy_to_container(
+        &self,
+        endpoint_id: i64,
+        container: &str,
+        source: &Path,
+        path: &str,
+    ) -> Result<String, DockerError> {
+        self.require()?;
+        let container = resource_name(container)?.to_string();
+        let path = super::copy::container_path(path).ok_or_else(|| DockerError::new("invalid_input"))?;
+        let (name, archive) = super::copy::pack_local(source).map_err(DockerError::new)?;
+        let (docker, _) = self.client(endpoint_id)?;
+        let options = UploadToContainerOptionsBuilder::default()
+            .path(&path)
+            .build();
+        docker
+            .upload_to_container(
+                &container,
+                Some(options),
+                bollard::body_full(archive.into()),
+            )
+            .await
+            .map_err(|error| map_bollard(error, false))?;
+        Ok(name)
+    }
+
+    pub async fn list_container_files(
+        &self,
+        endpoint_id: i64,
+        container: &str,
+        path: &str,
+    ) -> Result<ContainerListing, DockerError> {
+        self.require()?;
+        let container = resource_name(container)?.to_string();
+        let path = if path.trim().is_empty() {
+            "/".to_string()
+        } else {
+            super::copy::container_path(path).ok_or_else(|| DockerError::new("invalid_input"))?
+        };
+        let (docker, _) = self.client(endpoint_id)?;
+        let created = docker
+            .create_exec(
+                &container,
+                bollard::exec::CreateExecOptions {
+                    attach_stdout: Some(true),
+                    attach_stderr: Some(true),
+                    tty: Some(false),
+                    cmd: Some(vec![
+                        "sh".to_string(),
+                        "-c".to_string(),
+                        super::copy::LIST_SCRIPT.to_string(),
+                        "sh".to_string(),
+                        path.clone(),
+                    ]),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(map_list_error)?;
+        let started = docker
+            .start_exec(
+                &created.id,
+                Some(bollard::exec::StartExecOptions {
+                    detach: false,
+                    tty: false,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .map_err(map_list_error)?;
+        let bollard::exec::StartExecResults::Attached { mut output, .. } = started else {
+            return Err(DockerError::new("exec_failed"));
+        };
+        let mut stdout = Vec::new();
+        let mut truncated = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        loop {
+            if stdout.len() > 256 * 1024 {
+                truncated = true;
+                break;
+            }
+            match tokio::time::timeout_at(deadline, output.next()).await {
+                Ok(Some(Ok(chunk))) => match chunk {
+                    bollard::container::LogOutput::StdOut { message }
+                    | bollard::container::LogOutput::Console { message } => {
+                        stdout.extend_from_slice(&message);
+                    }
+                    bollard::container::LogOutput::StdErr { .. }
+                    | bollard::container::LogOutput::StdIn { .. } => {}
+                },
+                Ok(Some(Err(error))) => return Err(map_list_error(error)),
+                Ok(None) => break,
+                Err(_) => return Err(DockerError::new("timeout")),
+            }
+        }
+        if !truncated {
+            let inspected = docker
+                .inspect_exec(&created.id)
+                .await
+                .map_err(map_list_error)?;
+            match inspected.exit_code {
+                Some(0) => {}
+                Some(2) => return Err(DockerError::new("not_found")),
+                Some(127) => return Err(DockerError::new("no_shell")),
+                Some(_) => return Err(DockerError::new("exec_failed")),
+                None if stdout.is_empty() => return Err(DockerError::new("exec_failed")),
+                None => {}
+            }
+        } else if let Some(index) = stdout.iter().rposition(|byte| *byte == b'\n') {
+            stdout.truncate(index + 1);
+        } else {
+            stdout.clear();
+        }
+        let listed = super::copy::parse_listing(&path, &String::from_utf8_lossy(&stdout))
+            .map_err(DockerError::new)?;
+        Ok(ContainerListing {
+            parent: super::copy::parent_path(&path),
+            entries: listed
+                .into_iter()
+                .map(|entry| ContainerFile {
+                    name: entry.name,
+                    path: entry.path,
+                    kind: entry.kind.to_string(),
+                    size: entry.size,
+                })
+                .collect(),
+            path,
+        })
+    }
+
     pub async fn images(&self, endpoint_id: i64) -> Result<Vec<ImageRow>, DockerError> {
         self.require()?;
         let (docker, _) = self.client(endpoint_id)?;
@@ -548,6 +725,82 @@ impl DockerState {
                 created: item.created,
             })
             .collect())
+    }
+
+    pub async fn unused_image_plan(
+        &self,
+        endpoint_id: i64,
+    ) -> Result<super::model::UnusedImagePlan, DockerError> {
+        let unused = self.unused_images(endpoint_id).await?;
+        Ok(super::model::UnusedImagePlan {
+            count: u32::try_from(unused.len()).unwrap_or(u32::MAX),
+            names: unused.into_iter().take(8).map(|item| item.label).collect(),
+        })
+    }
+
+    pub async fn prune_unused_images(
+        &self,
+        endpoint_id: i64,
+    ) -> Result<super::model::ImagePrune, DockerError> {
+        let unused = self.unused_images(endpoint_id).await?;
+        let (docker, _) = self.client(endpoint_id)?;
+        let mut removed = 0u32;
+        let mut skipped = 0u32;
+        for image in unused {
+            if !super::model::valid_image_ref(&image.id) {
+                skipped += 1;
+                continue;
+            }
+            match docker
+                .remove_image(
+                    &image.id,
+                    Some(RemoveImageOptionsBuilder::new().build()),
+                    None,
+                )
+                .await
+            {
+                Ok(_) => removed += 1,
+                Err(_) => skipped += 1,
+            }
+        }
+        Ok(super::model::ImagePrune { removed, skipped })
+    }
+
+    async fn unused_images(
+        &self,
+        endpoint_id: i64,
+    ) -> Result<Vec<super::updates::UnusedImage>, DockerError> {
+        self.require()?;
+        let (docker, _) = self.client(endpoint_id)?;
+        let images = docker
+            .list_images(Some(ListImagesOptionsBuilder::new().all(true).build()))
+            .await
+            .map_err(|error| map_bollard(error, false))?;
+        let containers = docker
+            .list_containers(Some(ListContainersOptionsBuilder::new().all(true).build()))
+            .await
+            .map_err(|error| map_bollard(error, false))?;
+        let images = images
+            .into_iter()
+            .map(|item| super::updates::ImageCandidate {
+                id: item.id,
+                tags: item.repo_tags,
+            })
+            .collect::<Vec<_>>();
+        let containers = containers
+            .into_iter()
+            .map(|item| super::updates::ImageUse {
+                name: item
+                    .names
+                    .as_ref()
+                    .and_then(|names| names.first())
+                    .map(|name| name.trim_start_matches('/').to_string())
+                    .unwrap_or_default(),
+                image: item.image.unwrap_or_default(),
+                image_id: item.image_id.unwrap_or_default(),
+            })
+            .collect::<Vec<_>>();
+        Ok(super::updates::unused_images(&images, &containers))
     }
 
     pub async fn image_inspect(&self, endpoint_id: i64, name: &str) -> Result<Value, DockerError> {
@@ -2008,10 +2261,24 @@ fn signature(
     ssh_host: Option<i64>,
     remote: Option<&str>,
 ) -> String {
-    match kind {
-        EndpointKind::Local => format!("local:{}", socket.unwrap_or("")),
-        EndpointKind::Ssh => format!("ssh:{}:{}", ssh_host.unwrap_or(0), remote.unwrap_or("")),
+    super::bundle::endpoint_signature(kind, socket, ssh_host, remote)
+}
+
+fn map_list_error(error: bollard::errors::Error) -> DockerError {
+    if let bollard::errors::Error::DockerResponseServerError {
+        status_code,
+        message,
+    } = &error
+    {
+        if *status_code == 409 {
+            return DockerError::new("not_running");
+        }
+        let lower = message.to_ascii_lowercase();
+        if lower.contains("executable file not found") {
+            return DockerError::new("no_shell");
+        }
     }
+    map_bollard(error, false)
 }
 
 fn map_bollard(error: bollard::errors::Error, in_use: bool) -> DockerError {

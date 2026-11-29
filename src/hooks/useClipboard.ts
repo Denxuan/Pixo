@@ -33,6 +33,15 @@ function filterQuery(filter: ClipFilter): { kind?: "text" | "image" | "files"; p
   return { kind: filter, pinnedOnly: false };
 }
 
+const UNDO_DELETE_MS = 6000;
+
+function insertClip(list: ClipSummary[], item: ClipSummary, index: number) {
+  if (list.some((entry) => entry.id === item.id)) return list;
+  const next = [...list];
+  next.splice(Math.min(Math.max(index, 0), next.length), 0, item);
+  return next;
+}
+
 export function useClipboardHistory() {
   const [status, setStatus] = useState<ClipboardStatus | null>(null);
   const [settings, setSettings] = useState<ClipboardSettings | null>(null);
@@ -51,6 +60,12 @@ export function useClipboardHistory() {
   }, []);
   const suppressChangedUntil = useRef(0);
   const quietCopies = useRef(new Set<number>());
+  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
+  const pendingDeleteRef = useRef<number | null>(null);
+  const undoDeleteRef = useRef<{ item: ClipSummary; index: number } | null>(null);
+  const deleteTimer = useRef(0);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query), 200);
@@ -74,7 +89,9 @@ export function useClipboardHistory() {
         limit: settings?.maxItems && settings.maxItems > 0 ? settings.maxItems : 200,
       });
       if (token !== request.current) return;
-      setItems((current) => cursor ? [...current, ...page.items] : page.items);
+      const hidden = pendingDeleteRef.current;
+      const incoming = hidden == null ? page.items : page.items.filter((item) => item.id !== hidden);
+      setItems((current) => cursor ? [...current, ...incoming] : incoming);
       setNextCursor(page.nextCursor);
       if (!cursor) setStatus(await clipboardStatus());
       setError(null);
@@ -87,6 +104,29 @@ export function useClipboardHistory() {
   }, [debouncedQuery, filter, settings?.maxItems]);
 
   loadRef.current = load;
+
+  async function commitPendingDelete() {
+    const id = pendingDeleteRef.current;
+    const saved = undoDeleteRef.current;
+    if (id == null || !saved) return;
+    pendingDeleteRef.current = null;
+    undoDeleteRef.current = null;
+    window.clearTimeout(deleteTimer.current);
+    setPendingDeleteId(null);
+    try {
+      await clipboardDelete([id]);
+    } catch (caught) {
+      setItems((current) => insertClip(current, saved.item, saved.index));
+      throw toClipboardError(caught);
+    }
+  }
+
+  useEffect(() => () => {
+    window.clearTimeout(deleteTimer.current);
+    const id = pendingDeleteRef.current;
+    pendingDeleteRef.current = null;
+    if (id != null) void clipboardDelete([id]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -170,11 +210,33 @@ export function useClipboardHistory() {
       await clipboardSetPinned(id, pinned);
       setItems((current) => current.map((item) => item.id === id ? { ...item, pinned, pinKey: pinned ? item.pinKey : null } : item));
     }),
+    pendingDeleteId,
     deleteItem: (id: number) => run(async () => {
-      await clipboardDelete([id]);
-      setItems((current) => current.filter((item) => item.id !== id));
+      if (pendingDeleteRef.current != null && pendingDeleteRef.current !== id) await commitPendingDelete();
+      if (pendingDeleteRef.current === id) return;
+      const index = itemsRef.current.findIndex((item) => item.id === id);
+      if (index < 0) return;
+      const item = itemsRef.current[index];
+      pendingDeleteRef.current = id;
+      undoDeleteRef.current = { item, index };
+      setPendingDeleteId(id);
+      setItems((current) => current.filter((entry) => entry.id !== id));
+      window.clearTimeout(deleteTimer.current);
+      deleteTimer.current = window.setTimeout(() => {
+        void commitPendingDelete().catch((caught: unknown) => setError(toClipboardError(caught)));
+      }, UNDO_DELETE_MS);
     }),
+    undoDelete: () => {
+      const saved = undoDeleteRef.current;
+      window.clearTimeout(deleteTimer.current);
+      pendingDeleteRef.current = null;
+      undoDeleteRef.current = null;
+      setPendingDeleteId(null);
+      if (!saved) return;
+      setItems((current) => insertClip(current, saved.item, saved.index));
+    },
     clearHistory: (keepPinned = true) => run(async () => {
+      await commitPendingDelete();
       await clipboardClear(keepPinned);
       await load();
     }),

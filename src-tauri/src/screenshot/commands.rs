@@ -32,10 +32,11 @@ pub fn screenshot_set_enabled(
 
 #[tauri::command(async)]
 pub async fn screenshot_pick_save_dir(
+    window: WebviewWindow,
     state: State<'_, ScreenshotState>,
     title: String,
 ) -> Result<Option<String>, ScreenshotError> {
-    state.pick_save_dir(&title).await
+    state.pick_save_dir(&window, &title).await
 }
 
 #[tauri::command]
@@ -190,6 +191,20 @@ pub fn screenshot_library_copy(
     state.library_copy(id)
 }
 
+#[tauri::command(async)]
+pub async fn screenshot_library_edit(
+    state: State<'_, ScreenshotState>,
+    id: i64,
+) -> Result<SessionView, ScreenshotError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || state.library_edit(id))
+        .await
+        .map_err(|error| {
+            eprintln!("screenshot library edit: {error}");
+            ScreenshotError::new("capture_failed")
+        })?
+}
+
 #[tauri::command]
 pub fn screenshot_library_path(
     state: State<'_, ScreenshotState>,
@@ -198,12 +213,25 @@ pub fn screenshot_library_path(
     state.library_path(id)
 }
 
-#[tauri::command]
-pub fn screenshot_library_pin(
+#[tauri::command(async)]
+pub async fn screenshot_library_pin(
     state: State<'_, ScreenshotState>,
     id: i64,
 ) -> Result<u8, ScreenshotError> {
-    state.library_pin(id)
+    // Read the pointer before the file is decoded. A large picture can take
+    // long enough for the pointer to reach another display.
+    let monitor = super::capture::monitor_under_cursor();
+    let state = (*state).clone();
+    let prepare = state.clone();
+    // Decoding on this command, then waiting for the pin page to paint, blocks
+    // the click until the new window has finished loading.
+    let placed = tauri::async_runtime::spawn_blocking(move || prepare.prepare_library_pin(id, monitor))
+        .await
+        .map_err(|error| {
+            eprintln!("screenshot library pin: {error}");
+            ScreenshotError::new("capture_failed")
+        })??;
+    state.present_clipboard_pin(placed)
 }
 
 #[tauri::command(async)]
@@ -250,12 +278,19 @@ pub async fn screenshot_pin_clipboard(
     shots.present_clipboard_pin(placed)
 }
 
-#[tauri::command]
-pub fn screenshot_library_thumb(
+#[tauri::command(async)]
+pub async fn screenshot_library_thumb(
     state: State<'_, ScreenshotState>,
     id: i64,
 ) -> Result<tauri::ipc::Response, ScreenshotError> {
-    Ok(tauri::ipc::Response::new(state.library_thumb(id)?))
+    let state = (*state).clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || state.library_thumb(id))
+        .await
+        .map_err(|error| {
+            eprintln!("screenshot thumb: {error}");
+            ScreenshotError::new("storage")
+        })??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -331,8 +366,9 @@ pub fn screenshot_copy(
 pub fn screenshot_save(
     state: State<'_, ScreenshotState>,
     png_base64: String,
+    directory: Option<String>,
 ) -> Result<SaveResult, ScreenshotError> {
-    state.save_png(&png_base64)
+    state.save_png(&png_base64, directory.as_deref())
 }
 
 #[tauri::command]
@@ -419,6 +455,14 @@ pub fn screenshot_open_capture(app: AppHandle) {
 
 pub fn screenshot_open_record(app: AppHandle) {
     super::session::record_from_hotkey(&app);
+}
+
+pub fn screenshot_open_scroll(app: AppHandle) {
+    super::session::scroll_from_hotkey(&app);
+}
+
+pub fn screenshot_open_ocr(app: AppHandle) {
+    super::session::ocr_from_hotkey(&app);
 }
 
 pub fn screenshot_menu_copy(app: &AppHandle, id: i64) {
