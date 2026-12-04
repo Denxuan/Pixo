@@ -7,4 +7,4 @@ mod service;
 mod store;
 
 pub use service::{initialize, warm};
-pub(crate) use service::menu_count;
+pub(crate) use service::{menu_busy, menu_count, menu_upgrade};

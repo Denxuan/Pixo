@@ -106,6 +106,8 @@ export const dockerListDirs = (endpointId: number, path: string) =>
   call<HostDirListing>("docker_list_dirs", { endpointId, path });
 export const dockerComposeProjects = (endpointId: number) => call<ComposeProject[]>("docker_compose_projects", { endpointId });
 export const dockerComposePreview = (path: string) => call<ComposePreview>("docker_compose_preview", { path });
+export const dockerComposeDirectoryFile = (endpointId: number, directory: string) =>
+  call<{ path: string; text: string } | null>("docker_compose_directory_file", { endpointId, directory });
 export const dockerPickFolder = (title: string) => call<string | null>("docker_pick_folder", { title });
 export const dockerComposeCreate = (endpointId: number, draft: ComposeProjectRequest) => call<void>("docker_compose_create", { endpointId, draft });
 export const dockerComposeImport = (endpointId: number, path: string) => call<void>("docker_compose_import", { endpointId, path });

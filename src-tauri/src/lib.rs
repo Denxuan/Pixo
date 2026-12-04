@@ -185,6 +185,7 @@ macro_rules! shared_commands {
             docker::commands::docker_list_dirs,
             docker::commands::docker_compose_projects,
             docker::commands::docker_compose_preview,
+            docker::commands::docker_compose_directory_file,
             docker::commands::docker_pick_folder,
             docker::commands::docker_compose_create,
             docker::commands::docker_compose_import,

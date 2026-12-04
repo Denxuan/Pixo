@@ -37,7 +37,7 @@ use crate::ssh::dial::{self, ClientHandler};
 
 use super::compose::{self, ComposePreview, ComposeProject, LabeledContainer};
 use super::context::{self, ContextPreview};
-use super::error::{DockerError, log_docker};
+use super::error::DockerError;
 use super::hostdir;
 use super::model::{
     ContainerFile, ContainerListing, ContainerRow, ContainerUsage, DockerStatus, Endpoint,
@@ -295,7 +295,6 @@ impl DockerState {
             lock(&inner.links).remove(&id);
             let _ = inner.app.emit("docker://links", ());
             if let Err(error) = result {
-                log_docker("connect", error.code);
                 emit(
                     &events,
                     json!({"type": "closed", "code": error.code, "params": error.params}),
@@ -387,18 +386,12 @@ impl DockerState {
         let current = self
             .engine_shell(endpoint_id, &endpoint, &super::mirrors::read_script(&plan)?)
             .await?;
-        let existing = super::mirrors::command_stdout(&current).map_err(|error| {
-            log_docker("mirrors", error.code);
-            error
-        })?;
+        let existing = super::mirrors::command_stdout(&current)?;
         let merged = super::mirrors::merge_daemon(&existing, &mirrors)?;
         let script =
             super::mirrors::write_script(&plan, &super::mirrors::encode_base64(merged.as_bytes()))?;
         let wrote = self.engine_shell(endpoint_id, &endpoint, &script).await?;
-        if let Err(error) = super::mirrors::map_shell(wrote.status, &wrote.stderr) {
-            log_docker("mirrors", error.code);
-            return Err(error);
-        }
+        super::mirrors::map_shell(wrote.status, &wrote.stderr)?;
         self.drop_client(endpoint_id);
         Ok(())
     }
@@ -1267,7 +1260,6 @@ impl DockerState {
         endpoint_id: i64,
     ) -> Result<Vec<ComposeProject>, DockerError> {
         self.require()?;
-        let saved = lock(&self.inner.store).list_compose(endpoint_id)?;
         let hidden = lock(&self.inner.store).list_hidden(endpoint_id)?;
         let recognized = self
             .recognize_compose(endpoint_id)
@@ -1275,6 +1267,27 @@ impl DockerState {
             .into_iter()
             .filter(|project| !compose::is_hidden(&hidden, &project.name, &project.config_path))
             .collect::<Vec<_>>();
+        let now = now_millis();
+        for project in &recognized {
+            let services = project
+                .services
+                .iter()
+                .map(|name| compose::ComposeService {
+                    name: name.clone(),
+                    image: String::new(),
+                    ports: Vec::new(),
+                })
+                .collect::<Vec<_>>();
+            lock(&self.inner.store).remember_compose(
+                endpoint_id,
+                &project.name,
+                &project.config_path,
+                &project.working_dir,
+                &services,
+                now,
+            )?;
+        }
+        let saved = lock(&self.inner.store).list_compose(endpoint_id)?;
         Ok(compose::merge_projects(&saved, &recognized))
     }
 
@@ -1282,6 +1295,26 @@ impl DockerState {
         self.require()?;
         compose_path(path)?;
         compose::load_compose_file(Path::new(path))
+    }
+
+    pub async fn compose_directory_file(
+        &self,
+        endpoint_id: i64,
+        directory: &str,
+    ) -> Result<Option<compose::ComposeDirectoryFile>, DockerError> {
+        self.require()?;
+        let endpoint = lock(&self.inner.store).get(endpoint_id)?;
+        let directory = match host_directory_for(&endpoint, directory) {
+            Ok(value) => value,
+            Err(_) => return Ok(None),
+        };
+        match endpoint.kind {
+            EndpointKind::Local => read_local_directory_compose(Path::new(&directory)),
+            EndpointKind::Ssh => {
+                let session = self.ssh_session(endpoint_id)?;
+                read_remote_directory_compose(&session, &directory).await
+            }
+        }
     }
 
     pub async fn compose_create(
@@ -1298,12 +1331,12 @@ impl DockerState {
         let directory = host_directory_for(&endpoint, draft.directory.trim())?;
         let text = project_text(&draft)?;
         let config_path = match endpoint.kind {
-            EndpointKind::Local => compose::install_host_compose(Path::new(&directory), &text)?
+            EndpointKind::Local => compose::adopt_host_compose(Path::new(&directory), &text)?
                 .to_string_lossy()
                 .into_owned(),
             EndpointKind::Ssh => {
                 let session = self.ssh_session(endpoint_id)?;
-                write_remote_compose(&session, &directory, &text).await?
+                place_remote_compose(&session, &directory, &text).await?
             }
         };
         let preview = compose::parse_compose(&text, Path::new("docker-compose.yml"))?;
@@ -2296,7 +2329,6 @@ fn map_bollard(error: bollard::errors::Error, in_use: bool) -> DockerError {
         Error::HyperResponseError { err } => classify_text(&err.to_string()),
         other => classify_text(&other.to_string()),
     };
-    log_docker("api", mapped.code);
     mapped
 }
 
@@ -2472,15 +2504,35 @@ fn host_directory_for(endpoint: &Endpoint, value: &str) -> Result<String, Docker
     }
 }
 
-async fn write_remote_compose(
+async fn place_remote_compose(
     session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
     directory: &str,
     text: &str,
 ) -> Result<String, DockerError> {
     let sftp = open_compose_sftp(session).await?;
-    let result = write_remote_compose_file(&sftp, directory, text).await;
+    let result = place_remote_compose_file(&sftp, directory, text).await;
     let _ = sftp.close().await;
     result
+}
+
+async fn place_remote_compose_file(
+    sftp: &SftpSession,
+    directory: &str,
+    text: &str,
+) -> Result<String, DockerError> {
+    ensure_remote_dir(sftp, directory).await?;
+    for name in compose::compose_filenames() {
+        let path = format!("{directory}/{name}");
+        if !matches!(remote_compose_kind(sftp, &path).await?, RemoteComposeKind::File) {
+            continue;
+        }
+        let current = read_remote_compose_file(sftp, &path).await?;
+        if current != text {
+            write_remote_text(sftp, &path, text).await?;
+        }
+        return Ok(path);
+    }
+    write_remote_compose_file(sftp, directory, text).await
 }
 
 async fn write_remote_compose_file(
@@ -3167,6 +3219,42 @@ fn emit_compose_text(events: &Channel<Value>, stream: &str, data: &[u8]) {
         events,
         json!({"type": "data", "stream": stream, "text": text}),
     );
+}
+
+fn read_local_directory_compose(
+    directory: &Path,
+) -> Result<Option<compose::ComposeDirectoryFile>, DockerError> {
+    let Some(path) = compose::find_compose_file(directory) else {
+        return Ok(None);
+    };
+    let text = read_local_compose(&path.to_string_lossy())?;
+    Ok(Some(compose::ComposeDirectoryFile {
+        path: path.to_string_lossy().into_owned(),
+        text,
+    }))
+}
+
+async fn read_remote_directory_compose(
+    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
+    directory: &str,
+) -> Result<Option<compose::ComposeDirectoryFile>, DockerError> {
+    let sftp = open_compose_sftp(session).await?;
+    let mut found = None;
+    for name in compose::compose_filenames() {
+        let path = format!("{directory}/{name}");
+        match remote_compose_kind(&sftp, &path).await? {
+            RemoteComposeKind::File => {
+                found = Some(compose::ComposeDirectoryFile {
+                    text: read_remote_compose_file(&sftp, &path).await?,
+                    path,
+                });
+                break;
+            }
+            RemoteComposeKind::Missing | RemoteComposeKind::Dir | RemoteComposeKind::Other => {}
+        }
+    }
+    let _ = sftp.close().await;
+    Ok(found)
 }
 
 fn read_local_compose(path: &str) -> Result<String, DockerError> {

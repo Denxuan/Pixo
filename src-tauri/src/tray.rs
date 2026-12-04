@@ -170,6 +170,12 @@ pub struct TrayLabels {
     brew: String,
     #[serde(default = "default_brew_count_label")]
     brew_count: String,
+    #[serde(default = "default_brew_upgrade_label")]
+    brew_upgrade: String,
+    #[serde(default = "default_brew_open_label")]
+    brew_open: String,
+    #[serde(default = "default_brew_password_label")]
+    brew_password: String,
     history: String,
     settings: String,
     quit: String,
@@ -212,6 +218,9 @@ impl Default for TrayLabels {
             no_endpoints: default_no_endpoints_label(),
             brew: default_brew_label(),
             brew_count: default_brew_count_label(),
+            brew_upgrade: default_brew_upgrade_label(),
+            brew_open: default_brew_open_label(),
+            brew_password: default_brew_password_label(),
             history: "打开全部历史".into(),
             settings: "设置".into(),
             quit: "退出 Pixo".into(),
@@ -233,6 +242,18 @@ fn default_brew_label() -> String {
 
 fn default_brew_count_label() -> String {
     "Homebrew · {count}".into()
+}
+
+fn default_brew_upgrade_label() -> String {
+    "全部升级 · {count}".into()
+}
+
+fn default_brew_open_label() -> String {
+    "打开 Homebrew".into()
+}
+
+fn default_brew_password_label() -> String {
+    "Pixo 需要你的密码，才能让 Homebrew 完成这次更改。".into()
 }
 
 fn default_screenshot_label() -> String {
@@ -415,6 +436,13 @@ fn on_menu(app: &AppHandle, event: &MenuEvent) {
                 shortcut::present_tool(app, "/brew", None);
             }
         }
+        MenuAction::UpgradeBrew =>
+        {
+            #[cfg(target_os = "macos")]
+            if brew_menu(app).unwrap_or(0) > 0 && !brew_busy(app) {
+                crate::brew::menu_upgrade(app, &brew_password(app));
+            }
+        }
         MenuAction::OpenEndpoint(id) => {
             if crate::docker::menu_endpoints(app).0 {
                 shortcut::present_tool(app, "/docker", Some(id));
@@ -512,6 +540,7 @@ enum MenuAction {
     OpenHosts,
     OpenDocker,
     OpenBrew,
+    UpgradeBrew,
     CopyShot(i64),
     OpenHost(i64),
     OpenEndpoint(i64),
@@ -552,6 +581,7 @@ fn menu_action(id: &str) -> MenuAction {
         "tray-hosts-open" => MenuAction::OpenHosts,
         "tray-docker-open" => MenuAction::OpenDocker,
         "tray-brew" => MenuAction::OpenBrew,
+        "tray-brew-upgrade" => MenuAction::UpgradeBrew,
         "tray-history" => MenuAction::History,
         "tray-settings" => MenuAction::Settings,
         "tray-quit" => MenuAction::Quit,
@@ -635,6 +665,8 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
     let (docker_on, endpoints) = crate::docker::menu_endpoints(app);
     let brew_count = brew_menu(app);
     let brew_on = brew_count.is_some();
+    let brew_total = brew_count.unwrap_or(0);
+    let brew_running = brew_busy(app);
     let shots = if shots_on {
         crate::screenshot::commands::screenshot_menu_shots(app)
     } else {
@@ -672,13 +704,7 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
     let shot_menu = shot_submenu(app, labels, true, &shots)?;
     let host_menu = host_submenu(app, labels, true, &hosts)?;
     let endpoint_menu = endpoint_submenu(app, labels, true, &endpoints)?;
-    let brew_item = MenuItem::with_id(
-        app,
-        "tray-brew",
-        brew_item_label(labels, brew_count.unwrap_or(0)),
-        true,
-        None::<&str>,
-    )?;
+    let brew_menu_item = brew_submenu(app, labels, brew_total, brew_running)?;
     let pause = MenuItem::with_id(
         app,
         "tray-record",
@@ -721,7 +747,7 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
             TrayEntry::Shots => entries.push(&shot_menu),
             TrayEntry::Hosts => entries.push(&host_menu),
             TrayEntry::Endpoints => entries.push(&endpoint_menu),
-            TrayEntry::Brew => entries.push(&brew_item),
+            TrayEntry::Brew => entries.push(&brew_menu_item),
             TrayEntry::ToolGap => entries.push(&gap_tools),
             TrayEntry::QuitGap => entries.push(&gap_quit),
             TrayEntry::Pause => entries.push(&pause),
@@ -888,8 +914,53 @@ fn brew_item_label(labels: &TrayLabels, count: u32) -> String {
     if count == 0 {
         text_or(&labels.brew, &default_brew_label())
     } else {
-        text_or(&labels.brew_count, &default_brew_count_label()).replace("{count}", &count.to_string())
+        text_or(&labels.brew_count, &default_brew_count_label())
+            .replace("{count}", &count.to_string())
     }
+}
+
+fn brew_upgrade_label(labels: &TrayLabels, count: u32) -> String {
+    text_or(&labels.brew_upgrade, &default_brew_upgrade_label())
+        .replace("{count}", &count.to_string())
+}
+
+fn brew_submenu(
+    app: &AppHandle,
+    labels: &TrayLabels,
+    count: u32,
+    busy: bool,
+) -> tauri::Result<Submenu<Wry>> {
+    let mut owned = Vec::new();
+    if count > 0 {
+        owned.push(MenuItem::with_id(
+            app,
+            "tray-brew-upgrade",
+            brew_upgrade_label(labels, count),
+            !busy,
+            None::<&str>,
+        )?);
+    }
+    owned.push(MenuItem::with_id(
+        app,
+        "tray-brew",
+        text_or(&labels.brew_open, &default_brew_open_label()),
+        true,
+        None::<&str>,
+    )?);
+    let refs: Vec<&dyn IsMenuItem<Wry>> = owned.iter().map(|item| item as _).collect();
+    Submenu::with_items(app, brew_item_label(labels, count), true, &refs)
+}
+
+#[cfg(target_os = "macos")]
+fn brew_password(app: &AppHandle) -> String {
+    app.try_state::<TrayHost>()
+        .and_then(|host| {
+            host.labels
+                .lock()
+                .ok()
+                .map(|labels| text_or(&labels.brew_password, &default_brew_password_label()))
+        })
+        .unwrap_or_else(default_brew_password_label)
 }
 
 fn brew_menu(app: &AppHandle) -> Option<u32> {
@@ -901,6 +972,18 @@ fn brew_menu(app: &AppHandle) -> Option<u32> {
     {
         let _ = app;
         None
+    }
+}
+
+fn brew_busy(app: &AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::brew::menu_busy(app)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        false
     }
 }
 
@@ -946,8 +1029,7 @@ fn tooltip_for(
     }
     if brew > 0 {
         parts.push(
-            text_or(&labels.tooltip_brew, "Homebrew {count}")
-                .replace("{count}", &brew.to_string()),
+            text_or(&labels.tooltip_brew, "Homebrew {count}").replace("{count}", &brew.to_string()),
         );
     }
     if parts.is_empty() {
@@ -1412,8 +1494,8 @@ fn dist_to_segment(px: f64, py: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f64 
 #[cfg(test)]
 mod tests {
     use super::{
-        Glyph, TrayEntry, TrayLabels, TrayMark, brew_item_label, glyph_alpha, main_request_path,
-        tray_entries,
+        Glyph, TrayEntry, TrayLabels, TrayMark, brew_item_label, brew_upgrade_label, glyph_alpha,
+        main_request_path, tray_entries,
     };
 
     #[test]
@@ -1507,7 +1589,10 @@ mod tests {
             super::menu_action("tray-scroll"),
             super::MenuAction::Scroll
         ));
-        assert!(matches!(super::menu_action("tray-ocr"), super::MenuAction::Ocr));
+        assert!(matches!(
+            super::menu_action("tray-ocr"),
+            super::MenuAction::Ocr
+        ));
         assert!(matches!(
             super::menu_action("tray-shot-12"),
             super::MenuAction::CopyShot(12)
@@ -1523,6 +1608,10 @@ mod tests {
         assert!(matches!(
             super::menu_action("tray-brew"),
             super::MenuAction::OpenBrew
+        ));
+        assert!(matches!(
+            super::menu_action("tray-brew-upgrade"),
+            super::MenuAction::UpgradeBrew
         ));
         assert!(matches!(
             super::menu_action("tray-endpoint-3"),
@@ -1558,6 +1647,7 @@ mod tests {
         let labels = TrayLabels::default();
         assert_eq!(brew_item_label(&labels, 0), "Homebrew");
         assert_eq!(brew_item_label(&labels, 3), "Homebrew · 3");
+        assert_eq!(brew_upgrade_label(&labels, 3), "全部升级 · 3");
     }
 
     #[test]

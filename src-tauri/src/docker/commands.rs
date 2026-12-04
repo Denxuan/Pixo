@@ -529,6 +529,15 @@ pub fn docker_compose_preview(
 }
 
 #[tauri::command]
+pub async fn docker_compose_directory_file(
+    state: State<'_, DockerState>,
+    endpoint_id: i64,
+    directory: String,
+) -> Result<Option<super::compose::ComposeDirectoryFile>, DockerError> {
+    state.compose_directory_file(endpoint_id, &directory).await
+}
+
+#[tauri::command]
 pub async fn docker_compose_create(
     state: State<'_, DockerState>,
     endpoint_id: i64,

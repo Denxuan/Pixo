@@ -285,6 +285,39 @@ impl Store {
             .map_err(storage)
     }
 
+    pub fn remember_compose(
+        &self,
+        endpoint_id: i64,
+        name: &str,
+        config_path: &str,
+        working_dir: &str,
+        services: &[ComposeService],
+        now: i64,
+    ) -> Result<(), DockerError> {
+        let name = name.trim();
+        let config_path = config_path.trim();
+        if name.is_empty() || config_path.is_empty() || config_path.starts_with("engine://") {
+            return Ok(());
+        }
+        let services_json =
+            serde_json::to_string(services).map_err(|_| DockerError::new("invalid_input"))?;
+        self.conn
+            .execute(
+                "INSERT INTO docker_compose_projects (endpoint_id, name, config_path, working_dir, services, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(endpoint_id, config_path) DO UPDATE SET
+                   name = excluded.name,
+                   working_dir = CASE
+                     WHEN docker_compose_projects.working_dir = '' THEN excluded.working_dir
+                     ELSE docker_compose_projects.working_dir
+                   END
+                 WHERE docker_compose_projects.hidden = 0",
+                params![endpoint_id, name, config_path, working_dir, services_json, now],
+            )
+            .map(|_| ())
+            .map_err(storage)
+    }
+
     pub fn hide_compose(
         &self,
         endpoint_id: i64,

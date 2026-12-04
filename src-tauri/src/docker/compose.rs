@@ -25,6 +25,13 @@ pub struct ComposeService {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ComposeDirectoryFile {
+    pub path: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ComposePreview {
     pub name: String,
     pub config_path: String,
@@ -156,6 +163,49 @@ pub fn install_host_compose(
         }
     } else if fs::create_dir_all(directory).is_err() {
         return Err(DockerError::new("compose_dir"));
+    }
+    install_project_file(directory, text)
+}
+
+pub fn compose_filenames() -> &'static [&'static str] {
+    &[
+        "compose.yaml",
+        "compose.yml",
+        "docker-compose.yaml",
+        "docker-compose.yml",
+    ]
+}
+
+pub fn find_compose_file(directory: &Path) -> Option<std::path::PathBuf> {
+    compose_filenames()
+        .iter()
+        .map(|name| directory.join(name))
+        .find(|path| path.is_file())
+}
+
+pub fn adopt_host_compose(
+    directory: &Path,
+    text: &str,
+) -> Result<std::path::PathBuf, DockerError> {
+    if text.len() > MAX_COMPOSE_BYTES as usize || text.trim().is_empty() {
+        return Err(DockerError::new("invalid_input"));
+    }
+    if directory.as_os_str().is_empty() {
+        return Err(DockerError::new("invalid_input"));
+    }
+    if directory.exists() {
+        if !directory.is_dir() {
+            return Err(DockerError::new("invalid_input"));
+        }
+    } else if fs::create_dir_all(directory).is_err() {
+        return Err(DockerError::new("compose_dir"));
+    }
+    if let Some(existing) = find_compose_file(directory) {
+        let current = fs::read_to_string(&existing).unwrap_or_default();
+        if current != text {
+            write_compose_file(&existing, text)?;
+        }
+        return Ok(existing);
     }
     install_project_file(directory, text)
 }
@@ -1140,6 +1190,31 @@ services:
             install_host_compose(&dir, text).unwrap_err().code,
             "compose_exists"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reuses_an_existing_compose_file_in_the_project_directory() {
+        let dir = std::env::temp_dir().join(format!(
+            "pixo-compose-adopt-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_millis())
+                .unwrap_or(0)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let original = "name: mysql\nservices:\n  mysql:\n    image: mysql:8\n";
+        fs::write(dir.join("compose.yaml"), original).unwrap();
+        let kept = adopt_host_compose(&dir, original).unwrap();
+        assert_eq!(kept, dir.join("compose.yaml"));
+        assert!(!dir.join("docker-compose.yml").exists());
+        let edited = "name: mysql\nservices:\n  mysql:\n    image: mysql:9\n";
+        let updated = adopt_host_compose(&dir, edited).unwrap();
+        assert_eq!(updated, dir.join("compose.yaml"));
+        assert_eq!(fs::read_to_string(&updated).unwrap(), edited);
+        assert!(!dir.join("docker-compose.yml").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

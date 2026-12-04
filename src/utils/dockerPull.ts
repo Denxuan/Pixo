@@ -36,6 +36,11 @@ export function applyPullProgress(
   return { headline: state.headline, layers };
 }
 
+export function activePullForTags<T extends { reference: string; running: boolean }>(tags: string[], pulls: T[]): T | undefined {
+  const names = new Set(tags.map((tag) => tag.toLowerCase()));
+  return pulls.find((pull) => pull.running && names.has(pull.reference.toLowerCase()));
+}
+
 export function pullTotals(layers: PullLayer[]): { current: number; total: number; percent: number } {
   let current = 0;
   let total = 0;

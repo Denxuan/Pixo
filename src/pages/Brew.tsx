@@ -40,31 +40,58 @@ export default function BrewPage() {
   const prompt = t("zdx.text.brew.passwordPrompt");
   const target = (location.state as { package?: string } | null)?.package ?? "";
 
+  const checkAfterEnable = useRef(false);
+
+  async function loadAndCheck(alive: () => boolean = () => true) {
+    try {
+      const next = await brewSnapshot();
+      if (alive()) setView(next);
+      if (!next.status.enabled || next.status.missing || next.status.busy) return;
+      const checked = await brewCheckUpdates();
+      if (!alive()) return;
+      setError("");
+      setView(checked);
+    } catch (caught: unknown) {
+      if (!alive()) return;
+      const request = caught instanceof BrewRequestError ? caught : null;
+      if (request?.code !== "busy" && request?.code !== "disabled") {
+        setError(request ? brewErrorText(t, request) : t("zdx.text.brew.error.unknown"));
+      }
+      const cached = await brewCached().catch(() => null);
+      if (alive() && cached) setView(cached);
+    }
+  }
+
   useEffect(() => {
     if (!isDesktop() || hostOs !== "macos") return;
     let alive = true;
-    void brewSnapshot()
-      .then((next) => {
-        if (alive) setView(next);
-      })
-      .catch((caught: unknown) => {
-        if (!alive) return;
-        setError(caught instanceof BrewRequestError ? brewErrorText(t, caught) : t("zdx.text.brew.error.unknown"));
-        void brewCached().then((next) => {
-          if (alive) setView(next);
-        }).catch(() => undefined);
-      });
+    void loadAndCheck(() => alive);
     return () => {
       alive = false;
     };
-  }, [hostOs, t]);
+  }, [hostOs]);
 
   useEffect(() => {
     if (!isDesktop() || hostOs !== "macos") return;
     let stop: (() => void) | undefined;
     let disposed = false;
     void listen("brew://snapshot", () => {
-      void brewCached().then(setView).catch(() => undefined);
+      void brewCached().then((next) => {
+        setView(next);
+        if (!checkAfterEnable.current) return;
+        if (!next.status.enabled || next.status.missing) {
+          checkAfterEnable.current = false;
+          return;
+        }
+        if (next.status.busy) return;
+        checkAfterEnable.current = false;
+        void brewCheckUpdates().then(setView).catch((caught: unknown) => {
+          const request = caught instanceof BrewRequestError ? caught : null;
+          if (request?.code !== "busy") {
+            setError(request ? brewErrorText(t, request) : t("zdx.text.brew.error.unknown"));
+          }
+        });
+      }).catch(() => undefined);
     }).then((unlisten) => {
       if (disposed) unlisten();
       else stop = unlisten;
@@ -73,7 +100,7 @@ export default function BrewPage() {
       disposed = true;
       stop?.();
     };
-  }, [hostOs]);
+  }, [hostOs, t]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -143,7 +170,7 @@ export default function BrewPage() {
       <Page
         title={t("zdx.label.brew.title")}
         description={t("zdx.text.brew.description")}
-        extra={<Button type="primary" onClick={() => confirmToolChange(t, "brew", true, async () => { await brewSetEnabled(true); setView(await brewSnapshot()); })}>{t("zdx.label.brew.enable")}</Button>}
+        extra={<Button type="primary" onClick={() => confirmToolChange(t, "brew", true, async () => { checkAfterEnable.current = true; await brewSetEnabled(true); })}>{t("zdx.label.brew.enable")}</Button>}
       >
         <Empty description={t("zdx.text.brew.disabled")} />
       </Page>

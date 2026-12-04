@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { applyPullProgress, emptyPull, pullTotals } from "@/utils/dockerPull";
+import { activePullForTags, applyPullProgress, emptyPull, pullTotals } from "@/utils/dockerPull";
 
 test("keeps one row per layer and shows downloaded bytes", () => {
     let state = emptyPull();
@@ -13,6 +13,18 @@ test("keeps one row per layer and shows downloaded bytes", () => {
     expect(state.layers[0]).toMatchObject({ id: "a1361b767ece", current: 12_000_000, total: 28_000_000 });
     expect(pullTotals(state.layers)).toEqual({ current: 12_001_000, total: 36_000_000, percent: 33 });
   });
+
+test("a row follows its own pull while another image is still pulling", () => {
+  const pulls = [
+    { reference: "mysql:latest", running: true },
+    { reference: "rabbitmq:management", running: true },
+  ];
+  expect(activePullForTags(["rabbitmq:management"], pulls)?.reference).toBe("rabbitmq:management");
+  expect(activePullForTags(["RabbitMQ:management"], pulls)?.reference).toBe("rabbitmq:management");
+  expect(activePullForTags(["mysql:latest"], pulls)?.reference).toBe("mysql:latest");
+  expect(activePullForTags(["redis:latest"], pulls)).toBeUndefined();
+  expect(activePullForTags(["mysql:latest"], [{ reference: "mysql:latest", running: false }])).toBeUndefined();
+});
 
 test("fills the layer when the download finishes", () => {
     const state = applyPullProgress(emptyPull(), { id: "abc", status: "Downloading", current: 10, total: 100 });

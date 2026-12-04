@@ -37,10 +37,6 @@ impl Serialize for DockerError {
     }
 }
 
-pub fn log_docker(stage: &str, code: &str) {
-    eprintln!("docker stage={stage} code={code}");
-}
-
 impl From<crate::ssh::SshError> for DockerError {
     fn from(error: crate::ssh::SshError) -> Self {
         Self {

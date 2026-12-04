@@ -73,6 +73,7 @@ declare global {
   const Popconfirm: typeof import('antd').Popconfirm
   const Popover: typeof import('antd').Popover
   const PoweroffOutlined: typeof import('@ant-design/icons').PoweroffOutlined
+  const Progress: typeof import('antd').Progress
   const PushpinFilled: typeof import('@ant-design/icons').PushpinFilled
   const PushpinOutlined: typeof import('@ant-design/icons').PushpinOutlined
   const Radio: typeof import('antd').Radio

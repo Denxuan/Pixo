@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::cwd::CwdState;
 use super::dial::{self, Bridge, ClientHandler};
-use super::error::{SshError, log_ssh};
+use super::error::SshError;
 use super::flow::wait_for_output_room;
 use super::forward::{ForwardKind, ForwardSpec, parse_spec};
 use super::grant;
@@ -1015,7 +1015,6 @@ async fn run_session(
         },
         Err(error) => error,
     };
-    log_ssh("session", host.id, failure.code);
     emit(
         &events,
         json!({"type": "closed", "code": failure.code, "params": failure.params}),
@@ -1372,7 +1371,6 @@ fn report_transfer_failure(
     session_cancelled: bool,
 ) {
     let code = transfer_failure_code(error.code, session_cancelled);
-    log_ssh("transfer", 0, code);
     let _ = progress.send(json!({
         "type": "failed",
         "taskId": task_id,

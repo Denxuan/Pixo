@@ -36,7 +36,3 @@ impl Serialize for SshError {
         state.end()
     }
 }
-
-pub fn log_ssh(stage: &str, host_id: i64, code: &str) {
-    eprintln!("ssh stage={stage} host_id={host_id} code={code}");
-}

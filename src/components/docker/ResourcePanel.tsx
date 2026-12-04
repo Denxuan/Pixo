@@ -7,6 +7,7 @@ import {
   dockerContainerInspect,
   dockerComposeAction,
   dockerComposeCreate,
+  dockerComposeDirectoryFile,
   dockerComposeFile,
   dockerComposeProjects,
   dockerComposeRemove,
@@ -37,10 +38,21 @@ import RunDialog from "@/components/docker/RunDialog";
 import YamlEditor from "@/components/docker/YamlEditor";
 import type { ContainerUsage } from "@/api/docker";
 import type { ComposeProject, ContainerRow, DockerPullEvent, EngineSummary, ImageRow, NetworkRow } from "@/types/docker";
-import { applyPullProgress, emptyPull, pullTotals, type PullLayer, type PullProgress } from "@/utils/dockerPull";
+import { activePullForTags, applyPullProgress, emptyPull, pullTotals, type PullLayer, type PullProgress } from "@/utils/dockerPull";
 import { dockerErrorText, formatBytes, formatTime } from "@/utils/dockerMessage";
 
 type TabKey = "overview" | "containers" | "images" | "networks" | "compose";
+
+type LivePull = {
+  reference: string;
+  percent: number;
+  progress: PullProgress;
+  error: string;
+  needsAuth: boolean;
+  running: boolean;
+};
+
+type PullAuth = { username: string; password: string; remember: boolean };
 
 type ComposeSource = "file" | "yaml";
 
@@ -86,14 +98,22 @@ export default function ResourcePanel({
   const [source, setSource] = useState<ComposeSource>("file");
   const [composeFile, setComposeFile] = useState("");
   const [yaml, setYaml] = useState("");
+  const directoryCompose = useRef(0);
+  const loadedDirectory = useRef("");
   const [startProject, setStartProject] = useState(false);
   const [inspect, setInspect] = useState<{ title: string; body: string } | null>(null);
   const [composeView, setComposeView] = useState<{ name: string; body: string } | null>(null);
   const [logs, setLogs] = useState<{ name: string; containerId?: string } | null>(null);
   const [copyTarget, setCopyTarget] = useState<{ id: string; name: string } | null>(null);
   const [acting, setActing] = useState(false);
-  const [pullOpen, setPullOpen] = useState(false);
-  const [upgradeRef, setUpgradeRef] = useState<string | null>(null);
+  const [pullDialog, setPullDialog] = useState<string | null>(null);
+  const [pulls, setPulls] = useState<Record<string, LivePull>>({});
+  const pullTasks = useRef<Record<string, number>>({});
+  const pullToken = useRef<Record<string, number>>({});
+  const pullsRef = useRef(pulls);
+  const pullDialogRef = useRef(pullDialog);
+  pullsRef.current = pulls;
+  pullDialogRef.current = pullDialog;
   const [updates, setUpdates] = useState<Record<string, "update" | "current" | "unknown">>({});
   const [checking, setChecking] = useState(false);
   const [mirrorOpen, setMirrorOpen] = useState(false);
@@ -114,6 +134,14 @@ export default function ResourcePanel({
 
   useEffect(() => {
     setUpdates({});
+    pullToken.current = {};
+    for (const id of Object.values(pullTasks.current)) {
+      if (id) void dockerTaskStop(id).catch(() => undefined);
+    }
+    pullTasks.current = {};
+    pullsRef.current = {};
+    setPulls({});
+    setPullDialog(null);
   }, [endpointId]);
 
   useEffect(() => {
@@ -210,29 +238,136 @@ export default function ResourcePanel({
     report(caught);
   }
 
-  async function checkUpdates() {
-    if (checking) return;
+  const updateCheck = useRef(0);
+
+  async function checkUpdates(quiet = false) {
+    const generation = ++updateCheck.current;
     setChecking(true);
     setError("");
     setUpdates({});
-    setNotice(t("zdx.text.docker.checkingUpdates"));
+    if (quiet) setNotice("");
+    else setNotice(t("zdx.text.docker.checkingUpdates"));
     const events = new Channel<DockerImageUpdateEvent>();
     events.onmessage = (event) => {
-      if (event.type !== "update") return;
+      if (generation !== updateCheck.current || event.type !== "update") return;
       setUpdates((current) => ({ ...current, [event.reference]: event.state }));
     };
     try {
       await dockerImageUpdates(endpointId, events);
-      setNotice("");
+      if (generation === updateCheck.current) setNotice("");
     } catch (caught) {
+      if (generation !== updateCheck.current) return;
       setNotice("");
       fail(caught);
     } finally {
-      setChecking(false);
+      if (generation === updateCheck.current) setChecking(false);
     }
   }
 
+  const checkUpdatesRef = useRef(checkUpdates);
+  checkUpdatesRef.current = checkUpdates;
+
+  useEffect(() => {
+    if (tab !== "images" || !imageUpdates) return;
+    void checkUpdatesRef.current(true);
+  }, [tab, endpointId, imageUpdates]);
+
+  function pullKey(reference: string) {
+    return reference.trim().toLowerCase();
+  }
+
+  function beginPull(name: string, auth?: PullAuth) {
+    const reference = name.trim();
+    const key = pullKey(reference);
+    if (!key || pullsRef.current[key]?.running) return;
+    const token = (pullToken.current[key] ?? 0) + 1;
+    pullToken.current[key] = token;
+    const next: LivePull = { reference, percent: 0, progress: emptyPull(), error: "", needsAuth: false, running: true };
+    pullsRef.current = { ...pullsRef.current, [key]: next };
+    setPulls(pullsRef.current);
+    const events = new Channel<DockerPullEvent>();
+    events.onmessage = (event) => {
+      if (pullToken.current[key] !== token) return;
+      if (event.type === "closed") {
+        delete pullTasks.current[key];
+        if (event.code === "ok") {
+          const rest = { ...pullsRef.current };
+          delete rest[key];
+          pullsRef.current = rest;
+          setPulls(rest);
+          setUpdates((current) => ({ ...current, [reference]: "current" }));
+          setTick((value) => value + 1);
+          if (pullKey(pullDialogRef.current ?? "") === key) setPullDialog(null);
+          return;
+        }
+        const message = dockerErrorText(t, { code: event.code, params: event.params ?? {} });
+        const failed: LivePull = {
+          reference,
+          percent: pullsRef.current[key]?.percent ?? 0,
+          progress: pullsRef.current[key]?.progress ?? emptyPull(),
+          error: message,
+          needsAuth: event.code === "registry_auth",
+          running: false,
+        };
+        pullsRef.current = { ...pullsRef.current, [key]: failed };
+        setPulls(pullsRef.current);
+        if (pullKey(pullDialogRef.current ?? "") !== key) fail(new DockerRequestError(event.code, event.params ?? {}));
+        return;
+      }
+      const progress = applyPullProgress(pullsRef.current[key]?.progress ?? emptyPull(), event);
+      const updated: LivePull = {
+        reference,
+        percent: pullTotals(progress.layers).percent,
+        progress,
+        error: "",
+        needsAuth: false,
+        running: true,
+      };
+      pullsRef.current = { ...pullsRef.current, [key]: updated };
+      setPulls(pullsRef.current);
+    };
+    void dockerImagePull(endpointId, reference, events, auth).then((id) => {
+      if (pullToken.current[key] !== token) {
+        void dockerTaskStop(id).catch(() => undefined);
+        return;
+      }
+      pullTasks.current[key] = id;
+    }).catch((caught: unknown) => {
+      if (pullToken.current[key] !== token) return;
+      const message = caught instanceof DockerRequestError ? dockerErrorText(t, caught) : "";
+      const failed: LivePull = {
+        reference,
+        percent: 0,
+        progress: emptyPull(),
+        error: message,
+        needsAuth: caught instanceof DockerRequestError && caught.code === "registry_auth",
+        running: false,
+      };
+      pullsRef.current = { ...pullsRef.current, [key]: failed };
+      setPulls(pullsRef.current);
+      if (pullKey(pullDialogRef.current ?? "") !== key) fail(caught);
+    });
+  }
+
+  function stopPull(name: string) {
+    const key = pullKey(name);
+    if (!key) return;
+    pullToken.current[key] = (pullToken.current[key] ?? 0) + 1;
+    const id = pullTasks.current[key];
+    delete pullTasks.current[key];
+    if (id) void dockerTaskStop(id).catch(() => undefined);
+    const rest = { ...pullsRef.current };
+    delete rest[key];
+    pullsRef.current = rest;
+    setPulls(rest);
+  }
+
   async function upgrade(reference: string) {
+    const existing = pullsRef.current[pullKey(reference)];
+    if (existing?.running || existing?.error) {
+      setPullDialog(existing.reference);
+      return;
+    }
     try {
       const users = await dockerImageUsers(endpointId, reference);
       if (users.length > 0) {
@@ -250,8 +385,8 @@ export default function ResourcePanel({
         okText: t("zdx.label.docker.upgrade"),
         cancelText: t("zdx.label.docker.cancel"),
         onOk: () => {
-          setUpgradeRef(reference);
-          setPullOpen(true);
+          beginPull(reference);
+          setPullDialog(reference);
         },
       });
     } catch (caught) {
@@ -322,8 +457,31 @@ export default function ResourcePanel({
     setSource("file");
     setComposeFile("");
     setYaml("");
+    loadedDirectory.current = "";
     setStartProject(false);
     setCreateOpen(true);
+  }
+
+  async function applyDirectory(path: string) {
+    const directoryPath = path.trim();
+    setDirectory(directoryPath);
+    if (!directoryPath || directoryPath === loadedDirectory.current) return;
+    const generation = ++directoryCompose.current;
+    try {
+      const found = await dockerComposeDirectoryFile(endpointId, directoryPath);
+      if (generation !== directoryCompose.current) return;
+      loadedDirectory.current = directoryPath;
+      if (!found) return;
+      setSource("yaml");
+      setYaml(found.text);
+      setDraftName((current) => {
+        if (current.trim()) return current;
+        const base = directoryPath.split(/[/\\]/).filter(Boolean).pop() ?? "";
+        return base;
+      });
+    } catch (caught) {
+      if (generation === directoryCompose.current) fail(caught);
+    }
   }
 
   async function pickComposeFile() {
@@ -412,8 +570,8 @@ export default function ResourcePanel({
           }} />
           <ActionIcon label={t("zdx.label.docker.mirrors")} icon={<SettingOutlined />} onClick={() => setMirrorOpen(true)} />
           {tab === "containers" && <ActionIcon label={t("zdx.label.docker.createContainer")} icon={<PlusOutlined />} onClick={() => { setNotice(""); setRunImage(null); setRunOpen(true); }} />}
-          {tab === "images" && imageUpdates && <ActionIcon label={t("zdx.label.docker.checkUpdates")} icon={<SyncOutlined spin={checking} />} onClick={() => void checkUpdates()} />}
-          {tab === "images" && <ActionIcon label={t("zdx.label.docker.pull")} icon={<CloudDownloadOutlined />} onClick={() => { setUpgradeRef(null); setPullOpen(true); }} />}
+          {tab === "images" && imageUpdates && <ActionIcon label={t("zdx.label.docker.checkUpdates")} icon={<SyncOutlined spin={checking} />} onClick={() => { if (!checking) void checkUpdates(); }} />}
+          {tab === "images" && <ActionIcon label={t("zdx.label.docker.pull")} icon={<CloudDownloadOutlined />} onClick={() => setPullDialog("")} />}
           {tab === "images" && <ActionIcon label={t("zdx.label.docker.pruneImages")} danger loading={pruning} icon={<ClearOutlined />} onClick={() => void pruneImages()} />}
           {tab === "compose" && <ActionIcon label={t("zdx.label.docker.createCompose")} icon={<PlusOutlined />} onClick={openCreate} />}
         </Space>
@@ -578,9 +736,18 @@ export default function ResourcePanel({
             actionsColumn<ImageRow>(t, imageUpdates ? 188 : 148, (_, row) => {
               const name = row.tags[0] || row.id;
               const target = imageUpdates ? row.tags.find((tag) => updates[tag] === "update") : undefined;
+              const pulling = activePullForTags(row.tags, Object.values(pulls));
               return (
                 <>
-                  {target && <ActionIcon label={t("zdx.label.docker.upgrade")} icon={<ArrowUpOutlined />} onClick={() => void upgrade(target)} />}
+                  {pulling ? (
+                    <PullCircle
+                      percent={pulling.percent}
+                      label={t("zdx.text.docker.pullRunning", { name: pulling.reference, percent: pulling.percent })}
+                      onClick={() => setPullDialog(pulling.reference)}
+                    />
+                  ) : target ? (
+                    <ActionIcon label={t("zdx.label.docker.upgrade")} icon={<ArrowUpOutlined />} onClick={() => void upgrade(target)} />
+                  ) : null}
                   <ActionIcon label={t("zdx.label.docker.run")} icon={<PlayCircleOutlined />} onClick={() => { setNotice(""); setRunImage(row); setRunOpen(true); }} />
                   <ActionIcon label={t("zdx.label.docker.inspect")} icon={<EyeOutlined />} onClick={() => void showInspect(name, () => dockerImageInspect(endpointId, name))} />
                   <ActionIcon label={t("zdx.label.docker.remove")} danger icon={<DeleteOutlined />} onClick={() => confirmRemove(name, () => dockerImageRemove(endpointId, name).catch(fail))} />
@@ -702,6 +869,7 @@ export default function ResourcePanel({
                 spellCheck={false}
                 className="min-w-0 font-mono"
                 onChange={(event) => setDirectory(event.target.value)}
+                onBlur={(event) => void applyDirectory(event.currentTarget.value)}
               />
               <Button
                 disabled={creating}
@@ -751,8 +919,8 @@ export default function ResourcePanel({
         initial={directory}
         onClose={() => setFolderOpen(false)}
         onPick={(path) => {
-          setDirectory(path);
           setFolderOpen(false);
+          void applyDirectory(path);
         }}
       />
       <InspectDrawer value={inspect} onClose={() => setInspect(null)} />
@@ -762,14 +930,18 @@ export default function ResourcePanel({
         <pre className="m-0 overflow-auto whitespace-pre-wrap break-all font-mono text-xs">{composeView?.body}</pre>
       </Drawer>
       <PullDialog
-        open={pullOpen}
-        endpointId={endpointId}
-        preset={upgradeRef ?? undefined}
-        onClose={() => { setPullOpen(false); setUpgradeRef(null); }}
-        onDone={() => {
-          if (upgradeRef) setUpdates((current) => ({ ...current, [upgradeRef]: "current" }));
-          setTick((value) => value + 1);
+        open={pullDialog !== null}
+        reference={pullDialog ?? ""}
+        job={pullDialog ? pulls[pullKey(pullDialog)] : undefined}
+        onStart={(name, auth) => {
+          beginPull(name, auth);
+          setPullDialog(name);
         }}
+        onStop={(name) => {
+          stopPull(name);
+          setPullDialog(null);
+        }}
+        onClose={() => setPullDialog(null)}
       />
       <DockerShell key={shell?.id ?? "shell"} endpointId={endpointId} container={shell} onClose={() => setShell(null)} />
       <MirrorDialog
@@ -995,106 +1167,58 @@ function PullLayerRow({ layer }: { layer: PullLayer }) {
   );
 }
 
+function PullCircle({ percent, label, onClick }: { percent: number; label: string; onClick: () => void }) {
+  return (
+    <Tooltip title={label}>
+      <button type="button" className="inline-flex items-center justify-center border-0 bg-transparent p-1" aria-label={label} onClick={onClick}>
+        <Progress type="circle" percent={percent} size={22} showInfo={false} />
+      </button>
+    </Tooltip>
+  );
+}
+
 function PullDialog({
   open,
-  endpointId,
-  preset,
+  reference,
+  job,
+  onStart,
+  onStop,
   onClose,
-  onDone,
 }: {
   open: boolean;
-  endpointId: number;
-  preset?: string;
+  reference: string;
+  job?: LivePull;
+  onStart: (reference: string, auth?: PullAuth) => void;
+  onStop: (reference: string) => void;
   onClose: () => void;
-  onDone: () => void;
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
-  const [reference, setReference] = useState("");
+  const [draft, setDraft] = useState(reference);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
-  const [needsAuth, setNeedsAuth] = useState(false);
-  const [progress, setProgress] = useState<PullProgress>(emptyPull);
-  const [error, setError] = useState("");
-  const [running, setRunning] = useState(false);
-  const taskRef = useRef(0);
-  const stopped = useRef(false);
-  const startedPreset = useRef("");
+  const running = job?.running ?? false;
 
   useEffect(() => {
-    if (open) return;
-    startedPreset.current = "";
-    setReference("");
+    if (!open) return;
+    setDraft(reference);
     setUsername("");
     setPassword("");
     setRemember(true);
-    setNeedsAuth(false);
-    setProgress(emptyPull());
-    setError("");
-    setRunning(false);
-  }, [open]);
-
-  function stop() {
-    stopped.current = true;
-    const id = taskRef.current;
-    taskRef.current = 0;
-    if (id) void dockerTaskStop(id).catch(() => undefined);
-    setRunning(false);
-  }
-
-  function pull(name: string) {
-    const events = new Channel<DockerPullEvent>();
-    events.onmessage = (event) => {
-      if (event.type === "closed") {
-        setRunning(false);
-        taskRef.current = 0;
-        if (event.code === "ok") {
-          onDone();
-          onClose();
-        } else {
-          setNeedsAuth(event.code === "registry_auth");
-          setError(dockerErrorText(t, { code: event.code, params: event.params ?? {} }));
-        }
-        return;
-      }
-      setProgress((current) => applyPullProgress(current, event));
-    };
-    stopped.current = false;
-    setRunning(true);
-    setError("");
-    setProgress(emptyPull());
-    const auth = needsAuth && username.trim() && password ? { username: username.trim(), password, remember } : undefined;
-    void dockerImagePull(endpointId, name, events, auth).then((id) => {
-      if (stopped.current) {
-        void dockerTaskStop(id).catch(() => undefined);
-        return;
-      }
-      taskRef.current = id;
-    }).catch((caught: unknown) => {
-      if (stopped.current) return;
-      setRunning(false);
-      if (caught instanceof DockerRequestError) setError(dockerErrorText(t, caught));
-    });
-  }
+  }, [open, reference]);
 
   function start() {
-    const name = reference.trim();
+    const name = draft.trim();
     if (!name || running) return;
+    const auth = job?.needsAuth && username.trim() && password ? { username: username.trim(), password, remember } : undefined;
     Modal.confirm({
       title: t("zdx.text.docker.pullConfirm", { name }),
       okText: t("zdx.label.docker.pull"),
       cancelText: t("zdx.label.docker.cancel"),
-      onOk: () => pull(name),
+      onOk: () => onStart(name, auth),
     });
   }
-
-  useEffect(() => {
-    if (!open || !preset || startedPreset.current === preset) return;
-    startedPreset.current = preset;
-    setReference(preset);
-    pull(preset);
-  }, [open, preset]);
 
   return (
     <Modal
@@ -1102,16 +1226,22 @@ function PullDialog({
       open={open}
       okText={t("zdx.label.docker.pull")}
       cancelText={t("zdx.label.docker.cancel")}
-      confirmLoading={running}
-      onCancel={() => { stop(); onClose(); }}
+      confirmLoading={false}
+      onCancel={() => onClose()}
       onOk={() => { if (!running) start(); }}
+      footer={running ? (
+        <Flex justify="flex-end" gap={8}>
+          <Button onClick={() => onStop(job?.reference || draft)}>{t("zdx.label.docker.pullStop")}</Button>
+          <Button type="primary" onClick={() => onClose()}>{t("zdx.label.docker.pullBackground")}</Button>
+        </Flex>
+      ) : undefined}
       destroyOnHidden
     >
       <label className="flex flex-col gap-2">
         <span>{t("zdx.label.docker.reference")} <span style={{ color: token.colorError }}>*</span></span>
-        <Input value={reference} disabled={running} placeholder={t("zdx.placeholder.docker.image")} aria-label={t("zdx.label.docker.reference")} onChange={(event) => setReference(event.target.value)} />
+        <Input value={running ? job?.reference ?? draft : draft} disabled={running} placeholder={t("zdx.placeholder.docker.image")} aria-label={t("zdx.label.docker.reference")} onChange={(event) => setDraft(event.target.value)} />
       </label>
-      {needsAuth && (
+      {job?.needsAuth && (
         <Flex vertical gap={8} className="mt-3">
           <Typography.Text type="secondary">{t("zdx.text.docker.registryHint")}</Typography.Text>
           <Input value={username} disabled={running} autoComplete="off" aria-label={t("zdx.label.docker.registryUser")} placeholder={t("zdx.label.docker.registryUser")} onChange={(event) => setUsername(event.target.value)} />
@@ -1119,8 +1249,9 @@ function PullDialog({
           <Checkbox checked={remember} disabled={running} onChange={(event) => setRemember(event.target.checked)}>{t("zdx.label.docker.rememberRegistry")}</Checkbox>
         </Flex>
       )}
-      {error && <Alert className="mt-3" type="error" showIcon message={error} />}
-      <PullProgressView progress={progress} running={running} />
+      {running && <Typography.Text type="secondary" className="mt-3 block">{t("zdx.text.docker.pullBackgroundHint")}</Typography.Text>}
+      {job?.error && <Alert className="mt-3" type="error" showIcon message={job.error} />}
+      <PullProgressView progress={job?.progress ?? emptyPull()} running={running} />
     </Modal>
   );
 }

@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::error::BrewError;
-use super::model::{classify, valid_prompt, valid_token, Kind, Package};
+use super::model::{Kind, Package, classify, valid_prompt, valid_token};
 use super::parse::{parse_installed, parse_outdated, parse_search, search_is_empty};
 use super::process::{self, RunOptions};
 use super::store::Store;
@@ -206,7 +206,10 @@ impl BrewState {
 
     pub fn upgrade(&self, kind: &str, name: &str, prompt: &str) -> Result<BrewView, BrewError> {
         let kind = self.known_kind(kind, name)?;
-        if self.package(kind, name).is_some_and(|package| package.pinned) {
+        if self
+            .package(kind, name)
+            .is_some_and(|package| package.pinned)
+        {
             return Err(BrewError::new("pinned"));
         }
         if self
@@ -363,7 +366,12 @@ impl BrewState {
         self.view()
     }
 
-    fn search_kind(&self, brew: &std::path::Path, kind: Kind, query: &str) -> Result<Vec<String>, BrewError> {
+    fn search_kind(
+        &self,
+        brew: &std::path::Path,
+        kind: Kind,
+        query: &str,
+    ) -> Result<Vec<String>, BrewError> {
         let finished = process::run(
             brew,
             &["search".into(), kind.flag().into(), query.into()],
@@ -384,7 +392,10 @@ impl BrewState {
     }
 
     fn load_into_cache(&self, brew: &std::path::Path) -> Result<(), BrewError> {
-        let info = self.brew_text(brew, &["info".into(), "--json=v2".into(), "--installed".into()])?;
+        let info = self.brew_text(
+            brew,
+            &["info".into(), "--json=v2".into(), "--installed".into()],
+        )?;
         let outdated = self.brew_text(brew, &["outdated".into(), "--json=v2".into()])?;
         let greedy = self.brew_text(
             brew,
@@ -394,9 +405,12 @@ impl BrewState {
                 "--json=v2".into(),
             ],
         )?;
-        let installed = parse_installed(&info).map_err(|_| BrewError::failed("unreadable".into()))?;
-        let outdated = parse_outdated(&outdated, None).map_err(|_| BrewError::failed("unreadable".into()))?;
-        let greedy = parse_outdated(&greedy, None).map_err(|_| BrewError::failed("unreadable".into()))?;
+        let installed =
+            parse_installed(&info).map_err(|_| BrewError::failed("unreadable".into()))?;
+        let outdated =
+            parse_outdated(&outdated, None).map_err(|_| BrewError::failed("unreadable".into()))?;
+        let greedy =
+            parse_outdated(&greedy, None).map_err(|_| BrewError::failed("unreadable".into()))?;
         let packages = classify(&installed, &outdated, &greedy)
             .into_iter()
             .map(PackageView::from)
@@ -571,4 +585,25 @@ pub fn warm(app: &AppHandle) {
 pub(crate) fn menu_count(app: &AppHandle) -> Option<u32> {
     app.try_state::<BrewState>()
         .and_then(|state| state.updatable_count())
+}
+
+pub(crate) fn menu_busy(app: &AppHandle) -> bool {
+    app.try_state::<BrewState>()
+        .is_some_and(|state| state.is_busy())
+}
+
+/// Starts `brew upgrade` off the menu thread. The menu stays responsive, and a
+/// password dialog can still appear through the existing askpass helper.
+pub(crate) fn menu_upgrade(app: &AppHandle, prompt: &str) {
+    let app = app.clone();
+    let prompt = prompt.to_string();
+    std::thread::spawn(move || {
+        let Some(state) = app.try_state::<BrewState>() else {
+            return;
+        };
+        if state.updatable_count().unwrap_or(0) == 0 {
+            return;
+        }
+        let _ = state.upgrade_all(&prompt);
+    });
 }
