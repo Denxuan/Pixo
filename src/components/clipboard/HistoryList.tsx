@@ -203,7 +203,6 @@ export default function HistoryList({
   stickingId,
   onDelete,
   numberShortcuts,
-  activateLabel,
   labelFor,
 }: {
   items: ClipSummary[];
@@ -217,7 +216,6 @@ export default function HistoryList({
   stickingId?: number | null;
   onDelete: (id: number) => void;
   numberShortcuts?: Array<{ copy: string; paste: string }>;
-  activateLabel?: string;
   labelFor?: (item: ClipSummary) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -280,7 +278,6 @@ export default function HistoryList({
                   <MetaChip icon={<HistoryOutlined />} text={String(item.copyCount)} label={copied} />
                   {item.formatted ? <MetaChip icon={<FontColorsOutlined />} label={t("zdx.label.clipboard.formatted")} /> : null}
                   {item.sourceApp ? <SourceApp source={item.sourceApp} /> : null}
-                  {active && activateLabel ? <span style={{ color: token.colorPrimary }}>{activateLabel}</span> : null}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -297,7 +294,6 @@ export default function HistoryList({
                     <span className="inline-flex"><Kbd label={t("zdx.text.clipboard.hintRow", rowNumber)}>{rowNumber.copy}</Kbd></span>
                   </Tooltip>
                 ) : null}
-                {!active && activateLabel ? <span className="text-xs group-hover:hidden group-focus-within:hidden" style={{ color: token.colorTextTertiary }}>{activateLabel}</span> : null}
               </div>
             </div>
             {editor ? (

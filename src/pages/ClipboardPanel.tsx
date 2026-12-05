@@ -378,13 +378,12 @@ export default function ClipboardPanel() {
         />
       </div>
       <div className="relative min-h-0 flex-1">
-        <div className="h-full overflow-auto px-3 py-3">
+        <div className="absolute inset-0 overflow-auto px-3 py-3">
           {history.items.length === 0 && <Empty className="py-10" image={Empty.PRESENTED_IMAGE_SIMPLE} description={history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty")} />}
           {history.items.length > 0 && (
             <HistoryList
               items={history.items}
               activeId={active?.id ?? null}
-              activateLabel={pasteAutomatically ? t("zdx.text.clipboard.clickPaste") : t("zdx.text.clipboard.clickCopy")}
               onActive={choose}
               onSelect={selectOnly}
               onCopy={(id) => {

@@ -159,7 +159,6 @@ export default function ClipboardPage() {
   const emptyText = history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty");
   const turnedOff = status?.enabled === false;
   const statusTone = !status || !status.enabled ? "off" : status.paused || status.state !== "running" ? "warn" : "ok";
-  const activateLabel = pasteAutomatically ? t("zdx.text.clipboard.clickPaste") : t("zdx.text.clipboard.clickCopy");
   const undoMessage = history.pendingDeleteId != null ? t("zdx.text.clipboard.deletedUndo") : "";
   const toast = undoMessage || notice;
 
@@ -284,7 +283,6 @@ export default function ClipboardPage() {
                       <HistoryList
                         items={history.items}
                         activeId={activeId}
-                        activateLabel={status?.enabled ? activateLabel : undefined}
                         onActive={choose}
                         onSelect={setActiveId}
                         onCopy={(id) => { setActiveId(id); void applyClip(id, "copy"); }}
