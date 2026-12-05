@@ -16,10 +16,24 @@ jobs:
         include:
           - os: macos-latest
             platform: macos
+            arch: arm64
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            platform: macos
+            arch: x64
+            target: x86_64-apple-darwin
           - os: ubuntu-24.04
             platform: linux
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
           - os: windows-latest
             platform: windows
+            arch: x64
+          - os: windows-11-arm
+            platform: windows
+            arch: arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -32,10 +46,11 @@ jobs:
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.target || '' }}
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
+          key: ${{ matrix.platform }}-${{ matrix.arch }}
       - name: Install Linux dependencies
         if: matrix.platform == 'linux'
         run: |
@@ -70,14 +85,14 @@ jobs:
           printf 'sign-probe' > "$RUNNER_TEMP/sign-probe"
           codesign --force --sign 0C8919D845D4DB02FBE57A62A8455D1ECD170353 --keychain "$keychain_path" "$RUNNER_TEMP/sign-probe"
           rm -f "$cert_path"
-      - name: Build macOS universal app
+      - name: Build macOS app
         if: matrix.platform == 'macos'
         env:
           APPLE_SIGNING_IDENTITY: 0C8919D845D4DB02FBE57A62A8455D1ECD170353
         run: |
           set -euo pipefail
-          pnpm tauri build --target universal-apple-darwin --bundles dmg
-          dmg="$(echo src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)"
+          pnpm tauri build --target "${{ matrix.target }}" --bundles dmg
+          dmg="$(echo src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)"
           mount_point="$RUNNER_TEMP/pixo-dmg"
           mkdir -p "$mount_point"
           cleanup() { hdiutil detach "$mount_point" >/dev/null 2>&1 || true; }
@@ -99,24 +114,26 @@ jobs:
           fi
           cleanup
           trap - EXIT
-          mkdir -p release-assets
-          cp "$dmg" release-assets/pixo-macos-universal.dmg
+          version=$(node .github/scripts/release-version.mjs)
+          node .github/scripts/release-assets.mjs collect --system macos --arch "${{ matrix.arch }}" --version "$version" --bundle "src-tauri/target/${{ matrix.target }}/release/bundle" --out release-assets
       - name: Build Linux packages
         if: matrix.platform == 'linux'
         run: |
+          set -euo pipefail
           pnpm tauri build --bundles deb,appimage
-          mkdir -p release-assets
-          cp src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/appimage/*.AppImage release-assets/
+          version=$(node .github/scripts/release-version.mjs)
+          node .github/scripts/release-assets.mjs collect --system linux --arch "${{ matrix.arch }}" --version "$version" --bundle src-tauri/target/release/bundle --out release-assets
       - name: Build Windows installers
         if: matrix.platform == 'windows'
         shell: bash
         run: |
+          set -euo pipefail
           pnpm tauri build --bundles nsis,msi
-          mkdir -p release-assets
-          cp src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi release-assets/
+          version=$(node .github/scripts/release-version.mjs)
+          node .github/scripts/release-assets.mjs collect --system windows --arch "${{ matrix.arch }}" --version "$version" --bundle src-tauri/target/release/bundle --out release-assets
       - uses: actions/upload-artifact@v4
         with:
-          name: pixo-${{ matrix.platform }}
+          name: pixo-${{ matrix.platform }}-${{ matrix.arch }}
           path: release-assets/*
           if-no-files-found: error
 
@@ -138,7 +155,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node .github/scripts/release-version.mjs)
-          test -f release-assets/pixo-macos-universal.dmg
+          node .github/scripts/release-assets.mjs expect --version "$version" --dir release-assets
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite assets." >&2
@@ -166,7 +183,9 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node .github/scripts/release-version.mjs)
-          (cd "$RUNNER_TEMP" && node "$GITHUB_WORKSPACE/.github/scripts/generate-cask.mjs" "$GITHUB_WORKSPACE/release-assets/pixo-macos-universal.dmg" "$version" "$GITHUB_REPOSITORY")
+          arm=$(node "$GITHUB_WORKSPACE/.github/scripts/release-assets.mjs" name --system macos --arch arm64 --version "$version" --ext dmg)
+          intel=$(node "$GITHUB_WORKSPACE/.github/scripts/release-assets.mjs" name --system macos --arch x64 --version "$version" --ext dmg)
+          (cd "$RUNNER_TEMP" && node "$GITHUB_WORKSPACE/.github/scripts/generate-cask.mjs" "$version" "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE/release-assets/$arm" "$GITHUB_WORKSPACE/release-assets/$intel")
           mkdir -p homebrew-tap/Casks
           cp "$RUNNER_TEMP/Casks/pixo.rb" homebrew-tap/Casks/pixo.rb
           cd homebrew-tap

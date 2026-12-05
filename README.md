@@ -18,7 +18,7 @@ Pixo 是留在本机的桌面工具箱，面向 macOS、Windows 和 Linux。剪�
 
 ## 发行与 Homebrew
 
-推送稳定版本标签（例如 `v0.1.0`）即可。GitHub Actions 会把标签版本写入安装包，不需要再手工修改 `package.json`、`src-tauri/tauri.conf.json` 和 `src-tauri/Cargo.toml`。构建会生成 macOS 通用版、Windows 安装包和 Linux 安装包，创建 GitHub Release，并将 Homebrew Cask 更新到共享 tap `Denxuan/homebrew-tab`。主仓库需配置 `HOMEBREW_TAP`，并授予其对 tap 仓库的 Contents 写权限。macOS 使用长期固定的自签名证书 `Pixo Self-Signed`，不需要 Apple Developer 凭据。发布仓库还需配置 `MACOS_CERTIFICATE`（p12 的 base64）和 `MACOS_CERTIFICATE_PASSWORD`。Bundle ID 与这张证书不变时，覆盖更新 `/Applications/pixo.app` 可以保留辅助功能授权。
+推送稳定版本标签（例如 `v0.1.0`）即可。GitHub Actions 会把标签版本写入安装包，不需要再手工修改 `package.json`、`src-tauri/tauri.conf.json` 和 `src-tauri/Cargo.toml`。构建会为每个系统架构生成安装包，文件名是 `pixo-系统-架构-版本`：macOS arm64 与 x64 的 dmg，Linux amd64 与 arm64 的 deb 和 AppImage，Windows x64 与 arm64 的 exe 和 msi。随后创建 GitHub Release，并将 Homebrew Cask 更新到共享 tap `Denxuan/homebrew-tab`。主仓库需配置 `HOMEBREW_TAP`，并授予其对 tap 仓库的 Contents 写权限。macOS 使用长期固定的自签名证书 `Pixo Self-Signed`，不需要 Apple Developer 凭据。发布仓库还需配置 `MACOS_CERTIFICATE`（p12 的 base64）和 `MACOS_CERTIFICATE_PASSWORD`。Bundle ID 与这张证书不变时，覆盖更新 `/Applications/pixo.app` 可以保留辅助功能授权。
 
 首次发行成功后，可通过以下命令安装 macOS 版本（将仓库地址改为实际公开的 GitHub 地址）：
 
