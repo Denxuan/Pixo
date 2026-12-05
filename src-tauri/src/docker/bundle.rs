@@ -205,6 +205,7 @@ mod tests {
             port: None,
             source: "manual".into(),
             sort_order: 1,
+            last_used_at: 0,
         }
     }
 

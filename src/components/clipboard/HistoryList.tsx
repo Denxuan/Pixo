@@ -27,8 +27,13 @@ function SourceApp({ source }: { source: string }) {
   const [loaded, setLoaded] = useState<LoadedSource | null | undefined>(undefined);
 
   useEffect(() => {
-    if (source === "screenshot" || source === "Pixo") {
-      setLoaded({ name: source === "screenshot" ? t("zdx.label.clipboard.sourceScreenshot") : "Pixo", url: "" });
+    if (source === "screenshot" || source === "Pixo" || source === "saved") {
+      const name = source === "screenshot"
+        ? t("zdx.label.clipboard.sourceScreenshot")
+        : source === "saved"
+          ? t("zdx.label.clipboard.sourceSaved")
+          : "Pixo";
+      setLoaded({ name, url: "" });
       return;
     }
     let alive = true;

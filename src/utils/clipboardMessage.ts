@@ -30,6 +30,10 @@ export function clipboardErrorText(t: Translate, error: ClipboardRequestError): 
       return t("zdx.text.clipboard.error.shortcut_conflict");
     case "desktop_only":
       return t("zdx.text.clipboard.error.desktop_only");
+    case "saved_limit":
+      return t("zdx.text.clipboard.error.saved_limit");
+    case "disabled":
+      return t("zdx.text.clipboard.error.disabled");
     default:
       return t("zdx.text.clipboard.error.unknown");
   }

@@ -432,6 +432,7 @@ impl SshState {
             return Err(SshError::new("disabled"));
         }
         let host = lock(&self.inner.store).get(host_id)?;
+        let _ = lock(&self.inner.store).touch_used(host_id, now_millis());
         let bridge = Bridge::new();
         let (input, input_rx) = mpsc::unbounded_channel();
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);

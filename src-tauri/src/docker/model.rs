@@ -39,6 +39,8 @@ pub struct Endpoint {
     pub port: Option<u16>,
     pub source: String,
     pub sort_order: i64,
+    #[serde(default)]
+    pub last_used_at: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]

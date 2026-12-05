@@ -60,6 +60,7 @@ export function clipboardList(input: {
   pinnedOnly?: boolean;
   cursor?: string;
   limit?: number;
+  recent?: boolean;
 }): Promise<ClipListPage> {
   return call("clipboard_list", input);
 }
@@ -167,6 +168,10 @@ export function clipboardUpdateSettings(settings: ClipboardSettingsUpdate): Prom
 
 export function clipboardSetLabel(id: number, label: string) {
   return call<void>("clipboard_set_label", { id, label });
+}
+
+export function clipboardSaveText(title: string, body: string): Promise<ClipSummary> {
+  return call("clipboard_save_text", { title, body });
 }
 
 export function clipboardShowPanel() {

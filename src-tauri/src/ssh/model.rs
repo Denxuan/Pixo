@@ -49,6 +49,8 @@ pub struct Host {
     pub jumps: Vec<i64>,
     #[serde(default)]
     pub agent_forward: bool,
+    #[serde(default)]
+    pub last_used_at: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]

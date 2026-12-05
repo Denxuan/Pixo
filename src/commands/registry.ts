@@ -107,6 +107,19 @@ export function arrangeLauncherHits<T>(query: string, commands: T[], objects: T[
   return query.trim() ? [...objects, ...commands] : [...commands, ...objects];
 }
 
+export function rankLauncherObjects<T extends { usedAt: number; mark: string }>(items: T[]): T[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((left, right) => {
+      if (left.item.usedAt !== right.item.usedAt) return right.item.usedAt - left.item.usedAt;
+      const leftClip = left.item.mark === "clipboard" ? 1 : 0;
+      const rightClip = right.item.mark === "clipboard" ? 1 : 0;
+      if (leftClip !== rightClip) return rightClip - leftClip;
+      return left.index - right.index;
+    })
+    .map((entry) => entry.item);
+}
+
 export function matchCommands(context: CommandContext): CommandDef[] {
   const query = context.query.trim().toLowerCase();
   const available = COMMANDS.filter((command) => command.when(context));

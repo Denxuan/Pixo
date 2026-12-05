@@ -18,6 +18,7 @@ export type DockerEndpoint = {
   port: number | null;
   source: string;
   sortOrder: number;
+  lastUsedAt: number;
 };
 
 export type DockerEndpointDraft = {

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS ssh_hosts (
   term TEXT NOT NULL DEFAULT 'xterm-256color',
   sort_order INTEGER NOT NULL DEFAULT 0,
   agent_forward INTEGER NOT NULL DEFAULT 0,
+  last_used_at INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -92,10 +93,16 @@ impl Store {
                 )
                 .map_err(storage)?;
             }
+            if version < 6 {
+                conn.execute_batch(
+                    "ALTER TABLE ssh_hosts ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0",
+                )
+                .map_err(storage)?;
+            }
         }
         conn.execute_batch(SNIPPETS).map_err(storage)?;
         conn.execute_batch(FORWARDS).map_err(storage)?;
-        conn.pragma_update(None, "user_version", 5)
+        conn.pragma_update(None, "user_version", 6)
             .map_err(storage)?;
         Ok(Self { conn })
     }
@@ -119,7 +126,7 @@ impl Store {
         let mut statement = self
             .conn
             .prepare(
-                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward
+                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, last_used_at
                  FROM ssh_hosts
                  ORDER BY group_name IS NOT NULL, group_name, sort_order, id",
             )
@@ -132,7 +139,7 @@ impl Store {
     pub fn get(&self, id: i64) -> Result<Host, SshError> {
         self.conn
             .query_row(
-                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward
+                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, last_used_at
                  FROM ssh_hosts WHERE id = ?1",
                 params![id],
                 row_to_host,
@@ -141,6 +148,20 @@ impl Store {
             .map_err(storage)?
             .ok_or_else(|| SshError::new("not_found"))
             .and_then(|host| self.attach_jumps(vec![host]).map(|mut hosts| hosts.remove(0)))
+    }
+
+    pub fn touch_used(&self, id: i64, now: i64) -> Result<(), SshError> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE ssh_hosts SET last_used_at = ?1 WHERE id = ?2",
+                params![now, id],
+            )
+            .map_err(storage)?;
+        if changed == 0 {
+            return Err(SshError::new("not_found"));
+        }
+        Ok(())
     }
 
     pub fn save(&self, host: &NormalizedHost, now: i64) -> Result<Host, SshError> {
@@ -587,6 +608,7 @@ fn row_to_host(row: &rusqlite::Row<'_>) -> rusqlite::Result<Host> {
         sort_order: row.get(11)?,
         jumps: Vec::new(),
         agent_forward: row.get::<_, i64>(12)? != 0,
+        last_used_at: row.get(13)?,
     })
 }
 
@@ -721,6 +743,9 @@ mod tests {
         drop(conn);
         let store = Store::open(&path).unwrap();
         let host = store.list().unwrap().pop().unwrap();
+        assert_eq!(host.last_used_at, 0);
+        store.touch_used(host.id, 9).unwrap();
+        assert_eq!(store.get(host.id).unwrap().last_used_at, 9);
         assert!(!host.remember);
         assert!(!host.agent_forward);
         store.set_remember(host.id, true, 2).unwrap();

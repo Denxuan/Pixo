@@ -89,6 +89,14 @@ impl Store {
             conn.pragma_update(None, "user_version", 4)
                 .map_err(storage)?;
         }
+        if version < 5 {
+            conn.execute_batch(
+                "ALTER TABLE docker_endpoints ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0",
+            )
+            .map_err(storage)?;
+            conn.pragma_update(None, "user_version", 5)
+                .map_err(storage)?;
+        }
         Ok(Self { conn })
     }
 
@@ -112,7 +120,7 @@ impl Store {
         let mut statement = self
             .conn
             .prepare(
-                "SELECT id, name, kind, socket_path, ssh_host_id, remote_socket, host, port, source, sort_order
+                "SELECT id, name, kind, socket_path, ssh_host_id, remote_socket, host, port, source, sort_order, last_used_at
                  FROM docker_endpoints
                  ORDER BY sort_order, id",
             )
@@ -124,7 +132,7 @@ impl Store {
     pub fn get(&self, id: i64) -> Result<Endpoint, DockerError> {
         self.conn
             .query_row(
-                "SELECT id, name, kind, socket_path, ssh_host_id, remote_socket, host, port, source, sort_order
+                "SELECT id, name, kind, socket_path, ssh_host_id, remote_socket, host, port, source, sort_order, last_used_at
                  FROM docker_endpoints WHERE id = ?1",
                 params![id],
                 row_to_endpoint,
@@ -132,6 +140,20 @@ impl Store {
             .optional()
             .map_err(storage)?
             .ok_or_else(|| DockerError::new("not_found"))
+    }
+
+    pub fn touch_used(&self, id: i64, now: i64) -> Result<(), DockerError> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE docker_endpoints SET last_used_at = ?1 WHERE id = ?2",
+                params![now, id],
+            )
+            .map_err(storage)?;
+        if changed == 0 {
+            return Err(DockerError::new("not_found"));
+        }
+        Ok(())
     }
 
     pub fn save(
@@ -459,6 +481,7 @@ fn row_to_endpoint(row: &rusqlite::Row<'_>) -> rusqlite::Result<Endpoint> {
         port: port.and_then(|value| u16::try_from(value).ok()),
         source: row.get(8)?,
         sort_order: row.get(9)?,
+        last_used_at: row.get(10)?,
     })
 }
 

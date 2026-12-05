@@ -1,11 +1,11 @@
 import type { InputRef } from "antd";
 
-import { clipboardCopy, clipboardGetSettings, clipboardList, clipboardPasteText, clipboardSetPaused, clipboardShowPanel, clipboardStatus } from "@/api/clipboard";
+import { clipboardCopy, clipboardGetSettings, clipboardList, clipboardSetPaused, clipboardShowPanel, clipboardStatus } from "@/api/clipboard";
 import { dockerEndpoints } from "@/api/docker";
 import { brewCached } from "@/api/brew";
 import { screenshotLibrary, screenshotLibraryCopy, screenshotLibraryPin, screenshotPinClipboard, screenshotStart, screenshotStartMode } from "@/api/screenshot";
-import { sshHosts, sshSnippets } from "@/api/ssh";
-import { arrangeLauncherHits, matchCommands, type CommandId } from "@/commands/registry";
+import { sshHosts } from "@/api/ssh";
+import { arrangeLauncherHits, matchCommands, rankLauncherObjects, type CommandId } from "@/commands/registry";
 import type { BrewPackage } from "@/types/brew";
 import { launcherPackages } from "@/utils/brewList";
 import type { ClipSummary } from "@/types/clipboard";
@@ -16,7 +16,7 @@ import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
 class LauncherNotice extends Error {}
 
-type HitMark = "clipboard" | "screenshot" | "ssh" | "docker" | "brew" | "snippet" | "action";
+type HitMark = "clipboard" | "screenshot" | "ssh" | "docker" | "brew" | "action";
 
 type Hit = {
   key: string;
@@ -24,6 +24,7 @@ type Hit = {
   mark: HitMark;
   title: string;
   detail: string;
+  usedAt: number;
   run: () => void | Promise<void>;
   pin?: () => void | Promise<void>;
 };
@@ -102,59 +103,47 @@ export default function Launcher({
       tasks.push(clipboardGetSettings().then((settings) => {
         pasteAutomatically = settings.pasteAutomatically !== false;
       }).catch(() => undefined));
-      tasks.push(clipboardList({ query: text.trim(), limit: 6 }).then((page) => {
+      tasks.push(clipboardList({ query: text.trim(), limit: 6, recent: true }).then((page) => {
         clips.push(...page.items);
       }).catch(() => undefined));
     }
     if (sshOn) {
       tasks.push(sshHosts().then((hosts) => {
-        for (const host of hosts) {
+        const matched = hosts.filter((host) => {
           const haystack = `${host.name} ${host.host} ${host.username}`.toLowerCase();
-          if (needle && !haystack.includes(needle)) continue;
+          return !needle || haystack.includes(needle);
+        });
+        matched.sort((left, right) => (right.lastUsedAt ?? 0) - (left.lastUsedAt ?? 0) || right.id - left.id);
+        for (const host of matched.slice(0, 6)) {
           objects.push({
             key: `host-${host.id}`,
             mark: "ssh",
             group: t("zdx.label.nav.ssh"),
             title: host.name,
             detail: `${host.username}@${host.host}`,
+            usedAt: host.lastUsedAt ?? 0,
             run: () => navigate("/ssh", { state: { hostId: host.id } }),
           });
-          if (objects.filter((item) => item.key.startsWith("host-")).length >= 6) break;
         }
       }).catch(() => undefined));
-      if (needle) {
-        tasks.push(sshSnippets().then((snippets) => {
-          for (const snippet of snippets) {
-            const haystack = `${snippet.title} ${snippet.body}`.toLowerCase();
-            if (!haystack.includes(needle)) continue;
-            const preview = snippet.body.trim().split("\n")[0] ?? "";
-            objects.push({
-              key: `snippet-${snippet.id}`,
-              mark: "snippet",
-              group: t("zdx.label.ssh.snippets"),
-              title: snippet.title,
-              detail: preview ? `${t("zdx.text.launcher.paste")} · ${preview}` : t("zdx.text.launcher.paste"),
-              run: () => clipboardPasteText(snippet.body, { yieldFocus: yieldPaste }),
-            });
-            if (objects.filter((item) => item.key.startsWith("snippet-")).length >= 6) break;
-          }
-        }).catch(() => undefined));
-      }
     }
     if (dockerOn) {
       tasks.push(dockerEndpoints().then((endpoints) => {
-        for (const endpoint of endpoints) {
+        const matched = endpoints.filter((endpoint) => {
           const haystack = `${endpoint.name} ${endpoint.host ?? ""} ${endpoint.socketPath ?? ""}`.toLowerCase();
-          if (needle && !haystack.includes(needle)) continue;
+          return !needle || haystack.includes(needle);
+        });
+        matched.sort((left, right) => (right.lastUsedAt ?? 0) - (left.lastUsedAt ?? 0) || right.id - left.id);
+        for (const endpoint of matched.slice(0, 6)) {
           objects.push({
             key: `docker-${endpoint.id}`,
             mark: "docker",
             group: t("zdx.label.nav.docker"),
             title: endpoint.name,
             detail: endpoint.kind,
+            usedAt: endpoint.lastUsedAt ?? 0,
             run: () => navigate("/docker", { state: { hostId: endpoint.id } }),
           });
-          if (objects.filter((item) => item.key.startsWith("docker-")).length >= 6) break;
         }
       }).catch(() => undefined));
     }
@@ -168,6 +157,7 @@ export default function Launcher({
             group: t("zdx.label.nav.screenshot"),
             title: item.text?.trim() || item.name,
             detail: t(launcherDetailKey(pin ? "copy" : "open", pin), { shortcut }),
+            usedAt: item.createdAt,
             run: () => {
               if (pin) return screenshotLibraryCopy(item.id).then(() => undefined);
               navigate("/screenshot");
@@ -186,7 +176,10 @@ export default function Launcher({
     }
     await Promise.all(tasks);
     if (ticket.current !== current) return;
-    objects.unshift(...clips.map((item): Hit => {
+    const recentClips = clips
+      .sort((left, right) => right.lastCopiedAt - left.lastCopiedAt || right.id - left.id)
+      .slice(0, 6);
+    objects.push(...recentClips.map((item): Hit => {
       const use = clipboardUse(pasteAutomatically);
       const pin = imageCanPin(item.kind);
       return {
@@ -195,6 +188,7 @@ export default function Launcher({
         group: t("zdx.label.nav.clipboard"),
         title: item.label || item.preview || item.fileNames[0] || t("zdx.label.clipboard.text"),
         detail: t(launcherDetailKey(use, pin), { shortcut }),
+        usedAt: item.lastCopiedAt,
         run: () => useClipboard(item.id, use),
         pin: pin ? () => screenshotPinClipboard(item.id).then(() => undefined) : undefined,
       };
@@ -211,9 +205,10 @@ export default function Launcher({
       group: t("zdx.label.launcher.actions"),
       title: t(command.titleKey),
       detail: t(command.detailKey),
+      usedAt: 0,
       run: () => runCommand(command.id),
     }));
-    setHits(arrangeLauncherHits(text, commands, objects));
+    setHits(arrangeLauncherHits(text, commands, rankLauncherObjects(objects)));
     setActive(0);
   }
 
@@ -224,6 +219,7 @@ export default function Launcher({
       group: t("zdx.label.nav.brew"),
       title: item.displayName,
       detail: item.installedVersion,
+      usedAt: 0,
       run: () => navigate("/brew", { state: { package: item.id } }),
     };
   }
@@ -344,6 +340,5 @@ function HitIcon({ mark }: { mark: HitMark }) {
   if (mark === "ssh") return <CloudServerOutlined />;
   if (mark === "docker") return <DockerOutlined />;
   if (mark === "brew") return <CoffeeOutlined />;
-  if (mark === "snippet") return <CodeOutlined />;
   return <SearchOutlined />;
 }

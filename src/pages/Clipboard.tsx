@@ -1,4 +1,4 @@
-import { ClipboardRequestError, clipboardSetEnabled, clipboardSetLabel } from "@/api/clipboard";
+import { ClipboardRequestError, clipboardSaveText, clipboardSetEnabled, clipboardSetLabel } from "@/api/clipboard";
 import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
 import { confirmClipboardClear, ClipboardUseHints } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
@@ -28,6 +28,11 @@ export default function ClipboardPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const askedEnable = useRef(false);
   const [labelDraft, setLabelDraft] = useState("");
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveTitle, setSaveTitle] = useState("");
+  const [saveBody, setSaveBody] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
   const desktop = isDesktop();
   const active = history.items.find((item) => item.id === activeId) ?? null;
 
@@ -158,6 +163,28 @@ export default function ClipboardPage() {
   const undoMessage = history.pendingDeleteId != null ? t("zdx.text.clipboard.deletedUndo") : "";
   const toast = undoMessage || notice;
 
+  function closeSave() {
+    setSaveOpen(false);
+    setSaveTitle("");
+    setSaveBody("");
+    setSaveError("");
+  }
+
+  async function saveText() {
+    setSaving(true);
+    setSaveError("");
+    try {
+      await clipboardSaveText(saveTitle, saveBody);
+      setSaving(false);
+      closeSave();
+      setNoticeTone("success");
+      setNotice(t("zdx.text.clipboard.saved"));
+    } catch (error) {
+      setSaving(false);
+      if (error instanceof ClipboardRequestError) setSaveError(clipboardErrorText(t, error));
+    }
+  }
+
   function finishClear(all: boolean) {
     return history.clearHistory(!all).then(() => {
       setNoticeTone("success");
@@ -232,6 +259,9 @@ export default function ClipboardPage() {
                     if (isClipFilter(value)) history.setFilter(value);
                   }}
                 />
+                {status?.enabled && (
+                  <Button icon={<PlusOutlined />} onClick={() => setSaveOpen(true)}>{t("zdx.label.clipboard.saveText")}</Button>
+                )}
               </Flex>
               <div className="relative -mr-2 min-h-0 flex-1">
                 <div className="h-full overflow-auto pr-2">
@@ -299,6 +329,42 @@ export default function ClipboardPage() {
           </div>
         </Flex>
       </Page>
+      <Modal
+        title={t("zdx.label.clipboard.saveText")}
+        open={saveOpen}
+        okText={t("zdx.label.clipboard.confirm")}
+        cancelText={t("zdx.label.clipboard.cancel")}
+        confirmLoading={saving}
+        okButtonProps={{ disabled: saveTitle.trim().length === 0 || saveBody.trim().length === 0 }}
+        onCancel={() => { if (!saving) closeSave(); }}
+        onOk={() => void saveText()}
+        destroyOnHidden
+      >
+        <Flex vertical gap={12}>
+          <Typography.Paragraph type="secondary" className="!mb-0">{t("zdx.text.clipboard.saveTextHelp")}</Typography.Paragraph>
+          {saveError && <Alert type="error" showIcon message={saveError} />}
+          <Flex vertical gap={4}>
+            <span>{t("zdx.label.clipboard.saveTextTitle")}</span>
+            <Input
+              aria-label={t("zdx.label.clipboard.saveTextTitle")}
+              placeholder={t("zdx.placeholder.clipboard.saveTextTitle")}
+              value={saveTitle}
+              maxLength={80}
+              onChange={(event) => setSaveTitle(event.target.value)}
+            />
+          </Flex>
+          <Flex vertical gap={4}>
+            <span>{t("zdx.label.clipboard.saveTextBody")}</span>
+            <Input.TextArea
+              aria-label={t("zdx.label.clipboard.saveTextBody")}
+              placeholder={t("zdx.placeholder.clipboard.saveTextBody")}
+              value={saveBody}
+              autoSize={{ minRows: 3, maxRows: 8 }}
+              onChange={(event) => setSaveBody(event.target.value)}
+            />
+          </Flex>
+        </Flex>
+      </Modal>
       <Drawer title={t("zdx.label.system.clipboard")} open={settingsOpen} onClose={() => setSettingsOpen(false)} width={480} destroyOnHidden>
         <Flex vertical gap={24}>
           {status?.enabled && (

@@ -6,7 +6,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::error::{ClipboardError, log_clipboard};
 use super::model::{ClipKind, Detail, ListPage, Settings, Summary};
-use super::util::{kind_preview, next_pin_key};
+use super::util::{hash_text, kind_preview, next_pin_key};
+
+const SAVED_TEXT_LIMIT: i64 = 100;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS clip_items (
@@ -259,6 +261,7 @@ impl Store {
         pinned_only: bool,
         cursor: Option<&str>,
         limit: u32,
+        recent: bool,
     ) -> Result<ListPage, ClipboardError> {
         let (cursor_pinned, cursor_time, cursor_id) = match cursor {
             Some(cursor) => {
@@ -284,7 +287,7 @@ impl Store {
                      OR (pinned = ?4 AND last_copied_at < ?5)
                      OR (pinned = ?4 AND last_copied_at = ?5 AND id < ?6)
                    )
-                 ORDER BY pinned DESC, last_copied_at DESC, id DESC
+                 ORDER BY CASE WHEN ?8 = 1 THEN last_copied_at ELSE pinned END DESC, last_copied_at DESC, id DESC
                  LIMIT ?7"
             ))
             .map_err(storage)?;
@@ -298,6 +301,7 @@ impl Store {
                     cursor_time,
                     cursor_id,
                     i64::from(limit) + 1,
+                    i64::from(recent),
                 ],
                 map_row,
             )
@@ -382,28 +386,64 @@ impl Store {
                 .map_err(storage)?;
             return Ok(());
         }
-        let current: Option<String> = self
-            .conn
+        pin_existing(&self.conn, id)
+    }
+
+    pub fn save_text(
+        &mut self,
+        title: &str,
+        body: &str,
+        now: i64,
+        max_bytes: u64,
+    ) -> Result<Summary, ClipboardError> {
+        let title = title.trim();
+        let body = body.trim();
+        if title.is_empty() || title.chars().count() > 80 || body.is_empty() {
+            return Err(ClipboardError::new("invalid_input"));
+        }
+        if body.len() as u64 > max_bytes {
+            return Err(ClipboardError::new("too_large"));
+        }
+        let hash = hash_text(body);
+        let transaction = self.conn.transaction().map_err(storage)?;
+        if let Some(id) = find_text(&transaction, &hash, body)? {
+            transaction
+                .execute(
+                    "UPDATE clip_items
+                     SET label = ?1, last_copied_at = ?2, text = ?3, size_bytes = ?4
+                     WHERE id = ?5",
+                    params![title, now, body, body.len() as i64, id],
+                )
+                .map_err(storage)?;
+            pin_existing(&transaction, id)?;
+            let summary = load_summary(&transaction, id)?;
+            transaction.commit().map_err(storage)?;
+            return Ok(summary);
+        }
+        let saved: i64 = transaction
             .query_row(
-                "SELECT pin_key FROM clip_items WHERE id = ?1 AND pinned = 1",
-                params![id],
+                "SELECT COUNT(*) FROM clip_items WHERE source_app = 'saved'",
+                [],
                 |row| row.get(0),
             )
-            .optional()
-            .map_err(storage)?
-            .flatten();
-        if current.as_ref().is_some_and(|key| !key.is_empty()) {
-            return Ok(());
+            .map_err(storage)?;
+        if saved >= SAVED_TEXT_LIMIT {
+            return Err(ClipboardError::new("saved_limit"));
         }
-        let used = self.pin_keys()?;
-        let key = next_pin_key(&used);
-        self.conn
+        transaction
             .execute(
-                "UPDATE clip_items SET pinned = 1, pin_key = ?1 WHERE id = ?2",
-                params![key, id],
+                "INSERT INTO clip_items (
+                    kind, content_hash, text, size_bytes, source_app, pinned,
+                    created_at, last_copied_at, copy_count, label
+                 ) VALUES ('text', ?1, ?2, ?3, 'saved', 0, ?4, ?4, 0, ?5)",
+                params![hash, body, body.len() as i64, now, title],
             )
             .map_err(storage)?;
-        Ok(())
+        let id = transaction.last_insert_rowid();
+        pin_existing(&transaction, id)?;
+        let summary = load_summary(&transaction, id)?;
+        transaction.commit().map_err(storage)?;
+        Ok(summary)
     }
 
     pub fn set_label(&mut self, id: i64, label: Option<&str>) -> Result<(), ClipboardError> {
@@ -425,21 +465,6 @@ impl Store {
             return Err(ClipboardError::new("not_found"));
         }
         Ok(())
-    }
-
-    fn pin_keys(&self) -> Result<HashSet<String>, ClipboardError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT pin_key FROM clip_items WHERE pin_key IS NOT NULL AND pin_key != ''")
-            .map_err(storage)?;
-        let keys = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(storage)?;
-        let mut used = HashSet::new();
-        for key in keys {
-            used.insert(key.map_err(storage)?);
-        }
-        Ok(used)
     }
 
     pub fn replace_files(
@@ -615,6 +640,62 @@ fn collect_matches(
             }
         }
     }
+    Ok(())
+}
+
+fn find_text(conn: &Connection, hash: &str, body: &str) -> Result<Option<i64>, ClipboardError> {
+    let by_hash: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM clip_items WHERE content_hash = ?1 AND kind = 'text'",
+            params![hash],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?;
+    if by_hash.is_some() {
+        return Ok(by_hash);
+    }
+    conn.query_row(
+        "SELECT id FROM clip_items
+         WHERE kind = 'text' AND trim(IFNULL(text, '')) = trim(?1)
+         ORDER BY last_copied_at DESC, id DESC
+         LIMIT 1",
+        params![body],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(storage)
+}
+
+fn pin_existing(conn: &Connection, id: i64) -> Result<(), ClipboardError> {
+    let current: Option<String> = conn
+        .query_row(
+            "SELECT pin_key FROM clip_items WHERE id = ?1 AND pinned = 1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?
+        .flatten();
+    if current.as_ref().is_some_and(|key| !key.is_empty()) {
+        return Ok(());
+    }
+    let mut statement = conn
+        .prepare("SELECT pin_key FROM clip_items WHERE pin_key IS NOT NULL AND pin_key != ''")
+        .map_err(storage)?;
+    let keys = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(storage)?;
+    let mut used = HashSet::new();
+    for key in keys {
+        used.insert(key.map_err(storage)?);
+    }
+    let key = next_pin_key(&used);
+    conn.execute(
+        "UPDATE clip_items SET pinned = 1, pin_key = ?1 WHERE id = ?2",
+        params![key, id],
+    )
+    .map_err(storage)?;
     Ok(())
 }
 
@@ -990,11 +1071,11 @@ mod tests {
         };
         assert_eq!(summary.preview, "alpha");
         assert_eq!(summary.copy_count, 2);
-        let page = store.list(None, None, false, None, 10).unwrap();
+        let page = store.list(None, None, false, None, 10, false).unwrap();
         assert_eq!(page.items[0].id, summary.id);
         assert_eq!(page.items[0].preview, "alpha");
         store.touch_copied(page.items[1].id, 4_000).unwrap();
-        let page = store.list(None, None, false, None, 10).unwrap();
+        let page = store.list(None, None, false, None, 10, false).unwrap();
         assert_eq!(page.items[0].preview, "beta");
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -1005,7 +1086,7 @@ mod tests {
         store.upsert(text_request("old", "old", 1)).unwrap();
         store.upsert(text_request("mid", "mid", 2)).unwrap();
         store.upsert(text_request("new", "new", 3)).unwrap();
-        let page = store.list(None, None, false, None, 10).unwrap();
+        let page = store.list(None, None, false, None, 10, false).unwrap();
         let oldest = page
             .items
             .iter()
@@ -1017,7 +1098,7 @@ mod tests {
         settings.retention_days = 0;
         let removal = store.apply_prune(&settings, 10).unwrap();
         assert_eq!(removal.count, 1);
-        let page = store.list(None, None, false, None, 10).unwrap();
+        let page = store.list(None, None, false, None, 10, false).unwrap();
         let previews: Vec<_> = page
             .items
             .iter()
@@ -1040,7 +1121,7 @@ mod tests {
         let (mut store, directory) = test_store();
         store.upsert(text_request("one", "one", 1)).unwrap();
         store.upsert(text_request("two", "two", 2)).unwrap();
-        let page = store.list(None, None, false, None, 10).unwrap();
+        let page = store.list(None, None, false, None, 10, false).unwrap();
         let first = page
             .items
             .iter()
@@ -1056,7 +1137,7 @@ mod tests {
         store.set_pinned(first, true).unwrap();
         store.set_pinned(second, true).unwrap();
         store.set_pinned(first, true).unwrap();
-        let page = store.list(None, None, false, None, 10).unwrap();
+        let page = store.list(None, None, false, None, 10, false).unwrap();
         let keys: Vec<_> = page
             .items
             .iter()
@@ -1065,9 +1146,61 @@ mod tests {
         assert_eq!(keys.len(), 2);
         assert_ne!(keys[0], keys[1]);
         store.set_pinned(first, false).unwrap();
-        let page = store.list(None, None, false, None, 10).unwrap();
+        let page = store.list(None, None, false, None, 10, false).unwrap();
         let released = page.items.iter().find(|item| item.id == first).unwrap();
         assert!(released.pin_key.is_none());
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn recent_list_puts_a_new_copy_ahead_of_an_older_pin() {
+        let (mut store, directory) = test_store();
+        store.upsert(text_request("old", "old", 1)).unwrap();
+        let old = store.list(None, None, false, None, 10, false).unwrap().items[0].id;
+        store.set_pinned(old, true).unwrap();
+        store.upsert(text_request("new", "new", 2)).unwrap();
+        let recent = store.list(None, None, false, None, 1, true).unwrap();
+        assert_eq!(recent.items[0].preview, "new");
+        let pinned_first = store.list(None, None, false, None, 1, false).unwrap();
+        assert_eq!(pinned_first.items[0].preview, "old");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn saved_text_is_pinned_and_reuses_the_same_words() {
+        let (mut store, directory) = test_store();
+        let hash = hash_text("hello");
+        store.upsert(text_request(&hash, "hello", 1)).unwrap();
+        let saved = store.save_text("greet", " hello ", 5, 1024).unwrap();
+        assert!(saved.pinned);
+        assert_eq!(saved.label.as_deref(), Some("greet"));
+        assert_eq!(saved.last_copied_at, 5);
+        assert_eq!(saved.preview, "hello");
+        let page = store.list(None, None, false, None, 10, false).unwrap();
+        assert_eq!(page.items.len(), 1);
+        let fresh = store.save_text("note", "keep this", 9, 1024).unwrap();
+        assert_eq!(fresh.source_app.as_deref(), Some("saved"));
+        assert!(fresh.pinned);
+        assert_eq!(fresh.label.as_deref(), Some("note"));
+        let found = store.list(Some("note"), None, false, None, 10, false).unwrap();
+        assert_eq!(found.items.len(), 1);
+        assert!(store.save_text("", "keep", 10, 1024).is_err());
+        assert_eq!(
+            store.save_text("big", "abcd", 10, 3).unwrap_err().code,
+            "too_large"
+        );
+        for index in 0..99 {
+            store
+                .save_text(&format!("n{index}"), &format!("body {index}"), 20 + index, 1024)
+                .unwrap();
+        }
+        assert_eq!(
+            store
+                .save_text("overflow", "one more body", 200, 1024)
+                .unwrap_err()
+                .code,
+            "saved_limit"
+        );
         let _ = std::fs::remove_dir_all(directory);
     }
 
@@ -1079,13 +1212,13 @@ mod tests {
         store
             .upsert(text_request("three", "percent % value", 3))
             .unwrap();
-        let matches = store.list(Some("%"), None, false, None, 10).unwrap();
+        let matches = store.list(Some("%"), None, false, None, 10, false).unwrap();
         assert_eq!(matches.items.len(), 2);
-        let page = store.list(None, None, false, None, 1).unwrap();
+        let page = store.list(None, None, false, None, 1, false).unwrap();
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].preview, "percent % value");
         let next = store
-            .list(None, None, false, page.next_cursor.as_deref(), 1)
+            .list(None, None, false, page.next_cursor.as_deref(), 1, false)
             .unwrap();
         assert_eq!(next.items[0].preview, "plain");
         let _ = std::fs::remove_dir_all(directory);
@@ -1134,7 +1267,7 @@ mod tests {
         }
         let store = Store::open(&database).unwrap();
         let item = store
-            .list(None, None, false, None, 10)
+            .list(None, None, false, None, 10, false)
             .unwrap()
             .items
             .remove(0);
@@ -1154,7 +1287,7 @@ mod tests {
         request.rtf = Some(b"{\\rtf1 Hello}".to_vec());
         store.upsert(request).unwrap();
         let item = store
-            .list(None, None, false, None, 10)
+            .list(None, None, false, None, 10, false)
             .unwrap()
             .items
             .remove(0);
@@ -1170,7 +1303,7 @@ mod tests {
     fn retention_does_not_delete_pinned_rows() {
         let (mut store, directory) = test_store();
         store.upsert(text_request("old", "old", 1)).unwrap();
-        let id = store.list(None, None, false, None, 1).unwrap().items[0].id;
+        let id = store.list(None, None, false, None, 1, false).unwrap().items[0].id;
         store.set_pinned(id, true).unwrap();
         let mut settings = Settings::default();
         settings.retention_days = 1;
@@ -1194,7 +1327,7 @@ mod tests {
         assert_eq!(version, 4);
         let store = Store::open(&database).unwrap();
         assert_eq!(
-            store.list(None, None, false, None, 10).unwrap().items[0].preview,
+            store.list(None, None, false, None, 10, false).unwrap().items[0].preview,
             "kept"
         );
         let _ = std::fs::remove_dir_all(directory);
@@ -1255,7 +1388,7 @@ mod tests {
             UpsertResult::Ignored => panic!("item was ignored"),
         };
         store.set_label(id, Some("  release  ")).unwrap();
-        let found = store.list(Some("release"), None, false, None, 10).unwrap();
+        let found = store.list(Some("release"), None, false, None, 10, false).unwrap();
         assert_eq!(found.items.len(), 1);
         assert_eq!(found.items[0].label.as_deref(), Some("release"));
         store.set_label(id, Some("   ")).unwrap();

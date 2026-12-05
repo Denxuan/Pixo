@@ -125,8 +125,9 @@ impl ClipboardState {
         pinned_only: bool,
         cursor: Option<&str>,
         limit: u32,
+        recent: bool,
     ) -> Result<ListPage, ClipboardError> {
-        lock(&self.inner.store).list(query, kind, pinned_only, cursor, limit)
+        lock(&self.inner.store).list(query, kind, pinned_only, cursor, limit, recent)
     }
 
     pub fn get(&self, id: i64) -> Result<Detail, ClipboardError> {
@@ -254,6 +255,21 @@ impl ClipboardState {
         lock(&self.inner.store).set_label(id, label)?;
         self.inner.emit_change(id, "updated");
         Ok(())
+    }
+
+    pub fn save_text(&self, title: &str, body: &str) -> Result<Summary, ClipboardError> {
+        let settings = lock(&self.inner.settings).clone();
+        if !settings.enabled {
+            return Err(ClipboardError::new("disabled"));
+        }
+        let summary = lock(&self.inner.store).save_text(
+            title,
+            body,
+            super::util::now_millis(),
+            settings.max_text_bytes,
+        )?;
+        self.inner.emit_change(summary.id, "added");
+        Ok(summary)
     }
 
     pub fn note_text(&self, text: &str, source: &str) -> Result<Option<i64>, ClipboardError> {

@@ -34,6 +34,7 @@ macro_rules! shared_commands {
             clipboard::commands::clipboard_get_settings,
             clipboard::commands::clipboard_update_settings,
             clipboard::commands::clipboard_set_label,
+            clipboard::commands::clipboard_save_text,
             clipboard::commands::clipboard_show_panel,
             shortcut::clipboard_dismiss_panel,
             shortcut::launcher_open,

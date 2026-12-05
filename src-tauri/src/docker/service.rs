@@ -278,6 +278,7 @@ impl DockerState {
     pub fn connect(&self, endpoint_id: i64, events: Channel<Value>) -> Result<u64, DockerError> {
         self.require()?;
         let endpoint = lock(&self.inner.store).get(endpoint_id)?;
+        let _ = lock(&self.inner.store).touch_used(endpoint_id, now_millis());
         self.drop_client(endpoint_id);
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let bridge = dial::Bridge::new();

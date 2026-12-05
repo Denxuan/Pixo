@@ -15,6 +15,7 @@ export type SshHost = {
   sortOrder: number;
   jumps: number[];
   agentForward: boolean;
+  lastUsedAt: number;
 };
 
 export type SshHostDraft = {

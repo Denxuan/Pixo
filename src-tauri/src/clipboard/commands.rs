@@ -15,6 +15,7 @@ pub fn clipboard_list(
     pinned_only: Option<bool>,
     cursor: Option<String>,
     limit: Option<u32>,
+    recent: Option<bool>,
 ) -> Result<ListPage, ClipboardError> {
     let kind = match kind
         .as_deref()
@@ -36,6 +37,7 @@ pub fn clipboard_list(
         pinned_only.unwrap_or(false),
         cursor.as_deref(),
         limit,
+        recent.unwrap_or(false),
     )
 }
 
@@ -178,6 +180,15 @@ pub fn clipboard_update_settings(
     settings: SettingsUpdate,
 ) -> Result<Settings, ClipboardError> {
     state.update_settings(settings)
+}
+
+#[tauri::command]
+pub fn clipboard_save_text(
+    state: State<'_, ClipboardState>,
+    title: String,
+    body: String,
+) -> Result<Summary, ClipboardError> {
+    state.save_text(&title, &body)
 }
 
 #[tauri::command]

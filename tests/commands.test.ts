@@ -1,4 +1,4 @@
-import { arrangeLauncherHits, matchCommands } from "@/commands/registry";
+import { arrangeLauncherHits, matchCommands, rankLauncherObjects } from "@/commands/registry";
 import { expect, test } from "vitest";
 
 const ready = { query: "", clipboardOn: true, clipboardPaused: false, screenshotOn: true, brewOn: false };
@@ -55,4 +55,14 @@ test("typed searches put records ahead of commands", () => {
   const objects = ["host"];
   expect(arrangeLauncherHits("", commands, objects)).toEqual(["capture", "host"]);
   expect(arrangeLauncherHits("s", commands, objects)).toEqual(["host", "capture"]);
+});
+
+test("search ranks records by recent use and keeps a clipboard tie first", () => {
+  const ranked = rankLauncherObjects([
+    { id: "host", usedAt: 20, mark: "ssh" },
+    { id: "clip", usedAt: 20, mark: "clipboard" },
+    { id: "shot", usedAt: 30, mark: "screenshot" },
+    { id: "brew", usedAt: 0, mark: "brew" },
+  ]);
+  expect(ranked.map((item) => item.id)).toEqual(["shot", "clip", "host", "brew"]);
 });
