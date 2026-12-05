@@ -94,7 +94,7 @@ test("release assets are named by system, architecture, and version", () => {
       assert.equal(readFileSync(join(out, published), "utf8"), source);
     }
     const appImage = join(root, "linux-amd64", "out", "pixo-linux-amd64-0.1.36.AppImage");
-    assert.equal(statSync(appImage).mode & 0o777, 0o755);
+    if (process.platform !== "win32") assert.equal(statSync(appImage).mode & 0o777, 0o755);
 
     const mismatch = join(root, "mismatch");
     mkdirSync(join(mismatch, "deb"), { recursive: true });
