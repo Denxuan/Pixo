@@ -1,5 +1,6 @@
 use std::ffi::CStr;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(target_os = "macos")]
 use dispatch2::DispatchQueue;
@@ -488,7 +489,50 @@ fn open_main(app: &AppHandle, path: &str, enable: bool) {
     shortcut::present_main(app, path, enable);
 }
 
+struct RefreshCycle {
+    running: AtomicBool,
+    pending: AtomicBool,
+}
+
+impl RefreshCycle {
+    const fn new() -> Self {
+        Self {
+            running: AtomicBool::new(false),
+            pending: AtomicBool::new(false),
+        }
+    }
+
+    fn enter(&self) -> bool {
+        if self.running.swap(true, Ordering::SeqCst) {
+            self.pending.store(true, Ordering::SeqCst);
+            false
+        } else {
+            true
+        }
+    }
+
+    fn leave(&self) -> bool {
+        self.running.store(false, Ordering::SeqCst);
+        self.pending.swap(false, Ordering::SeqCst)
+    }
+}
+
+static REFRESH_CYCLE: RefreshCycle = RefreshCycle::new();
+
 fn refresh(app: &AppHandle) {
+    // Setting the status icon runs AppKit on this thread and can deliver another
+    // tray update before the icon's RefCell is released. A nested update aborts
+    // the process, so it waits until the current one returns.
+    if !REFRESH_CYCLE.enter() {
+        return;
+    }
+    refresh_now(app);
+    if REFRESH_CYCLE.leave() {
+        refresh(app);
+    }
+}
+
+fn refresh_now(app: &AppHandle) {
     let Some(host) = app.try_state::<TrayHost>() else {
         return;
     };
@@ -1631,6 +1675,16 @@ mod tests {
         );
         assert_eq!(main_request_path("/clipboard"), "/clipboard");
         assert_eq!(main_request_path("/other"), "/clipboard");
+    }
+
+    #[test]
+    fn a_nested_tray_update_waits_until_the_current_one_returns() {
+        let cycle = super::RefreshCycle::new();
+        assert!(cycle.enter());
+        assert!(!cycle.enter());
+        assert!(cycle.leave());
+        assert!(cycle.enter());
+        assert!(!cycle.leave());
     }
 
     #[test]
