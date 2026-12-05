@@ -1,8 +1,12 @@
 import { ClipboardRequestError, clipboardSetEnabled, clipboardSetLabel } from "@/api/clipboard";
 import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
-import { ClearHistoryButton, ClipboardUseHints, DeleteUndo } from "@/components/clipboard/HistoryActions";
+import { confirmClipboardClear, ClipboardUseHints } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
+import NoticeBar from "@/components/NoticeBar";
 import Page from "@/components/Page";
+import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { StatusDot } from "@/components/ToolState";
+import ClipboardSettingsPage from "@/pages/ClipboardSettings";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
 import { clipboardErrorText, clipboardReasonText, clipboardStatusText } from "@/utils/clipboardMessage";
@@ -21,18 +25,28 @@ export default function ClipboardPage() {
   const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState<"success" | "warning">("success");
   const [stickingId, setStickingId] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const askedEnable = useRef(false);
   const [labelDraft, setLabelDraft] = useState("");
   const desktop = isDesktop();
   const active = history.items.find((item) => item.id === activeId) ?? null;
 
   useEffect(() => {
-    const state = location.state as { enable?: boolean } | null;
-    if (!state?.enable || askedEnable.current) return;
-    askedEnable.current = true;
+    const state = location.state as { enable?: boolean; openSettings?: boolean } | null;
+    if (!state?.enable && !state?.openSettings) return;
+    if (state.openSettings) setSettingsOpen(true);
+    if (state.enable && !askedEnable.current) {
+      askedEnable.current = true;
+      confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); });
+    }
     navigate("/clipboard", { replace: true, state: null });
-    confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); });
   }, [location.state, navigate, t]);
+
+  useEffect(() => {
+    if (!notice || noticeTone !== "success") return;
+    const timer = window.setTimeout(() => setNotice(""), 2200);
+    return () => window.clearTimeout(timer);
+  }, [notice, noticeTone]);
 
   useEffect(() => {
     setLabelDraft(active?.label ?? "");
@@ -128,108 +142,180 @@ export default function ClipboardPage() {
 
   const status = history.status;
   const reason = clipboardReasonText(t, status?.reason ?? null);
-  const details = status ? [
-    reason,
-    !status.canGlobalShortcut && status.platform.includes("wayland") ? t("zdx.text.clipboard.waylandShortcut") : "",
+  const wayland = status && !status.canGlobalShortcut && status.platform.includes("wayland") ? t("zdx.text.clipboard.waylandShortcut") : "";
+  const stateProblem = status && (status.state === "permission_denied" || status.state === "unsupported") ? clipboardStatusText(t, status.state) : "";
+  const problem = [reason, wayland, stateProblem].find((line) => line.length > 0) ?? "";
+  const skipped = status ? [
     status.skippedSensitive > 0 ? t("zdx.text.clipboard.skippedSensitive", { count: status.skippedSensitive }) : "",
     status.skippedTooLarge > 0 ? t("zdx.text.clipboard.skippedTooLarge", { count: status.skippedTooLarge }) : "",
     status.skippedExcluded > 0 ? t("zdx.text.clipboard.skippedExcluded", { count: status.skippedExcluded }) : "",
     status.skippedIgnored > 0 ? t("zdx.text.clipboard.skippedIgnored", { count: status.skippedIgnored }) : "",
   ].filter((line) => line.length > 0) : [];
-  const emptyText = status?.enabled ? (history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty")) : t("zdx.text.clipboard.disabled");
+  const emptyText = history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty");
+  const turnedOff = status?.enabled === false;
+  const statusTone = !status || !status.enabled ? "off" : status.paused || status.state !== "running" ? "warn" : "ok";
+  const activateLabel = pasteAutomatically ? t("zdx.text.clipboard.clickPaste") : t("zdx.text.clipboard.clickCopy");
+  const undoMessage = history.pendingDeleteId != null ? t("zdx.text.clipboard.deletedUndo") : "";
+  const toast = undoMessage || notice;
+
+  function finishClear(all: boolean) {
+    return history.clearHistory(!all).then(() => {
+      setNoticeTone("success");
+      setNotice(t(all ? "zdx.text.clipboard.clearedAll" : "zdx.text.clipboard.cleared"));
+    });
+  }
 
   return (
-    <Page
-      fill
-      title={t("zdx.label.clipboard.title")}
-      description={t("zdx.text.clipboard.description")}
-      extra={desktop && (
-        <>
-          {status?.enabled === false && <Button type="primary" onClick={() => confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); })}>{t("zdx.label.clipboard.enable")}</Button>}
-          {status?.enabled && <Button onClick={() => confirmToolChange(t, "clipboard", false, async () => { await clipboardSetEnabled(false); })}>{t("zdx.label.clipboard.disable")}</Button>}
-          {status?.enabled && !status.paused && <Button icon={<PauseOutlined />} onClick={() => void history.setPaused(true)}>{t("zdx.label.clipboard.pause")}</Button>}
-          {status?.enabled && status.paused && <Button icon={<PlayCircleOutlined />} onClick={() => void history.setPaused(false)}>{t("zdx.label.clipboard.resume")}</Button>}
-          <Tooltip title={t("zdx.label.clipboard.readNow")}>
-            <Button icon={<ImportOutlined />} aria-label={t("zdx.label.clipboard.readNow")} onClick={() => void history.readNow()} />
-          </Tooltip>
-          <Tooltip title={t("zdx.label.clipboard.settings")}>
-            <Button icon={<SettingOutlined />} aria-label={t("zdx.label.clipboard.settings")} onClick={() => navigate("/settings/clipboard")} />
-          </Tooltip>
-          <ClearHistoryButton onClear={(all) => history.clearHistory(!all).then(() => { setNoticeTone("success"); setNotice(t(all ? "zdx.text.clipboard.clearedAll" : "zdx.text.clipboard.cleared")); })} />
-        </>
-      )}
-    >
-      <Flex vertical gap={16} className="min-h-0 flex-1 overflow-hidden" onKeyDown={onKeyDown}>
-        {!desktop && <Alert type="info" showIcon message={t("zdx.text.clipboard.error.desktop_only")} />}
-
-        {desktop && status && (
-          <Alert
-            type={status.enabled && !status.paused ? "success" : "info"}
-            showIcon
-            message={clipboardStatusText(t, status.state)}
-            description={details.length > 0 ? <Flex vertical gap={4}>{details.map((line) => <span key={line}>{line}</span>)}</Flex> : undefined}
-          />
-        )}
-
-        {desktop && (
+    <>
+      <Page
+        fill
+        title={t("zdx.label.clipboard.title")}
+        description={t("zdx.text.clipboard.description")}
+        extra={desktop && status && (status.enabled || history.items.length > 0 || history.query) && (
           <>
-            {notice && <Alert type={noticeTone} showIcon closable message={notice} onClose={() => setNotice("")} />}
-            <DeleteUndo open={history.pendingDeleteId != null} onUndo={() => history.undoDelete()} />
-            <Flex gap={12} wrap align="center" justify="space-between">
-              <Input
-                allowClear
-                prefix={<SearchOutlined />}
-                value={history.query}
-                onChange={(event) => history.setQuery(event.target.value)}
-                placeholder={t("zdx.placeholder.clipboard.search")}
-                aria-label={t("zdx.label.clipboard.search")}
-                className="min-w-[200px] flex-[1_1_240px]"
-                style={{ maxWidth: 360 }}
-              />
-              <Segmented
-                value={history.filter}
-                options={CLIP_FILTERS.map((item) => ({ label: t(item.label), value: item.id }))}
-                onChange={(value) => {
-                  if (isClipFilter(value)) history.setFilter(value);
+            <StatusDot tone={statusTone} label={clipboardStatusText(t, status.state)} />
+            {turnedOff && <Button type="primary" onClick={() => confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); })}>{t("zdx.label.clipboard.enable")}</Button>}
+            {status.enabled && !status.paused && <Button icon={<PauseOutlined />} onClick={() => void history.setPaused(true)}>{t("zdx.label.clipboard.pause")}</Button>}
+            {status.enabled && status.paused && <Button icon={<PlayCircleOutlined />} onClick={() => void history.setPaused(false)}>{t("zdx.label.clipboard.resume")}</Button>}
+            {status.enabled && (
+              <Dropdown
+                trigger={["click"]}
+                menu={{
+                  items: [
+                    { key: "read", icon: <ImportOutlined />, label: t("zdx.label.clipboard.readNow") },
+                    { key: "settings", icon: <SettingOutlined />, label: t("zdx.label.clipboard.settings") },
+                    { type: "divider" },
+                    { key: "clear", label: t("zdx.label.clipboard.clearUnpinned") },
+                    { key: "clearAll", danger: true, label: t("zdx.label.clipboard.clearPinned") },
+                    { type: "divider" },
+                    { key: "disable", label: t("zdx.label.clipboard.disable") },
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === "read") void history.readNow();
+                    if (key === "settings") setSettingsOpen(true);
+                    if (key === "clear") confirmClipboardClear(t, false, () => finishClear(false));
+                    if (key === "clearAll") confirmClipboardClear(t, true, () => finishClear(true));
+                    if (key === "disable") {
+                      setSettingsOpen(false);
+                      confirmToolChange(t, "clipboard", false, async () => { await clipboardSetEnabled(false); });
+                    }
+                  },
                 }}
-              />
-            </Flex>
-            <div className="-mr-2 min-h-0 flex-1 overflow-auto pr-2">
-              {history.loading && history.items.length === 0 && (
-                <Flex align="center" gap={8}>
-                  <Spin size="small" />
-                  <Typography.Text type="secondary">{t("zdx.text.clipboard.loading")}</Typography.Text>
-                </Flex>
-              )}
-              {!history.loading && history.items.length === 0 && <Empty className="py-12" image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />}
-              {history.items.length > 0 && (
-                <>
-                  <HistoryList items={history.items} activeId={activeId} onActive={choose} onSelect={setActiveId} onCopy={(id) => { setActiveId(id); void applyClip(id, "copy"); }} onPlain={(id) => { setActiveId(id); void applyClip(id, "plain"); }} onPin={(id, pinned) => void history.pinItem(id, pinned)} onStick={(id) => void stick(id)} stickingId={stickingId} onDelete={(id) => void history.deleteItem(id)} />
-                  {history.nextCursor && <Flex justify="center" className="py-2"><Button type="text" onClick={() => void history.loadMore()}>{t("zdx.label.clipboard.loadMore")}</Button></Flex>}
-                </>
-              )}
-            </div>
+              >
+                <Button aria-label={t("zdx.label.nav.moreActions")} icon={<EllipsisOutlined />} />
+              </Dropdown>
+            )}
           </>
         )}
-
-        <div className="mt-auto flex shrink-0 flex-col gap-3">
-          {desktop && active?.pinned && (
-            <Input
-              id="clipboard-pin-title"
-              aria-label={t("zdx.label.clipboard.pinTitle")}
-              placeholder={t("zdx.placeholder.clipboard.pinTitle")}
-              value={labelDraft}
-              onChange={(event) => setLabelDraft(event.target.value)}
-              onBlur={() => void saveLabel()}
-              onPressEnter={() => void saveLabel()}
-              style={{ maxWidth: 360 }}
-            />
+      >
+        <Flex vertical gap={16} className="min-h-0 flex-1 overflow-hidden" onKeyDown={onKeyDown}>
+          {!desktop && <Alert type="info" showIcon message={t("zdx.text.clipboard.error.desktop_only")} />}
+          {desktop && problem && <Alert type="warning" showIcon message={problem} />}
+          {desktop && skipped.length > 0 && <Typography.Text type="secondary" className="text-xs">{skipped.join(" ")}</Typography.Text>}
+          {desktop && (
+            <>
+              <Flex gap={12} wrap align="center" justify="space-between">
+                <Input
+                  allowClear
+                  prefix={<SearchOutlined />}
+                  value={history.query}
+                  onChange={(event) => history.setQuery(event.target.value)}
+                  placeholder={t("zdx.placeholder.clipboard.search")}
+                  aria-label={t("zdx.label.clipboard.search")}
+                  className="min-w-[200px] flex-[1_1_240px]"
+                  style={{ maxWidth: 360 }}
+                />
+                <Segmented
+                  value={history.filter}
+                  options={CLIP_FILTERS.map((item) => ({ label: t(item.label), value: item.id }))}
+                  onChange={(value) => {
+                    if (isClipFilter(value)) history.setFilter(value);
+                  }}
+                />
+              </Flex>
+              <div className="relative -mr-2 min-h-0 flex-1">
+                <div className="h-full overflow-auto pr-2">
+                  {history.loading && history.items.length === 0 && (
+                    <Flex align="center" gap={8}>
+                      <Spin size="small" />
+                      <Typography.Text type="secondary">{t("zdx.text.clipboard.loading")}</Typography.Text>
+                    </Flex>
+                  )}
+                  {!history.loading && history.items.length === 0 && (
+                    turnedOff && !history.query ? (
+                      <div className="flex flex-wrap items-center gap-3 py-12">
+                        <Typography.Text>{t("zdx.text.clipboard.disabled")}</Typography.Text>
+                        <Button type="primary" onClick={() => confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); })}>{t("zdx.label.clipboard.enable")}</Button>
+                      </div>
+                    ) : <Empty className="py-12" image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />
+                  )}
+                  {history.items.length > 0 && (
+                    <>
+                      <HistoryList
+                        items={history.items}
+                        activeId={activeId}
+                        activateLabel={status?.enabled ? activateLabel : undefined}
+                        onActive={choose}
+                        onSelect={setActiveId}
+                        onCopy={(id) => { setActiveId(id); void applyClip(id, "copy"); }}
+                        onPlain={(id) => { setActiveId(id); void applyClip(id, "plain"); }}
+                        onPin={(id, pinned) => void history.pinItem(id, pinned)}
+                        onStick={(id) => void stick(id)}
+                        stickingId={stickingId}
+                        onDelete={(id) => void history.deleteItem(id)}
+                        labelFor={(item) => item.pinned ? (
+                          <Input
+                            id="clipboard-pin-title"
+                            aria-label={t("zdx.label.clipboard.pinTitle")}
+                            placeholder={t("zdx.placeholder.clipboard.pinTitle")}
+                            value={labelDraft}
+                            onChange={(event) => setLabelDraft(event.target.value)}
+                            onBlur={() => void saveLabel()}
+                            onPressEnter={() => void saveLabel()}
+                            style={{ maxWidth: 360 }}
+                          />
+                        ) : null}
+                      />
+                      {history.nextCursor && <Flex justify="center" className="py-2"><Button type="text" onClick={() => void history.loadMore()}>{t("zdx.label.clipboard.loadMore")}</Button></Flex>}
+                    </>
+                  )}
+                </div>
+                {toast && (
+                  <NoticeBar
+                    message={toast}
+                    tone={undoMessage ? "info" : noticeTone}
+                    closeLabel={t("zdx.label.clipboard.close")}
+                    onClose={undoMessage ? undefined : () => setNotice("")}
+                    action={undoMessage ? <Button size="small" onClick={() => history.undoDelete()}>{t("zdx.label.clipboard.undo")}</Button> : undefined}
+                  />
+                )}
+              </div>
+            </>
           )}
-          {desktop && <ClipboardUseHints pasteAutomatically={pasteAutomatically} />}
-          {desktop && history.error && history.error.code !== "desktop_only" && <Alert type="error" showIcon message={clipboardErrorText(t, history.error)} />}
-          <Typography.Text type="secondary" className="text-xs">{t("zdx.text.clipboard.privacy")}</Typography.Text>
-        </div>
-      </Flex>
-    </Page>
+          <div className="mt-auto flex shrink-0 flex-col gap-3">
+            {desktop && <ClipboardUseHints pasteAutomatically={pasteAutomatically} />}
+            {desktop && history.error && history.error.code !== "desktop_only" && <Alert type="error" showIcon message={clipboardErrorText(t, history.error)} />}
+            <Typography.Text type="secondary" className="text-xs">{t("zdx.text.clipboard.privacy")}</Typography.Text>
+          </div>
+        </Flex>
+      </Page>
+      <Drawer title={t("zdx.label.system.clipboard")} open={settingsOpen} onClose={() => setSettingsOpen(false)} width={480} destroyOnHidden>
+        <Flex vertical gap={24}>
+          {status?.enabled && (
+            <SettingGroup>
+              <SettingRow label={t("zdx.label.system.clipboardFeature")} description={t("zdx.text.system.toolOn")}>
+                <Switch aria-label={t("zdx.label.system.clipboardFeature")} checked onChange={(value) => {
+                  if (!value) {
+                    setSettingsOpen(false);
+                    confirmToolChange(t, "clipboard", false, async () => { await clipboardSetEnabled(false); });
+                  }
+                }} />
+              </SettingRow>
+            </SettingGroup>
+          )}
+          <ClipboardSettingsPage />
+        </Flex>
+      </Drawer>
+    </>
   );
 }

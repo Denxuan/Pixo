@@ -27,6 +27,7 @@ export default function RemoteFiles({
   onInsert: (path: string) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { token } = antdTheme.useToken();
   const [path, setPath] = useState("");
   const [listing, setListing] = useState<SshRemoteListing | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -168,7 +169,7 @@ export default function RemoteFiles({
               >
                 <span className="truncate">{entry.name}</span>
               </Button>
-              <span className="shrink-0 text-xs" style={{ opacity: 0.65 }}>
+              <span className="shrink-0 text-xs" style={{ color: token.colorTextSecondary }}>
                 {entry.kind === "dir" ? t("zdx.label.ssh.kindDir") : linked ? t("zdx.label.ssh.kindLink") : formatBytes(entry.size, i18n.language)}
               </span>
             </Flex>

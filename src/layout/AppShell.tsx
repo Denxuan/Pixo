@@ -22,13 +22,16 @@ const subscribeMotion = (onChange: () => void) => {
   return () => motionQuery.removeEventListener("change", onChange);
 };
 
-function mainWindowPath(path: string) {
+function mainWindowTarget(path: string) {
   const clean = path.split("?")[0];
-  if (clean === "/settings" || clean === "/settings/clipboard" || clean === "/settings/screenshot") return clean;
-  if (clean === "/clipboard/settings") return "/settings/clipboard";
-  if (clean === "/settings/ssh" || clean === "/settings/docker" || clean === "/settings/brew" || clean === "/settings/data") return clean;
-  if (clean === "/clipboard" || clean === "/screenshot" || clean === "/ssh" || clean === "/docker" || clean === "/brew") return clean;
-  return "/clipboard";
+  if (clean === "/settings/clipboard" || clean === "/clipboard/settings") return { path: "/clipboard", openSettings: true };
+  if (clean === "/settings/screenshot") return { path: "/screenshot", openSettings: true };
+  if (clean === "/settings/ssh") return { path: "/ssh", openSettings: true };
+  if (clean === "/settings/docker") return { path: "/docker", openSettings: true };
+  if (clean === "/settings/brew") return { path: "/brew", openSettings: true };
+  if (clean === "/settings" || clean === "/settings/data") return { path: clean, openSettings: false };
+  if (clean === "/clipboard" || clean === "/screenshot" || clean === "/ssh" || clean === "/docker" || clean === "/brew") return { path: clean, openSettings: false };
+  return { path: "/clipboard", openSettings: false };
 }
 
 function SearchLaunch({ collapsed, onOpen }: { collapsed: boolean; onOpen: () => void }) {
@@ -56,23 +59,12 @@ function SearchLaunch({ collapsed, onOpen }: { collapsed: boolean; onOpen: () =>
   );
 }
 
-function ScreenshotNavIcon() {
-  return (
-    <span className="anticon" aria-hidden="true">
-      <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2M4 12h16" />
-      </svg>
-    </span>
-  );
-}
-
 export default function AppShell() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = antdTheme.useToken();
   const [collapsed, setCollapsed] = useState(false);
-  const collapsedByTool = useRef(false);
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [launcherYield, setLauncherYield] = useState(false);
   const [clipboardOn, setClipboardOn] = useState<boolean | null>(null);
@@ -95,23 +87,11 @@ export default function AppShell() {
         ? "clipboard"
         : "";
   const clipboardItem = { key: "clipboard", icon: <HistoryOutlined />, label: t("zdx.label.nav.clipboard") };
-  const screenshotItem = { key: "screenshot", icon: <ScreenshotNavIcon />, label: t("zdx.label.nav.screenshot") };
+  const screenshotItem = { key: "screenshot", icon: <ScissorOutlined />, label: t("zdx.label.nav.screenshot") };
   const sshItem = { key: "ssh", icon: <CloudServerOutlined />, label: t("zdx.label.nav.ssh") };
   const dockerItem = { key: "docker", icon: <DockerOutlined />, label: t("zdx.label.nav.docker") };
   const brewItem = { key: "brew", icon: <CoffeeOutlined />, label: t("zdx.label.nav.brew") };
-  const stays = (tool: string) => location.pathname === `/${tool}` || location.pathname.startsWith(`/${tool}/`);
-  const showClipboard = !isDesktop() || clipboardOn !== false || stays("clipboard");
-  const showScreenshot = !isDesktop() || screenshotOn !== false || stays("screenshot");
-  const showSsh = !isDesktop() || sshOn !== false || stays("ssh");
-  const showDocker = !isDesktop() || dockerOn !== false || stays("docker");
-  const showBrew = hostOs === "macos" && (brewOn !== false || stays("brew"));
-  const navItems = [
-    ...(showClipboard ? [clipboardItem] : []),
-    ...(showScreenshot ? [screenshotItem] : []),
-    ...(showSsh ? [sshItem] : []),
-    ...(showDocker ? [dockerItem] : []),
-    ...(showBrew ? [brewItem] : []),
-  ];
+  const showBrew = hostOs === "macos";
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -120,7 +100,9 @@ export default function AppShell() {
     let disposed = false;
     const open = (request: { path: string; enable: boolean; hostId?: number | null }) => {
       const hostId = typeof request.hostId === "number" ? request.hostId : null;
-      navigate(mainWindowPath(request.path), { state: request.enable || hostId ? { enable: request.enable, hostId } : null });
+      const target = mainWindowTarget(request.path);
+      const state = request.enable || hostId || target.openSettings ? { enable: request.enable, hostId, openSettings: target.openSettings } : null;
+      navigate(target.path, { state });
     };
     void listen<boolean>("launcher://toggle", (event) => {
       setLauncherOpen((open) => {
@@ -216,20 +198,16 @@ export default function AppShell() {
     };
   }, [hostOs]);
 
-  useEffect(() => {
-    const onTool = location.pathname === "/ssh" || location.pathname.startsWith("/ssh/") || location.pathname === "/docker" || location.pathname.startsWith("/docker/") || location.pathname === "/brew" || location.pathname.startsWith("/brew/");
-    if (onTool) {
-      setCollapsed((value) => {
-        if (!value) collapsedByTool.current = true;
-        return true;
-      });
-      return;
-    }
-    if (collapsedByTool.current) {
-      collapsedByTool.current = false;
-      setCollapsed(false);
-    }
-  }, [location.pathname]);
+  const toolLabel = (name: string, off: boolean) => off ? t("zdx.label.nav.toolOff", { name }) : name;
+  const dailyItems = [
+    { ...clipboardItem, label: toolLabel(clipboardItem.label, clipboardOn === false) },
+    { ...screenshotItem, label: toolLabel(screenshotItem.label, screenshotOn === false) },
+  ];
+  const moreItems = [
+    { ...sshItem, label: toolLabel(sshItem.label, sshOn === false) },
+    { ...dockerItem, label: toolLabel(dockerItem.label, dockerOn === false) },
+    ...(showBrew ? [{ ...brewItem, label: toolLabel(brewItem.label, brewOn === false) }] : []),
+  ];
 
   return (
     <Layout className="h-full overflow-hidden" style={{ height: "100%" }}>
@@ -267,7 +245,10 @@ export default function AppShell() {
               if (key === "docker") navigate("/docker");
               if (key === "brew") navigate("/brew");
             }}
-            items={collapsed ? navItems : [{ type: "group", label: t("zdx.label.nav.tools"), children: navItems }]}
+            items={collapsed ? [...dailyItems, ...moreItems] : [
+              { type: "group", label: t("zdx.label.nav.daily"), children: dailyItems },
+              { type: "group", label: t("zdx.label.nav.more"), children: moreItems },
+            ]}
           />
           <div className="shrink-0 pb-3">
             <Menu

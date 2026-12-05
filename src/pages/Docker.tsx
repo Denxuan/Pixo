@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerRenew, dockerSetEnabled, dockerStatus } from "@/api/docker";
 import { SshRequestError, sshHosts, sshStatus } from "@/api/ssh";
 import Page from "@/components/Page";
+import ToolState from "@/components/ToolState";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import EndpointForm from "@/components/docker/EndpointForm";
 import EndpointList from "@/components/docker/EndpointList";
@@ -44,6 +45,13 @@ export default function DockerPage() {
   const connectRef = useRef<(endpoint: DockerEndpoint) => Promise<void>>(async () => undefined);
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const state = location.state as { openSettings?: boolean; hostId?: number } | null;
+    if (!state?.openSettings) return;
+    setSettingsOpen(true);
+    navigate("/docker", { replace: true, state: state.hostId ? { hostId: state.hostId } : null });
+  }, [location.state, navigate]);
   const selected = endpoints.find((item) => item.id === selectedId) ?? null;
   const connected = endpoints.find((item) => item.id === connectedId) ?? null;
   phaseRef.current = phase;
@@ -251,17 +259,16 @@ export default function DockerPage() {
     return <Page title={t("zdx.label.docker.title")} description={t("zdx.text.docker.desktopOnly")}><Alert type="info" showIcon message={t("zdx.text.docker.desktopOnly")} /></Page>;
   }
   if (enabled === null) {
-    return <div className="flex h-full items-center justify-center"><Spin /></div>;
+    return <Page title={t("zdx.label.docker.title")} description={t("zdx.text.docker.description")}><ToolState loading description={t("zdx.text.app.opening")} /></Page>;
   }
   if (enabled === false) {
     return (
-      <Page
-        title={t("zdx.label.docker.title")}
-        description={t("zdx.text.docker.description")}
-        extra={<Button type="primary" onClick={() => confirmToolChange(t, "docker", true, async () => { setEnabled((await dockerSetEnabled(true)).enabled); })}>{t("zdx.label.docker.enable")}</Button>}
-      >
+      <Page title={t("zdx.label.docker.title")} description={t("zdx.text.docker.description")}>
         {error && <Alert className="mb-4" type="error" showIcon message={error} />}
-        <Empty description={t("zdx.text.docker.disabled")} />
+        <ToolState
+          description={t("zdx.text.docker.disabled")}
+          action={<Button type="primary" onClick={() => confirmToolChange(t, "docker", true, async () => { setEnabled((await dockerSetEnabled(true)).enabled); })}>{t("zdx.label.docker.enable")}</Button>}
+        />
       </Page>
     );
   }
@@ -292,9 +299,10 @@ export default function DockerPage() {
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         {!connected && (
           <div className="flex flex-1 items-center justify-center">
-            <Empty description={selected ? t("zdx.text.docker.connectSelected", { name: selected.name }) : t("zdx.text.docker.selectEndpoint")}>
+            <div className="flex flex-wrap items-center justify-center gap-3 px-6">
+              <Typography.Text type="secondary">{selected ? t("zdx.text.docker.connectSelected", { name: selected.name }) : t("zdx.text.docker.selectEndpoint")}</Typography.Text>
               {selected && <Button type="primary" onClick={() => void connect(selected)}>{t("zdx.label.docker.connect")}</Button>}
-            </Empty>
+            </div>
           </div>
         )}
         {connected && phase === "connecting" && (
@@ -306,13 +314,14 @@ export default function DockerPage() {
         {connected && phase === "closed" && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
             {note && <Alert className="max-w-md" type="success" showIcon message={note} />}
-            <Empty description={error || t("zdx.text.docker.unreachableTitle")}>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Typography.Text type="secondary">{error || t("zdx.text.docker.unreachableTitle")}</Typography.Text>
               {connected.kind === "ssh" && !sshEnabled ? (
-                <Button onClick={() => navigate("/settings/ssh")}>{t("zdx.label.docker.openSsh")}</Button>
+                <Button onClick={() => navigate("/ssh")}>{t("zdx.label.docker.openSsh")}</Button>
               ) : (
                 <Button onClick={() => void connect(connected)}>{t("zdx.label.docker.connect")}</Button>
               )}
-            </Empty>
+            </div>
           </div>
         )}
         {connected && phase === "ready" && summary && (

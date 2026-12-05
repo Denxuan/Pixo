@@ -2,8 +2,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { ClipboardRequestError, clipboardSetLabel, dismissClipboardPanel } from "@/api/clipboard";
 import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
-import { ClearHistoryButton, ClipboardUseHints, confirmClipboardClear, DeleteUndo } from "@/components/clipboard/HistoryActions";
+import { ClearHistoryButton, ClipboardUseHints, confirmClipboardClear } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
+import NoticeBar from "@/components/NoticeBar";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
 import { clipboardErrorText } from "@/utils/clipboardMessage";
@@ -376,65 +377,73 @@ export default function ClipboardPanel() {
           options={CLIP_FILTERS.map((item) => ({ value: item.id, label: t(item.label) }))}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
-        {history.items.length === 0 && <Empty className="py-10" image={Empty.PRESENTED_IMAGE_SIMPLE} description={history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty")} />}
-        {history.items.length > 0 && (
-          <HistoryList
-            items={history.items}
-            activeId={active?.id ?? null}
-            onActive={choose}
-            onSelect={selectOnly}
-            onCopy={(id) => {
-              window.clearTimeout(copyTimer.current);
-              void useItem(id, "copy", true);
-            }}
-            onPlain={(id) => {
-              window.clearTimeout(copyTimer.current);
-              void useItem(id, "plain", true);
-            }}
-            onPin={(id, pinned) => {
-              if (pinned && active?.id === id) focusTitle.current = true;
-              void history.pinItem(id, pinned);
-            }}
-            onStick={(id) => {
-              setStickingId(id);
-              setMessage("");
-              void screenshotPinClipboard(id).then(() => {
-                setMessageTone("success");
-                setMessage(t("zdx.text.clipboard.stuck"));
-              }).catch((error: unknown) => {
-                setMessageTone("warning");
-                setMessage(error instanceof ScreenshotRequestError ? screenshotErrorText(t, error) : t("zdx.text.screenshot.error.unknown"));
-              }).finally(() => setStickingId(null));
-            }}
-            stickingId={stickingId}
-            onDelete={(id) => void history.deleteItem(id)}
-            numberShortcuts={numberShortcuts}
+      <div className="relative min-h-0 flex-1">
+        <div className="h-full overflow-auto px-3 py-3">
+          {history.items.length === 0 && <Empty className="py-10" image={Empty.PRESENTED_IMAGE_SIMPLE} description={history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty")} />}
+          {history.items.length > 0 && (
+            <HistoryList
+              items={history.items}
+              activeId={active?.id ?? null}
+              activateLabel={pasteAutomatically ? t("zdx.text.clipboard.clickPaste") : t("zdx.text.clipboard.clickCopy")}
+              onActive={choose}
+              onSelect={selectOnly}
+              onCopy={(id) => {
+                window.clearTimeout(copyTimer.current);
+                void useItem(id, "copy", true);
+              }}
+              onPlain={(id) => {
+                window.clearTimeout(copyTimer.current);
+                void useItem(id, "plain", true);
+              }}
+              onPin={(id, pinned) => {
+                if (pinned && active?.id === id) focusTitle.current = true;
+                void history.pinItem(id, pinned);
+              }}
+              onStick={(id) => {
+                setStickingId(id);
+                setMessage("");
+                void screenshotPinClipboard(id).then(() => {
+                  setMessageTone("success");
+                  setMessage(t("zdx.text.clipboard.stuck"));
+                }).catch((error: unknown) => {
+                  setMessageTone("warning");
+                  setMessage(error instanceof ScreenshotRequestError ? screenshotErrorText(t, error) : t("zdx.text.screenshot.error.unknown"));
+                }).finally(() => setStickingId(null));
+              }}
+              stickingId={stickingId}
+              onDelete={(id) => void history.deleteItem(id)}
+              numberShortcuts={numberShortcuts}
+              labelFor={(item) => item.pinned && item.id === active?.id ? (
+                <Input
+                  id="clipboard-pin-title"
+                  size="small"
+                  aria-label={t("zdx.label.clipboard.pinTitle")}
+                  placeholder={t("zdx.placeholder.clipboard.pinTitle")}
+                  value={labelDraft}
+                  ref={(node) => {
+                    titleFocus.current = () => node?.focus();
+                  }}
+                  onFocus={() => { labelFocused.current = true; }}
+                  onBlur={() => {
+                    labelFocused.current = false;
+                    void saveLabel();
+                  }}
+                  onPressEnter={() => void saveLabel()}
+                />
+              ) : null}
+            />
+          )}
+        </div>
+        {(message || history.pendingDeleteId != null) && (
+          <NoticeBar
+            message={history.pendingDeleteId != null ? t("zdx.text.clipboard.deletedUndo") : message}
+            tone={history.pendingDeleteId != null ? "info" : messageTone}
+            action={history.pendingDeleteId != null ? <Button size="small" onClick={() => history.undoDelete()}>{t("zdx.label.clipboard.undo")}</Button> : undefined}
+            closeLabel={t("zdx.label.clipboard.close")}
+            onClose={history.pendingDeleteId != null ? undefined : () => setMessage("")}
           />
         )}
       </div>
-      {message && <Alert type={messageTone} showIcon message={message} style={{ margin: "0 8px 8px" }} />}
-      {history.pendingDeleteId != null && <div className="px-2 pb-2"><DeleteUndo open onUndo={() => history.undoDelete()} /></div>}
-      {active?.pinned && (
-        <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">
-          <Input
-            id="clipboard-pin-title"
-            size="small"
-            aria-label={t("zdx.label.clipboard.pinTitle")}
-            placeholder={t("zdx.placeholder.clipboard.pinTitle")}
-            value={labelDraft}
-            ref={(node) => {
-              titleFocus.current = () => node?.focus();
-            }}
-            onFocus={() => { labelFocused.current = true; }}
-            onBlur={() => {
-              labelFocused.current = false;
-              void saveLabel();
-            }}
-            onPressEnter={() => void saveLabel()}
-          />
-        </div>
-      )}
       <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-2 pl-3 pr-1.5" style={{ borderTop: `1px solid ${token.colorBorder}`, background: token.colorFillQuaternary }}>
         <div className="min-w-0 flex-1 overflow-hidden">
           <ClipboardUseHints pasteAutomatically={pasteAutomatically} />

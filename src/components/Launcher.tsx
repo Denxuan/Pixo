@@ -11,13 +11,17 @@ import { launcherPackages } from "@/utils/brewList";
 import type { ClipSummary } from "@/types/clipboard";
 import { isDesktop } from "@/utils/desktop";
 import { clipboardUse, imageCanPin, launcherDetailKey, type LauncherUse } from "@/utils/launcherAction";
+import Kbd from "@/components/Kbd";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
 class LauncherNotice extends Error {}
 
+type HitMark = "clipboard" | "screenshot" | "ssh" | "docker" | "brew" | "snippet" | "action";
+
 type Hit = {
   key: string;
   group: string;
+  mark: HitMark;
   title: string;
   detail: string;
   run: () => void | Promise<void>;
@@ -44,6 +48,7 @@ export default function Launcher({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
@@ -108,6 +113,7 @@ export default function Launcher({
           if (needle && !haystack.includes(needle)) continue;
           objects.push({
             key: `host-${host.id}`,
+            mark: "ssh",
             group: t("zdx.label.nav.ssh"),
             title: host.name,
             detail: `${host.username}@${host.host}`,
@@ -124,6 +130,7 @@ export default function Launcher({
             const preview = snippet.body.trim().split("\n")[0] ?? "";
             objects.push({
               key: `snippet-${snippet.id}`,
+              mark: "snippet",
               group: t("zdx.label.ssh.snippets"),
               title: snippet.title,
               detail: preview ? `${t("zdx.text.launcher.paste")} · ${preview}` : t("zdx.text.launcher.paste"),
@@ -141,6 +148,7 @@ export default function Launcher({
           if (needle && !haystack.includes(needle)) continue;
           objects.push({
             key: `docker-${endpoint.id}`,
+            mark: "docker",
             group: t("zdx.label.nav.docker"),
             title: endpoint.name,
             detail: endpoint.kind,
@@ -156,6 +164,7 @@ export default function Launcher({
           const pin = imageCanPin(item.kind);
           objects.push({
             key: `shot-${item.id}`,
+            mark: "screenshot",
             group: t("zdx.label.nav.screenshot"),
             title: item.text?.trim() || item.name,
             detail: t(launcherDetailKey(pin ? "copy" : "open", pin), { shortcut }),
@@ -177,11 +186,12 @@ export default function Launcher({
     }
     await Promise.all(tasks);
     if (ticket.current !== current) return;
-    objects.unshift(...clips.map((item) => {
+    objects.unshift(...clips.map((item): Hit => {
       const use = clipboardUse(pasteAutomatically);
       const pin = imageCanPin(item.kind);
       return {
         key: `clip-${item.id}`,
+        mark: "clipboard",
         group: t("zdx.label.nav.clipboard"),
         title: item.label || item.preview || item.fileNames[0] || t("zdx.label.clipboard.text"),
         detail: t(launcherDetailKey(use, pin), { shortcut }),
@@ -197,6 +207,7 @@ export default function Launcher({
       brewOn: brewOn === true,
     }).map((command) => ({
       key: command.id,
+      mark: "action",
       group: t("zdx.label.launcher.actions"),
       title: t(command.titleKey),
       detail: t(command.detailKey),
@@ -209,6 +220,7 @@ export default function Launcher({
   function brewHit(item: BrewPackage): Hit {
     return {
       key: `brew-${item.id}`,
+      mark: "brew",
       group: t("zdx.label.nav.brew"),
       title: item.displayName,
       detail: item.installedVersion,
@@ -238,21 +250,32 @@ export default function Launcher({
     }
   }
 
+  const enterKey = formatShortcut("Enter", isApplePlatform());
+  const pinKey = formatShortcut("Alt+Enter", isApplePlatform());
+  let previousGroup = "";
+
+  if (!open) return null;
+
   return (
-    <Modal
-      open={open}
-      title={t("zdx.label.launcher.title")}
-      footer={null}
-      onCancel={onClose}
-      afterOpenChange={(shown) => { if (shown) input.current?.focus(); }}
-      destroyOnHidden
-    >
-      <Flex vertical gap={12}>
+    <div className="fixed inset-0 z-[1000] flex items-start justify-center px-4 pt-[12vh]" style={{ background: "rgba(20, 16, 12, 0.28)" }} onMouseDown={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("zdx.label.launcher.title")}
+        className="flex max-h-[min(560px,70vh)] w-full max-w-[560px] flex-col overflow-hidden"
+        style={{ background: token.colorBgElevated, border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadiusLG, boxShadow: "0 16px 40px rgba(20, 16, 12, 0.18)" }}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
         <Input
           ref={input}
+          autoFocus
+          variant="borderless"
           value={query}
           placeholder={t("zdx.placeholder.launcher.query")}
           aria-label={t("zdx.placeholder.launcher.query")}
+          prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+          className="px-3 py-3"
+          style={{ fontSize: 16 }}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
@@ -261,6 +284,9 @@ export default function Launcher({
             } else if (event.key === "ArrowUp") {
               event.preventDefault();
               setActive((value) => Math.max(0, value - 1));
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              onClose();
             } else if (event.key === "Enter" && event.altKey) {
               event.preventDefault();
               void choose(active, "pin");
@@ -270,29 +296,54 @@ export default function Launcher({
             }
           }}
         />
-        {error && <Alert type="error" showIcon message={error} />}
-        {hits.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.launcher.empty")} />}
-        <div role="listbox" aria-label={t("zdx.label.launcher.title")} className="flex max-h-80 flex-col gap-1 overflow-auto">
-          {hits.map((hit, index) => (
-            <button
-              key={hit.key}
-              type="button"
-              role="option"
-              aria-selected={index === active}
-              className="flex cursor-pointer items-center gap-3 rounded-md border-0 bg-transparent px-2 py-2 text-left"
-              style={{ background: index === active ? "var(--ant-color-fill-secondary, rgba(0,0,0,0.06))" : undefined }}
-              onMouseEnter={() => setActive(index)}
-              onClick={() => void choose(index)}
-            >
-              <span className="w-16 shrink-0 text-xs opacity-60">{hit.group}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{hit.title}</span>
-                <span className="block truncate text-xs opacity-60">{hit.detail}</span>
-              </span>
-            </button>
-          ))}
+        <div role="listbox" aria-label={t("zdx.label.launcher.title")} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto px-2 pb-2" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
+          {error && <Alert className="m-2" type="error" showIcon message={error} />}
+          {hits.length === 0 && <div className="px-3 py-8 text-center" style={{ color: token.colorTextSecondary }}>{t("zdx.text.launcher.empty")}</div>}
+          {hits.map((hit, index) => {
+            const header = hit.group === previousGroup ? null : hit.group;
+            previousGroup = hit.group;
+            const selected = index === active;
+            return (
+              <div key={hit.key}>
+                {header && <div className="px-2 pb-1 pt-3 text-xs" style={{ color: token.colorTextSecondary }}>{header}</div>}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2 py-2 text-left"
+                  style={{ background: selected ? token.colorFillSecondary : undefined, color: token.colorText }}
+                  onMouseEnter={() => setActive(index)}
+                  onClick={() => void choose(index)}
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md" style={{ background: token.colorFillQuaternary, color: token.colorTextSecondary }} aria-hidden="true">
+                    <HitIcon mark={hit.mark} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{hit.title}</span>
+                    <span className="block truncate text-xs" style={{ color: token.colorTextSecondary }}>{hit.detail}</span>
+                  </span>
+                  {selected && (
+                    <span className="flex shrink-0 items-center gap-1">
+                      {hit.pin && <Kbd label={pinKey}>{pinKey}</Kbd>}
+                      <Kbd label={enterKey}>{enterKey}</Kbd>
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          })}
         </div>
-      </Flex>
-    </Modal>
+      </div>
+    </div>
   );
+}
+
+function HitIcon({ mark }: { mark: HitMark }) {
+  if (mark === "clipboard") return <HistoryOutlined />;
+  if (mark === "screenshot") return <ScissorOutlined />;
+  if (mark === "ssh") return <CloudServerOutlined />;
+  if (mark === "docker") return <DockerOutlined />;
+  if (mark === "brew") return <CoffeeOutlined />;
+  if (mark === "snippet") return <CodeOutlined />;
+  return <SearchOutlined />;
 }

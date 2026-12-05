@@ -3,6 +3,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ScreenshotRequestError, screenshotCopyText, screenshotLibrary, screenshotLibraryCopy, screenshotLibraryDelete, screenshotLibraryEdit, screenshotLibraryPath, screenshotLibraryPin, screenshotLibraryRecognize, screenshotLibraryThumb } from "@/api/screenshot";
 import type { ShotFile } from "@/types/screenshot";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
+import NoticeBar from "@/components/NoticeBar";
 import { inkFrameStyle } from "@/utils/theme";
 import { formatBytes, formatRelativeTime } from "@/utils/time";
 
@@ -103,10 +104,10 @@ export default function ShotLibrary({ initialItems }: { initialItems: ShotFile[]
   }
 
   return (
-    <Flex vertical gap={12}>
+    <Flex vertical gap={12} className="relative">
       <Typography.Text strong>{t("zdx.label.screenshot.library")}</Typography.Text>
       {error && <Alert type="error" showIcon message={error} />}
-      {notice && <Alert type="success" showIcon closable message={notice} onClose={() => setNotice("")} />}
+      {notice && <NoticeBar sticky message={notice} tone="success" closeLabel={t("zdx.label.clipboard.close")} onClose={() => setNotice("")} />}
       {items.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.screenshot.libraryEmpty")} />}
       {items.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
@@ -115,15 +116,14 @@ export default function ShotLibrary({ initialItems }: { initialItems: ShotFile[]
               <ShotPreview item={item} />
               <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
                 <Typography.Text className="truncate" title={item.text?.trim() || item.name}>{item.text?.trim() || item.name}</Typography.Text>
-                <Typography.Text type="secondary" className="text-xs">
-                  {item.kind === "video" ? t("zdx.label.screenshot.cardRecord") : t("zdx.label.screenshot.cardCapture")}
-                  {" · "}
-                  {formatBytes(item.bytes, i18n.language)}
-                  {" · "}
-                  {formatRelativeTime(item.createdAt, i18n.language)}
-                </Typography.Text>
-                <div className="mt-auto flex items-center">
-                  <ShotAction label={t("zdx.label.screenshot.copyShot")} icon={<CopyOutlined />} onClick={() => void copy(item.id)} />
+                <div className="flex flex-col gap-0.5 text-xs" style={{ color: token.colorTextSecondary }}>
+                  <span>{item.kind === "video" ? t("zdx.label.screenshot.cardRecord") : t("zdx.label.screenshot.cardCapture")}</span>
+                  <span>{formatBytes(item.bytes, i18n.language)}</span>
+                  <span>{formatRelativeTime(item.createdAt, i18n.language)}</span>
+                </div>
+                <div className="mt-auto flex items-center justify-between gap-2">
+                  <Button size="small" icon={<CopyOutlined />} aria-label={t("zdx.label.screenshot.copyShot")} onClick={() => void copy(item.id)}>{t("zdx.label.screenshot.copyShot")}</Button>
+                  <div className="flex items-center">
                   {item.kind === "image" && <ShotAction label={t("zdx.label.screenshot.annotate")} icon={<EditOutlined />} loading={editing === item.id} disabled={editing !== null && editing !== item.id} onClick={() => void edit(item.id)} />}
                   {item.kind === "image" && <ShotAction label={t("zdx.label.screenshot.libraryOcr")} icon={<ScanOutlined />} loading={reading === item.id} disabled={reading !== null && reading !== item.id} onClick={() => void recognize(item.id)} />}
                   {item.kind === "image" && <ShotAction label={t("zdx.label.screenshot.pin")} icon={<PushpinOutlined />} onClick={() => void pin(item.id)} />}
@@ -137,6 +137,7 @@ export default function ShotLibrary({ initialItems }: { initialItems: ShotFile[]
                   >
                     <Button type="text" size="small" danger aria-label={t("zdx.label.screenshot.deleteShot")} icon={<DeleteOutlined />} />
                   </Popconfirm>
+                  </div>
                 </div>
               </div>
             </div>

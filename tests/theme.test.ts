@@ -12,7 +12,7 @@ test("illustration theme keeps a quiet frame and swaps paper in the dark", () =>
   const light = appTheme(false);
   const dark = appTheme(true);
   expect(light.token).toMatchObject({
-    colorPrimary: "#1677FF",
+    colorPrimary: "#2457C5",
     colorBorder: "#D5CBBC",
     colorBorderSecondary: "#E4DCD0",
     colorBgLayout: SHELL_BACKGROUND.light,
@@ -20,7 +20,7 @@ test("illustration theme keeps a quiet frame and swaps paper in the dark", () =>
     borderRadius: 8,
   });
   expect(dark.token).toMatchObject({
-    colorPrimary: "#1677FF",
+    colorPrimary: "#2457C5",
     colorBorder: illustrationPalette(true).stroke,
     colorBgLayout: SHELL_BACKGROUND.dark,
     lineWidth: 1,

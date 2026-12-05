@@ -20,6 +20,7 @@ export default function ContainerCopy({
   onDone: (message: string) => void;
 }) {
   const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
   const [path, setPath] = useState("/");
   const [listing, setListing] = useState<ContainerListing | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -165,7 +166,7 @@ export default function ContainerCopy({
               >
                 <span className="truncate">{entry.name}</span>
               </Button>
-              <span className="shrink-0 text-xs" style={{ opacity: 0.65 }}>
+              <span className="shrink-0 text-xs" style={{ color: token.colorTextSecondary }}>
                 {entry.kind === "dir" ? t("zdx.label.docker.kindDir") : linked ? t("zdx.label.docker.kindLink") : formatBytes(entry.size)}
               </span>
             </Flex>

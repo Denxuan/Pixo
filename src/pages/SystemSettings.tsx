@@ -1,11 +1,8 @@
-import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { clipboardSetEnabled, clipboardStatus } from "@/api/clipboard";
-import { screenshotGetSettings, screenshotSetEnabled, screenshotStatus } from "@/api/screenshot";
-import { dockerSetEnabled, dockerStatus } from "@/api/docker";
-import { brewSetEnabled, brewStatus } from "@/api/brew";
-import { sshSetEnabled, sshStatus } from "@/api/ssh";
+import { clipboardStatus } from "@/api/clipboard";
+import { screenshotStatus } from "@/api/screenshot";
+import { sshStatus } from "@/api/ssh";
 import { getAutostart, setAutostart, setBackground, setLauncherShortcut, setTrayIcon } from "@/api/system";
 import ShortcutField from "@/components/clipboard/ShortcutField";
 import type { ClipboardStatus } from "@/types/clipboard";
@@ -17,16 +14,10 @@ import { isApplePlatform } from "@/utils/shortcut";
 import { TRAY_ICONS, TrayMarkGlyph, type TrayIconId } from "@/components/icons/TrayMark";
 import Page from "@/components/Page";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
-import ClipboardSettingsPage from "@/pages/ClipboardSettings";
 import DataSettingsPage from "@/pages/DataSettings";
-import DockerSettingsPage from "@/pages/DockerSettings";
-import ScreenshotSettingsPage from "@/pages/ScreenshotSettings";
-import SshSettingsPage from "@/pages/SshSettings";
 import { useSettingsStore, useTrayIcon, type Language, type ThemeMode } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { isDesktop } from "@/utils/desktop";
-import { useHostOs } from "@/hooks/useHostOs";
-import { confirmToolChange } from "@/utils/toolToggle";
 
 function VersionCheck({ desktop }: { desktop: boolean }) {
   const { t } = useTranslation();
@@ -111,12 +102,18 @@ function SessionCapabilities({ desktop }: { desktop: boolean }) {
     ? [ssh.keyringAvailable ? t("zdx.text.system.keyringOn") : t("zdx.text.system.keyringOff"), ssh.agentAvailable ? t("zdx.text.system.agentOn") : t("zdx.text.system.agentOff")]
     : [pending];
 
+  const { token } = antdTheme.useToken();
   return (
-    <SettingGroup title={t("zdx.label.system.session")}>
-      <SettingRow label={t("zdx.label.system.clipboardFeature")} description={<CapabilityLines lines={desktop ? clipboardLines : [t("zdx.text.system.desktopOnly")]} />} />
-      <SettingRow label={t("zdx.label.system.screenshotFeature")} description={<CapabilityLines lines={desktop ? screenshotLines : [t("zdx.text.system.desktopOnly")]} />} />
-      <SettingRow label={t("zdx.label.system.sshFeature")} description={<CapabilityLines lines={desktop ? sshLines : [t("zdx.text.system.desktopOnly")]} />} />
-    </SettingGroup>
+    <details>
+      <summary className="cursor-pointer px-1" style={{ fontSize: token.fontSizeSM, fontWeight: 600, color: token.colorTextSecondary }}>{t("zdx.label.system.session")}</summary>
+      <div className="pt-2">
+        <SettingGroup>
+          <SettingRow label={t("zdx.label.system.clipboardFeature")} description={<CapabilityLines lines={desktop ? clipboardLines : [t("zdx.text.system.desktopOnly")]} />} />
+          <SettingRow label={t("zdx.label.system.screenshotFeature")} description={<CapabilityLines lines={desktop ? screenshotLines : [t("zdx.text.system.desktopOnly")]} />} />
+          <SettingRow label={t("zdx.label.system.sshFeature")} description={<CapabilityLines lines={desktop ? sshLines : [t("zdx.text.system.desktopOnly")]} />} />
+        </SettingGroup>
+      </div>
+    </details>
   );
 }
 
@@ -245,141 +242,51 @@ export default function SystemSettingsPage() {
   const background = useSettingsStore((state) => state.background);
   const saveBackground = useSettingsStore((state) => state.setBackground);
   const [autostart, setAutostartState] = useState(false);
-  const [clipboardOn, setClipboardOn] = useState<boolean | null>(null);
-  const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
-  const [sshOn, setSshOn] = useState<boolean | null>(null);
-  const [dockerOn, setDockerOn] = useState<boolean | null>(null);
-  const [brewOn, setBrewOn] = useState<boolean | null>(null);
-  const [brewBusy, setBrewBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const desktop = isDesktop();
-  const hostOs = useHostOs();
-  const brewVisible = hostOs === "macos";
+  const { token } = antdTheme.useToken();
+  const toolPath: Record<string, string> = {
+    "/settings/clipboard": "/clipboard",
+    "/settings/screenshot": "/screenshot",
+    "/settings/ssh": "/ssh",
+    "/settings/docker": "/docker",
+    "/settings/brew": "/brew",
+  };
+  const redirect = toolPath[location.pathname];
+  const section = location.pathname === "/settings/data" ? "data" : "general";
+  const heading = section === "data"
+    ? { title: t("zdx.label.system.data"), description: t("zdx.text.system.sectionData") }
+    : { title: t("zdx.label.system.general"), description: t("zdx.text.system.sectionGeneral") };
+  const sections = [
+    { key: "general" as const, label: t("zdx.label.system.general") },
+    { key: "data" as const, label: t("zdx.label.system.data") },
+  ];
 
   useEffect(() => {
     if (!desktop) { setLoading(false); return; }
-    if (hostOs === null) return;
     let alive = true;
-    void Promise.all([getAutostart(), clipboardStatus(), screenshotGetSettings(), sshStatus(), dockerStatus(), hostOs === "macos" ? brewStatus() : Promise.resolve(null)]).then(([enabled, clipboard, screenshot, ssh, docker, brew]) => {
-      if (!alive) return;
-      setAutostartState(enabled);
-      setClipboardOn(clipboard.enabled);
-      setScreenshotOn(screenshot.enabled);
-      setSshOn(ssh.enabled);
-      setDockerOn(docker.enabled);
-      setBrewOn(brew?.enabled ?? null);
-      setBrewBusy(brew?.busy ?? false);
+    void getAutostart().then((enabled) => {
+      if (alive) setAutostartState(enabled);
     }).catch(() => { if (alive) setError(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [desktop, hostOs]);
+  }, [desktop]);
 
-  useEffect(() => {
-    if (!desktop || hostOs !== "macos") return;
-    let disposed = false;
-    let stop: (() => void) | undefined;
-    void listen("brew://snapshot", () => {
-      void brewStatus().then((status) => {
-        if (disposed) return;
-        setBrewOn(status.enabled);
-        setBrewBusy(status.busy);
-      }).catch(() => undefined);
-    }).then((unlisten) => {
-      if (disposed) unlisten();
-      else stop = unlisten;
-    });
-    return () => {
-      disposed = true;
-      stop?.();
-    };
-  }, [desktop, hostOs]);
-
-  async function update(kind: "autostart" | "background" | "clipboard" | "screenshot" | "ssh" | "docker" | "brew", enabled: boolean) {
+  async function update(kind: "autostart" | "background", enabled: boolean) {
     setBusy(true);
     setError(false);
     try {
       if (kind === "autostart") { await setAutostart(enabled); setAutostartState(await getAutostart()); }
-      else if (kind === "background") { await setBackground(enabled); saveBackground(enabled); }
-      else if (kind === "clipboard") { setClipboardOn((await clipboardSetEnabled(enabled)).enabled); }
-      else if (kind === "screenshot") {
-        const next = await screenshotSetEnabled(enabled);
-        setScreenshotOn(next.enabled);
-      } else if (kind === "ssh") {
-        setSshOn((await sshSetEnabled(enabled)).enabled);
-      } else if (kind === "docker") {
-        setDockerOn((await dockerSetEnabled(enabled)).enabled);
-      } else if (kind === "brew") {
-        setBrewOn((await brewSetEnabled(enabled)).enabled);
-      }
+      else { await setBackground(enabled); saveBackground(enabled); }
     } catch { setError(true); }
     finally { setBusy(false); }
   }
 
-  function changeClipboard(enabled: boolean) {
-    confirmToolChange(t, "clipboard", enabled, () => update("clipboard", enabled));
-  }
-
-  function changeScreenshot(enabled: boolean) {
-    confirmToolChange(t, "screenshot", enabled, () => update("screenshot", enabled));
-  }
-
-  function changeSsh(enabled: boolean) {
-    confirmToolChange(t, "ssh", enabled, () => update("ssh", enabled));
-  }
-
-  function changeDocker(enabled: boolean) {
-    confirmToolChange(t, "docker", enabled, () => update("docker", enabled));
-  }
-
-  function changeBrew(enabled: boolean) {
-    confirmToolChange(t, "brew", enabled, () => update("brew", enabled));
-  }
-
-  const { token } = antdTheme.useToken();
-  const section = location.pathname === "/settings/clipboard"
-    ? "clipboard"
-    : location.pathname === "/settings/screenshot"
-      ? "screenshot"
-      : location.pathname === "/settings/ssh"
-        ? "ssh"
-        : location.pathname === "/settings/docker"
-          ? "docker"
-          : location.pathname === "/settings/brew" && brewVisible
-            ? "brew"
-            : location.pathname === "/settings/data"
-            ? "data"
-            : "general";
-  const headings = {
-    general: { title: t("zdx.label.system.general"), description: t("zdx.text.system.sectionGeneral") },
-    data: { title: t("zdx.label.system.data"), description: t("zdx.text.system.sectionData") },
-    clipboard: { title: t("zdx.label.system.clipboard"), description: t("zdx.text.clipboard.settingsDescription") },
-    screenshot: { title: t("zdx.label.system.screenshot"), description: t("zdx.text.screenshot.settingsDescription") },
-    ssh: { title: t("zdx.label.system.ssh"), description: t("zdx.text.ssh.settingsDescription") },
-    docker: { title: t("zdx.label.system.docker"), description: t("zdx.text.docker.settingsDescription") },
-    brew: { title: t("zdx.label.system.brew"), description: t("zdx.text.brew.settingsDescription") },
-  } as const;
-  const heading = headings[section];
-  const sections = [
-    { key: "general" as const, label: t("zdx.label.system.general"), off: false },
-    { key: "data" as const, label: t("zdx.label.system.data"), off: false },
-    { key: "clipboard" as const, label: t("zdx.label.system.clipboard"), off: clipboardOn === false },
-    { key: "screenshot" as const, label: t("zdx.label.system.screenshot"), off: screenshotOn === false },
-    { key: "ssh" as const, label: t("zdx.label.system.ssh"), off: sshOn === false },
-    { key: "docker" as const, label: t("zdx.label.system.docker"), off: dockerOn === false },
-    ...(brewVisible ? [{ key: "brew" as const, label: t("zdx.label.system.brew"), off: brewOn === false }] : []),
-  ];
-  const switchDisabled = !desktop || busy;
-  const toolCopy = (enabled: boolean | null) => !desktop
-    ? t("zdx.text.system.desktopOnly")
-    : enabled === true
-      ? t("zdx.text.system.toolOn")
-      : enabled === false
-        ? t("zdx.text.system.toolOff")
-        : t("zdx.text.system.sessionPending");
+  if (redirect) return <Navigate to={redirect} replace state={{ openSettings: true }} />;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -401,7 +308,6 @@ export default function SystemSettingsPage() {
               onClick={() => navigate(item.key === "general" ? "/settings" : `/settings/${item.key}`)}
             >
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.off && <span className="shrink-0 text-xs" style={{ color: token.colorTextTertiary }}>{t("zdx.label.system.off")}</span>}
             </button>
           );
         })}
@@ -413,13 +319,6 @@ export default function SystemSettingsPage() {
               {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
               {error && <Alert type="error" showIcon message={t("zdx.text.system.error")} />}
               <AppearanceSettings />
-              <SettingGroup title={t("zdx.label.system.features")}>
-                <FeatureSwitch label={t("zdx.label.system.clipboardFeature")} description={t("zdx.text.system.clipboardFeature")} checked={clipboardOn === true} disabled={switchDisabled || clipboardOn === null} onChange={changeClipboard} onConfigure={() => navigate("/settings/clipboard")} />
-                <FeatureSwitch label={t("zdx.label.system.screenshotFeature")} description={t("zdx.text.system.screenshotFeature")} checked={screenshotOn === true} disabled={switchDisabled || screenshotOn === null} onChange={changeScreenshot} onConfigure={() => navigate("/settings/screenshot")} />
-                <FeatureSwitch label={t("zdx.label.system.sshFeature")} description={t("zdx.text.system.sshFeature")} checked={sshOn === true} disabled={switchDisabled || sshOn === null} onChange={changeSsh} onConfigure={() => navigate("/settings/ssh")} />
-                <FeatureSwitch label={t("zdx.label.system.dockerFeature")} description={t("zdx.text.system.dockerFeature")} checked={dockerOn === true} disabled={switchDisabled || dockerOn === null} onChange={changeDocker} onConfigure={() => navigate("/settings/docker")} />
-                {brewVisible && <FeatureSwitch label={t("zdx.label.system.brewFeature")} description={t("zdx.text.system.brewFeature")} checked={brewOn === true} disabled={switchDisabled || brewOn === null || brewBusy} onChange={changeBrew} onConfigure={() => navigate("/settings/brew")} />}
-              </SettingGroup>
               <SettingGroup title={t("zdx.label.system.startup")}>
                 <SettingRow label={t("zdx.label.system.autostart")} description={t("zdx.text.system.autostart")}>
                   <Switch aria-label={t("zdx.label.system.autostart")} checked={autostart} disabled={!desktop || loading || busy} onChange={(enabled) => void update("autostart", enabled)} />
@@ -437,79 +336,8 @@ export default function SystemSettingsPage() {
             </Flex>
           )}
           {section === "data" && <DataSettingsPage />}
-          {section === "clipboard" && (
-            <Flex vertical gap={24}>
-              {desktop && (
-                <SettingGroup>
-                  <FeatureSwitch label={t("zdx.label.system.clipboardFeature")} description={toolCopy(clipboardOn)} checked={clipboardOn === true} disabled={switchDisabled || clipboardOn === null} onChange={changeClipboard} />
-                </SettingGroup>
-              )}
-              <ClipboardSettingsPage />
-            </Flex>
-          )}
-          {section === "screenshot" && (
-            <Flex vertical gap={24}>
-              {desktop && (
-                <SettingGroup>
-                  <FeatureSwitch label={t("zdx.label.system.screenshotFeature")} description={toolCopy(screenshotOn)} checked={screenshotOn === true} disabled={switchDisabled || screenshotOn === null} onChange={changeScreenshot} />
-                </SettingGroup>
-              )}
-              <ScreenshotSettingsPage />
-            </Flex>
-          )}
-          {section === "ssh" && (
-            <Flex vertical gap={24}>
-              {desktop && (
-                <SettingGroup>
-                  <FeatureSwitch label={t("zdx.label.system.sshFeature")} description={toolCopy(sshOn)} checked={sshOn === true} disabled={switchDisabled || sshOn === null} onChange={changeSsh} />
-                </SettingGroup>
-              )}
-              <SshSettingsPage />
-            </Flex>
-          )}
-          {section === "docker" && (
-            <Flex vertical gap={24}>
-              {desktop && (
-                <SettingGroup>
-                  <FeatureSwitch label={t("zdx.label.system.dockerFeature")} description={toolCopy(dockerOn)} checked={dockerOn === true} disabled={switchDisabled || dockerOn === null} onChange={changeDocker} />
-                </SettingGroup>
-              )}
-              <DockerSettingsPage />
-            </Flex>
-          )}
-          {section === "brew" && desktop && (
-            <SettingGroup>
-              <FeatureSwitch label={t("zdx.label.system.brewFeature")} description={toolCopy(brewOn)} checked={brewOn === true} disabled={switchDisabled || brewOn === null || brewBusy} onChange={changeBrew} />
-            </SettingGroup>
-          )}
         </Page>
       </div>
     </div>
-  );
-}
-
-function FeatureSwitch({
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-  onConfigure,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (enabled: boolean) => void;
-  onConfigure?: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <SettingRow label={label} description={description}>
-      <div className="flex items-center gap-1">
-        {onConfigure && <Button type="link" size="small" onClick={onConfigure}>{t("zdx.label.system.configure")}</Button>}
-        <Switch aria-label={label} checked={checked} disabled={disabled} onChange={onChange} />
-      </div>
-    </SettingRow>
   );
 }

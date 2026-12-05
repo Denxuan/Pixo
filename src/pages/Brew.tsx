@@ -16,6 +16,7 @@ import {
   brewUpgradeAll,
 } from "@/api/brew";
 import Page from "@/components/Page";
+import ToolState, { StatusDot } from "@/components/ToolState";
 import { useHostOs } from "@/hooks/useHostOs";
 import type { BrewFilter, BrewPackage, BrewSearchHit, BrewView } from "@/types/brew";
 import { allowsKind } from "@/utils/brewList";
@@ -163,16 +164,19 @@ export default function BrewPage() {
     return <Navigate to="/" replace />;
   }
   if (!view || hostOs === null) {
-    return <div className="flex h-full items-center justify-center"><Spin /></div>;
+    return (
+      <Page title={t("zdx.label.brew.title")} description={t("zdx.text.brew.description")}>
+        <ToolState loading description={t("zdx.text.app.opening")} />
+      </Page>
+    );
   }
   if (!view.status.enabled) {
     return (
-      <Page
-        title={t("zdx.label.brew.title")}
-        description={t("zdx.text.brew.description")}
-        extra={<Button type="primary" onClick={() => confirmToolChange(t, "brew", true, async () => { checkAfterEnable.current = true; await brewSetEnabled(true); })}>{t("zdx.label.brew.enable")}</Button>}
-      >
-        <Empty description={t("zdx.text.brew.disabled")} />
+      <Page title={t("zdx.label.brew.title")} description={t("zdx.text.brew.description")}>
+        <ToolState
+          description={t("zdx.text.brew.disabled")}
+          action={<Button type="primary" onClick={() => confirmToolChange(t, "brew", true, async () => { checkAfterEnable.current = true; await brewSetEnabled(true); })}>{t("zdx.label.brew.enable")}</Button>}
+        />
       </Page>
     );
   }
@@ -182,6 +186,7 @@ export default function BrewPage() {
   const selfUpdating = view.packages.filter((item) => item.selfUpdating);
   const tree = dependencyTree(view.packages, filter, query);
   const visibleHits = hits.filter((item) => allowsKind(filter, item.kind));
+  const installedHits = view.packages.filter((item) => allowsKind(filter, item.kind) && (!query.trim() || `${item.name} ${item.displayName}`.toLowerCase().includes(query.trim().toLowerCase())));
   const phaseKey = `zdx.text.brew.phase.${view.status.phase}`;
   const phaseText = t(phaseKey);
   const checked = view.status.checkedAt
@@ -192,11 +197,24 @@ export default function BrewPage() {
     <Page
       title={t("zdx.label.brew.title")}
       description={t("zdx.text.brew.description")}
-      extra={view.status.missing ? undefined : <Button onClick={() => void run(brewCheckUpdates)} loading={view.status.phase === "checking"} disabled={busy}>{t("zdx.label.brew.check")}</Button>}
+      extra={view.status.missing ? undefined : (
+        <>
+          {phaseText !== phaseKey && <StatusDot tone="busy" label={phaseText} />}
+          <Button onClick={() => void run(brewCheckUpdates)} loading={view.status.phase === "checking"} disabled={busy}>{t("zdx.label.brew.check")}</Button>
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: [{ key: "disable", label: t("zdx.label.brew.disable") }],
+              onClick: () => confirmToolChange(t, "brew", false, async () => { await brewSetEnabled(false); }),
+            }}
+          >
+            <Button aria-label={t("zdx.label.nav.moreActions")} icon={<EllipsisOutlined />} />
+          </Dropdown>
+        </>
+      )}
     >
       <Flex vertical gap={20}>
         {error && <Alert type="error" showIcon message={error} />}
-        {phaseText !== phaseKey && <Alert type="info" showIcon message={phaseText} />}
         {view.status.missing && (
           <Alert
             type="warning"
@@ -210,7 +228,10 @@ export default function BrewPage() {
           <>
             <section aria-label={t("zdx.label.brew.updatable")}>
               <Flex justify="space-between" align="center" gap={12} className="mb-2">
-                <Typography.Title level={5} style={{ margin: 0 }}>{t("zdx.label.brew.updatable")} {updatable.length}</Typography.Title>
+                <Flex align="center" gap={8}>
+                  <Typography.Title level={5} style={{ margin: 0 }}>{t("zdx.label.brew.updatable")}</Typography.Title>
+                  <Typography.Text type="secondary">{updatable.length}</Typography.Text>
+                </Flex>
                 <Button type="primary" loading={view.status.phase === "upgrading"} disabled={busy || updatable.length === 0} onClick={() => confirmAll(t, () => run(() => brewUpgradeAll(prompt)))}>{t("zdx.label.brew.updateAll")}</Button>
               </Flex>
               {updatable.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptyUpdatable")}</Typography.Text>}
@@ -259,36 +280,56 @@ export default function BrewPage() {
                   />
                 </Flex>
               </Flex>
-              {tree.length === 0 && <Typography.Text type="secondary">{query.trim() ? t("zdx.text.brew.noMatch") : t("zdx.text.brew.emptyInstalled")}</Typography.Text>}
-              {tree.length > 0 && <Typography.Text type="secondary">{t("zdx.text.brew.treeHint")}</Typography.Text>}
-              <InstalledTree
-                nodes={tree}
-                depth={0}
-                busy={busy}
-                query={query}
-                collapsed={collapsed}
-                target={target}
-                onToggle={(path) => setCollapsed((current) => ({ ...current, [path]: !current[path] }))}
-                onOpen={(item) => void brewOpen(item.kind, item.name).catch((caught: unknown) => setError(caught instanceof BrewRequestError ? brewErrorText(t, caught) : t("zdx.text.brew.error.unknown")))}
-                onPin={(item) => void run(() => brewPin(item.kind, item.name, !item.pinned))}
-                onUninstall={(item) => confirmRemove(t, item.displayName, () => run(() => brewUninstall(item.kind, item.name, prompt)))}
-              />
-              {query.trim() && (
-                <div className="mt-4">
-                  <Typography.Title level={5}>{t("zdx.label.brew.available")}</Typography.Title>
-                  {searching && <Spin size="small" />}
-                  {searchError && <Alert type="warning" showIcon message={searchError} />}
-                  {!searching && !searchError && visibleHits.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptySearch")}</Typography.Text>}
-                  <Flex vertical gap={8} className="mt-2">
-                    {visibleHits.map((item) => (
-                      <div key={`${item.kind}:${item.name}`} className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                        <Tag>{t(`zdx.label.brew.kind.${item.kind}`)}</Tag>
-                        <Button size="small" disabled={busy} onClick={() => void run(() => brewInstall(item.kind, item.name, prompt))}>{t("zdx.label.brew.install")}</Button>
-                      </div>
+              {query.trim() ? (
+                <>
+                  {installedHits.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.noMatch")}</Typography.Text>}
+                  <Flex vertical gap={8}>
+                    {installedHits.map((item) => (
+                      <PackageRow
+                        key={item.id}
+                        item={item}
+                        active={item.id === target}
+                        busy={busy}
+                        t={t}
+                        onOpen={item.appName ? () => void brewOpen(item.kind, item.name).catch((caught: unknown) => setError(caught instanceof BrewRequestError ? brewErrorText(t, caught) : t("zdx.text.brew.error.unknown"))) : undefined}
+                        onPin={() => void run(() => brewPin(item.kind, item.name, !item.pinned))}
+                        onUninstall={() => confirmRemove(t, item.displayName, () => run(() => brewUninstall(item.kind, item.name, prompt)))}
+                      />
                     ))}
                   </Flex>
-                </div>
+                  <div className="mt-4">
+                    <Typography.Title level={5}>{t("zdx.label.brew.available")}</Typography.Title>
+                    {searching && <Spin size="small" />}
+                    {searchError && <Alert type="warning" showIcon message={searchError} />}
+                    {!searching && !searchError && visibleHits.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptySearch")}</Typography.Text>}
+                    <Flex vertical gap={8} className="mt-2">
+                      {visibleHits.map((item) => (
+                        <div key={`${item.kind}:${item.name}`} className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                          <Tag>{t(`zdx.label.brew.kind.${item.kind}`)}</Tag>
+                          <Button size="small" disabled={busy} onClick={() => void run(() => brewInstall(item.kind, item.name, prompt))}>{t("zdx.label.brew.install")}</Button>
+                        </div>
+                      ))}
+                    </Flex>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {tree.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptyInstalled")}</Typography.Text>}
+                  {tree.length > 0 && <Typography.Text type="secondary">{t("zdx.text.brew.treeHint")}</Typography.Text>}
+                  <InstalledTree
+                    nodes={tree}
+                    depth={0}
+                    busy={busy}
+                    query={query}
+                    collapsed={collapsed}
+                    target={target}
+                    onToggle={(path) => setCollapsed((current) => ({ ...current, [path]: !current[path] }))}
+                    onOpen={(item) => void brewOpen(item.kind, item.name).catch((caught: unknown) => setError(caught instanceof BrewRequestError ? brewErrorText(t, caught) : t("zdx.text.brew.error.unknown")))}
+                    onPin={(item) => void run(() => brewPin(item.kind, item.name, !item.pinned))}
+                    onUninstall={(item) => confirmRemove(t, item.displayName, () => run(() => brewUninstall(item.kind, item.name, prompt)))}
+                  />
+                </>
               )}
             </section>
             <div>
@@ -339,7 +380,7 @@ function InstalledTree({
               {node.children.length > 0 ? (
                 <button
                   type="button"
-                  className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center"
+                  className="mt-1 inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0"
                   aria-expanded={open}
                   aria-label={t(open ? "zdx.label.brew.collapse" : "zdx.label.brew.expand")}
                   onClick={() => onToggle(here)}
@@ -347,7 +388,7 @@ function InstalledTree({
                   <RightOutlined style={{ transform: open ? "rotate(90deg)" : undefined }} />
                 </button>
               ) : (
-                <span className="mt-1 inline-flex h-6 w-6 shrink-0" />
+                <span className="mt-1 inline-flex h-8 w-8 shrink-0" />
               )}
               <div className="min-w-0 flex-1">
                 <PackageRow
@@ -408,17 +449,20 @@ function PackageRow({
   const version = item.updatable && item.currentVersion
     ? `${item.installedVersion} → ${item.currentVersion}`
     : item.installedVersion;
+  const quietActions = !onUpdate;
   return (
-    <div id={anchor ? `brew-${item.id}` : undefined} className="flex flex-wrap items-center gap-2" style={active ? { outline: "1px solid var(--ant-color-primary)" } : undefined}>
+    <div id={anchor ? `brew-${item.id}` : undefined} className="group flex flex-wrap items-center gap-2 rounded-lg px-1 py-1" style={active ? { outline: "1px solid var(--pixo-primary)" } : undefined}>
       <span className="min-w-0 flex-1 truncate">{item.displayName}</span>
       <Typography.Text type="secondary">{version}</Typography.Text>
       <Tag>{t(`zdx.label.brew.kind.${item.kind}`)}</Tag>
       {item.pinned && <Tag>{t("zdx.label.brew.pinned")}</Tag>}
       {!item.requested && <Tag>{t("zdx.label.brew.pulledIn")}</Tag>}
-      {onUpdate && <Button size="small" disabled={busy} onClick={onUpdate}>{t("zdx.label.brew.update")}</Button>}
-      {onOpen && <Button size="small" disabled={busy} onClick={onOpen}>{t("zdx.label.brew.open")}</Button>}
-      {onPin && <Button size="small" disabled={busy} onClick={onPin}>{t(item.pinned ? "zdx.label.brew.unpin" : "zdx.label.brew.pin")}</Button>}
-      {onUninstall && <Button size="small" danger disabled={busy} onClick={onUninstall}>{t("zdx.label.brew.uninstall")}</Button>}
+      <div className={quietActions && !active ? "flex flex-wrap items-center gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" : "flex flex-wrap items-center gap-2"}>
+        {onUpdate && <Button size="small" disabled={busy} onClick={onUpdate}>{t("zdx.label.brew.update")}</Button>}
+        {onOpen && <Button size="small" disabled={busy} onClick={onOpen}>{t("zdx.label.brew.open")}</Button>}
+        {onPin && <Button size="small" disabled={busy} onClick={onPin}>{t(item.pinned ? "zdx.label.brew.unpin" : "zdx.label.brew.pin")}</Button>}
+        {onUninstall && <Button size="small" danger disabled={busy} onClick={onUninstall}>{t("zdx.label.brew.uninstall")}</Button>}
+      </div>
     </div>
   );
 }

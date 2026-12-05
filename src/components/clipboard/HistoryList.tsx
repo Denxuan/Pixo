@@ -62,6 +62,10 @@ function MetaChip({ icon, text, label, shrink = false }: { icon?: ReactNode; tex
   );
 }
 
+function fromControl(target: EventTarget | null) {
+  return target instanceof Element && Boolean(target.closest("button, a, input, textarea, [data-row-control], .ant-dropdown, .ant-select"));
+}
+
 function kindIcon(kind: string) {
   if (kind === "image") return <FileImageOutlined />;
   if (kind === "files") return <FileOutlined />;
@@ -194,6 +198,8 @@ export default function HistoryList({
   stickingId,
   onDelete,
   numberShortcuts,
+  activateLabel,
+  labelFor,
 }: {
   items: ClipSummary[];
   activeId: number | null;
@@ -206,6 +212,8 @@ export default function HistoryList({
   stickingId?: number | null;
   onDelete: (id: number) => void;
   numberShortcuts?: Array<{ copy: string; paste: string }>;
+  activateLabel?: string;
+  labelFor?: (item: ClipSummary) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
@@ -222,22 +230,23 @@ export default function HistoryList({
         const copiedAt = formatRelativeTime(item.lastCopiedAt, i18n.language);
         const size = formatBytes(item.sizeBytes, i18n.language);
         const copied = t("zdx.text.clipboard.copiedTimes", { count: item.copyCount });
+        const editor = active && labelFor ? labelFor(item) : null;
         return (
           <List.Item
             id={`clip-${item.id}`}
             aria-selected={active}
             tabIndex={0}
             onMouseDown={(event) => {
-              if (!event.altKey || (event.target instanceof Element && event.target.closest("button"))) return;
+              if (!event.altKey || fromControl(event.target)) return;
               event.preventDefault();
               onActive(item.id, event);
             }}
             onClick={(event) => {
-              if (event.altKey || (event.target instanceof Element && event.target.closest("button"))) return;
+              if (event.altKey || fromControl(event.target)) return;
               onActive(item.id, event);
             }}
             onFocus={(event) => {
-              if (!onSelect || (event.target instanceof Element && event.target.closest("button"))) return;
+              if (!onSelect || fromControl(event.target)) return;
               onSelect(item.id);
             }}
             className={active ? "group outline-none" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
@@ -266,6 +275,7 @@ export default function HistoryList({
                   <MetaChip icon={<HistoryOutlined />} text={String(item.copyCount)} label={copied} />
                   {item.formatted ? <MetaChip icon={<FontColorsOutlined />} label={t("zdx.label.clipboard.formatted")} /> : null}
                   {item.sourceApp ? <SourceApp source={item.sourceApp} /> : null}
+                  {active && activateLabel ? <span style={{ color: token.colorPrimary }}>{activateLabel}</span> : null}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -282,8 +292,14 @@ export default function HistoryList({
                     <span className="inline-flex"><Kbd label={t("zdx.text.clipboard.hintRow", rowNumber)}>{rowNumber.copy}</Kbd></span>
                   </Tooltip>
                 ) : null}
+                {!active && activateLabel ? <span className="text-xs group-hover:hidden group-focus-within:hidden" style={{ color: token.colorTextTertiary }}>{activateLabel}</span> : null}
               </div>
             </div>
+            {editor ? (
+              <div className="mt-2" data-row-control="true" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
+                {editor}
+              </div>
+            ) : null}
           </List.Item>
         );
       }}

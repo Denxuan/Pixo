@@ -366,7 +366,7 @@ fn on_primary(app: &AppHandle, rect: tauri::Rect) {
     if enabled {
         shortcut::toggle_from_status(app, rect);
     } else {
-        open_main(app, "/settings", false);
+        open_main(app, "/clipboard", false);
     }
 }
 
@@ -448,16 +448,7 @@ fn on_menu(app: &AppHandle, event: &MenuEvent) {
                 shortcut::present_tool(app, "/docker", Some(id));
             }
         }
-        MenuAction::History => {
-            let clipboard_on = app
-                .try_state::<ClipboardState>()
-                .is_some_and(|state| state.status().enabled);
-            if clipboard_on {
-                open_main(app, "/clipboard", false);
-            } else {
-                open_main(app, "/settings", false);
-            }
-        }
+        MenuAction::History => open_main(app, "/clipboard", false),
         MenuAction::Settings => open_main(app, "/settings", false),
         MenuAction::Quit => app.exit(0),
         MenuAction::Other => {}
@@ -471,7 +462,7 @@ fn toggle_record(app: &AppHandle) {
     let status = clipboard.status();
     if !status.enabled {
         drop(clipboard);
-        open_main(app, "/settings", false);
+        open_main(app, "/clipboard", false);
         return;
     }
     let _ = clipboard.set_paused(!status.paused);

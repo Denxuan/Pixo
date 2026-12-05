@@ -266,11 +266,17 @@ export default function ResourcePanel({
 
   const checkUpdatesRef = useRef(checkUpdates);
   checkUpdatesRef.current = checkUpdates;
+  const updateChecked = useRef<number | null>(null);
 
   useEffect(() => {
-    if (tab !== "images" || !imageUpdates) return;
+    if (!imageUpdates) {
+      updateChecked.current = null;
+      return;
+    }
+    if (updateChecked.current === endpointId) return;
+    updateChecked.current = endpointId;
     void checkUpdatesRef.current(true);
-  }, [tab, endpointId, imageUpdates]);
+  }, [endpointId, imageUpdates]);
 
   function pullKey(reference: string) {
     return reference.trim().toLowerCase();

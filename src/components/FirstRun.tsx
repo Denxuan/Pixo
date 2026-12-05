@@ -1,9 +1,9 @@
-import { clipboardSetEnabled, clipboardStatus } from "@/api/clipboard";
-import { dockerSetEnabled, dockerStatus } from "@/api/docker";
-import { brewSetEnabled, brewStatus } from "@/api/brew";
+import { clipboardSetEnabled } from "@/api/clipboard";
+import { dockerSetEnabled } from "@/api/docker";
+import { brewSetEnabled } from "@/api/brew";
 import { permissionsOpen, permissionsPrepare, permissionsStatus, type SystemPermission } from "@/api/permissions";
-import { ScreenshotRequestError, openScreenRecordingSettings, screenshotGetSettings, screenshotRequestAccess, screenshotSetEnabled, screenshotStatus } from "@/api/screenshot";
-import { sshSetEnabled, sshStatus } from "@/api/ssh";
+import { ScreenshotRequestError, openScreenRecordingSettings, screenshotRequestAccess, screenshotSetEnabled, screenshotStatus } from "@/api/screenshot";
+import { sshSetEnabled } from "@/api/ssh";
 import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
 import { holdPermissionPrompt } from "@/utils/permissionGate";
@@ -14,10 +14,13 @@ import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 type ToolId = "clipboard" | "screenshot" | "ssh" | "docker" | "brew";
 type Step = "tools" | "access" | "ready";
 
-const TOOLS: ToolId[] = ["clipboard", "screenshot", "ssh", "docker"];
+const DAILY: ToolId[] = ["clipboard", "screenshot"];
+const MORE: ToolId[] = ["ssh", "docker"];
 
 export default function FirstRun() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { token } = antdTheme.useToken();
   const introduced = useSettingsStore((state) => state.introduced);
   const setIntroduced = useSettingsStore((state) => state.setIntroduced);
   const shortcut = useSettingsStore((state) => state.launcherShortcut);
@@ -27,67 +30,33 @@ export default function FirstRun() {
     () => true,
   );
   const [step, setStep] = useState<Step>("tools");
-  const [picked, setPicked] = useState<Record<ToolId, boolean>>({ clipboard: false, screenshot: false, ssh: false, docker: false, brew: false });
-  const [known, setKnown] = useState(false);
+  const [choice, setChoice] = useState<ToolId | null>(null);
   const [missing, setMissing] = useState<SystemPermission["id"][]>([]);
   const [screenMissing, setScreenMissing] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const desktop = isDesktop();
   const hostOs = useHostOs();
-  const tools: ToolId[] = hostOs === "macos" ? [...TOOLS, "brew"] : TOOLS;
+  const more: ToolId[] = hostOs === "macos" ? [...MORE, "brew"] : MORE;
   const open = desktop && hydrated && !introduced;
 
-  useEffect(() => {
-    if (!open || (desktop && hostOs === null)) return;
-    let alive = true;
-    setKnown(false);
-    void Promise.all([
-      clipboardStatus(),
-      screenshotGetSettings(),
-      sshStatus(),
-      dockerStatus(),
-      hostOs === "macos" ? brewStatus() : Promise.resolve(null),
-    ])
-      .then(([clipboard, screenshot, ssh, docker, brew]) => {
-        if (!alive) return;
-        setPicked({
-          clipboard: clipboard.enabled,
-          screenshot: screenshot.enabled,
-          ssh: ssh.enabled,
-          docker: docker.enabled,
-          brew: brew?.enabled ?? false,
-        });
-        setKnown(true);
-      })
-      .catch(() => {
-        if (alive) setNotice(t("zdx.text.intro.actionFailed"));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [open, hostOs, desktop]);
-
-  function finish() {
+  function finish(go = false) {
     holdPermissionPrompt();
     setIntroduced(true);
-  }
-
-  function toggle(id: ToolId, checked: boolean) {
-    setPicked((current) => ({ ...current, [id]: checked }));
+    if (go && choice) navigate(`/${choice}`);
   }
 
   async function collectAccess() {
     const next: SystemPermission["id"][] = [];
     let screen = false;
-    if (picked.clipboard) {
+    if (choice === "clipboard") {
       await permissionsPrepare().catch(() => undefined);
       const permissions = await permissionsStatus();
       for (const item of permissions) {
         if (!item.granted) next.push(item.id);
       }
     }
-    if (picked.screenshot) {
+    if (choice === "screenshot") {
       const current = await screenshotStatus();
       if (current.platform === "macos" && !current.screenRecording) {
         const again = await screenshotRequestAccess().catch(() => current);
@@ -100,14 +69,15 @@ export default function FirstRun() {
   }
 
   async function applyTools() {
+    if (!choice) return;
     setBusy(true);
     setNotice("");
     try {
-      await clipboardSetEnabled(picked.clipboard);
-      await screenshotSetEnabled(picked.screenshot);
-      await sshSetEnabled(picked.ssh);
-      await dockerSetEnabled(picked.docker);
-      if (hostOs === "macos") await brewSetEnabled(picked.brew);
+      if (choice === "clipboard") await clipboardSetEnabled(true);
+      if (choice === "screenshot") await screenshotSetEnabled(true);
+      if (choice === "ssh") await sshSetEnabled(true);
+      if (choice === "docker") await dockerSetEnabled(true);
+      if (choice === "brew") await brewSetEnabled(true);
       const blocked = await collectAccess();
       setStep(blocked ? "access" : "ready");
     } catch (error) {
@@ -133,22 +103,23 @@ export default function FirstRun() {
   const title = step === "tools" ? t("zdx.label.intro.tools") : step === "access" ? t("zdx.label.intro.access") : t("zdx.label.intro.ready");
 
   return (
-    <Modal open={open} title={title} footer={null} onCancel={finish} maskClosable={false}>
+    <Modal open={open} title={title} footer={null} closable={step !== "access"} onCancel={() => finish()} maskClosable={false} width={520}>
       {notice && <Alert className="mb-3" type="warning" showIcon message={notice} />}
       {step === "tools" && (
         <Flex vertical gap={12}>
           <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.tools")}</Typography.Paragraph>
-          {tools.map((id) => (
-            <Checkbox key={id} checked={picked[id]} disabled={!known || busy} onChange={(event) => toggle(id, event.target.checked)}>
-              <span className="inline-flex flex-col">
-                <span>{t(`zdx.label.intro.tool.${id}`)}</span>
-                <Typography.Text type="secondary">{t(`zdx.text.intro.tool.${id}`)}</Typography.Text>
-              </span>
-            </Checkbox>
-          ))}
+          <div role="radiogroup" aria-label={t("zdx.label.intro.tools")} className="flex flex-col gap-2">
+          <div className="grid grid-cols-2 gap-2">
+            {DAILY.map((id) => <ToolCard key={id} id={id} selected={choice === id} onSelect={setChoice} />)}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Typography.Text style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>{t("zdx.label.nav.more")}</Typography.Text>
+            {more.map((id) => <ToolCard key={id} id={id} selected={choice === id} onSelect={setChoice} />)}
+          </div>
+          </div>
           <Flex gap={8} wrap>
-            <Button type="primary" loading={busy} disabled={!known} onClick={() => void applyTools()}>{t("zdx.label.intro.continue")}</Button>
-            <Button type="text" onClick={finish}>{t("zdx.label.intro.later")}</Button>
+            <Button type="primary" loading={busy} disabled={!choice} onClick={() => void applyTools()}>{t("zdx.label.intro.continue")}</Button>
+            <Button type="text" onClick={() => finish()}>{t("zdx.label.intro.later")}</Button>
           </Flex>
         </Flex>
       )}
@@ -176,9 +147,30 @@ export default function FirstRun() {
       {step === "ready" && (
         <Flex vertical gap={12}>
           <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.ready", { shortcut: formatShortcut(shortcut, isApplePlatform()) })}</Typography.Paragraph>
-          <Button type="primary" onClick={finish}>{t("zdx.label.intro.finish")}</Button>
+          <Button type="primary" onClick={() => finish(true)}>{t("zdx.label.intro.finish")}</Button>
         </Flex>
       )}
     </Modal>
+  );
+}
+
+function ToolCard({ id, selected, onSelect }: { id: ToolId; selected: boolean; onSelect: (id: ToolId) => void }) {
+  const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={() => onSelect(id)}
+      className="flex w-full cursor-pointer flex-col gap-1 rounded-xl border-0 px-3 py-3 text-left"
+      style={{
+        background: selected ? token.colorPrimaryBg : token.colorFillQuaternary,
+        boxShadow: `inset 0 0 0 1px ${selected ? token.colorPrimary : token.colorBorder}`,
+      }}
+    >
+      <span className="font-medium" style={{ color: token.colorText }}>{t(`zdx.label.intro.tool.${id}`)}</span>
+      <Typography.Text type="secondary">{t(`zdx.text.intro.tool.${id}`)}</Typography.Text>
+    </button>
   );
 }

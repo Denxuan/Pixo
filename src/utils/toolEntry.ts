@@ -15,5 +15,5 @@ export function homeForTools(flags: ToolAvailability, hostOs: string | null): st
   if (flags.ssh) return "/ssh";
   if (flags.docker) return "/docker";
   if (hostOs === "macos" && flags.brew) return "/brew";
-  return "/settings";
+  return "/clipboard";
 }

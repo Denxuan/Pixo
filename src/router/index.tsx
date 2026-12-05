@@ -65,7 +65,7 @@ export default function AppRouter() {
           <Route path="/ssh" element={<SshPage />} />
           <Route path="/docker" element={<DockerPage />} />
           <Route path="/brew" element={<BrewPage />} />
-          <Route path="/clipboard/settings" element={<Navigate to="/settings/clipboard" replace />} />
+          <Route path="/clipboard/settings" element={<Navigate to="/clipboard" replace state={{ openSettings: true }} />} />
           <Route path="/settings/:section?" element={<SystemSettingsPage />} />
           <Route path="*" element={<HomeRedirect />} />
         </Route>

@@ -13,6 +13,10 @@
         "title": "Language"
       },
       "nav": {
+        "daily": "Daily",
+        "more": "More",
+        "moreActions": "More actions",
+        "toolOff": "{{name}} (off)",
         "tools": "Tools",
         "settings": "Settings",
         "clipboard": "Clipboard",
@@ -630,8 +634,8 @@
         "sessionRestart": "Open again"
       },
       "intro": {
-        "title": "Choose the tools to keep",
-        "tools": "Choose the tools to keep",
+        "title": "Which tool first",
+        "tools": "Which tool first",
         "access": "System permissions",
         "ready": "Open it from search",
         "continue": "Continue",
@@ -664,7 +668,8 @@
     },
     "text": {
       "app": {
-        "tagline": "Desktop tools on this computer",
+        "tagline": "Clipboard and screenshots stay here",
+        "opening": "Opening.",
         "local": "Tools and data stay on this device"
       },
       "launcher": {
@@ -682,7 +687,7 @@
         "panel": "Open the quick panel",
         "pause": "Pause clipboard history",
         "resume": "Resume clipboard history",
-        "settings": "Theme, tool switches, and shortcuts",
+        "settings": "Theme, startup, and shortcuts",
         "data": "Where data lives, retention, and export",
         "brew": "Open installed Homebrew packages"
       },
@@ -716,6 +721,8 @@
         "loading": "Loading history.",
         "copied": "Copied",
         "pasted": "Pasted",
+        "clickPaste": "Click to paste",
+        "clickCopy": "Click to copy",
         "stuck": "Pinned on screen.",
         "panelHint": "Copied. You can paste it now.",
         "panelHelp": "Arrow keys choose an item. Enter copies and closes. {{option}}+Enter pastes it back. {{option}}+Shift+Enter pastes plain text. {{command}}+number copies that item, and {{option}}+number pastes it. {{pin}} pins it and assigns a shortcut that copies it while search is empty. {{remove}} deletes it. Esc closes the panel.",
@@ -726,7 +733,7 @@
         "enableTitle": "Turn on clipboard history",
         "enableBody": "Pixo stores copied text, images, and file paths locally, and skips content the system marks as sensitive. You can pause, delete, or clear it at any time.",
         "disableTitle": "Turn off clipboard history",
-        "disableBody": "New copies stop being recorded, and the sidebar entry is hidden. Existing items stay, and you can turn history on again at any time.",
+        "disableBody": "New copies stop being recorded. The sidebar entry stays and shows as off. Existing items stay, and you can turn history on again at any time.",
         "deletedUndo": "This item was deleted.",
         "storagePath": "Stored in {{path}}",
         "cleared": "Unpinned items were cleared. Pinned items remain.",
@@ -809,10 +816,10 @@
         "updateError": "Could not reach GitHub to check for updates.",
         "error": "Could not update the setting. Check system permissions and the menu bar icon, then try again.",
         "desktopOnly": "These settings are only available in the Pixo desktop app.",
-        "sectionGeneral": "Theme, language, which tools stay, and how Pixo starts.",
+        "sectionGeneral": "Theme, language, and how Pixo starts.",
         "sectionData": "Clipboard history, screenshots, and connections stay on this computer.",
-        "toolOn": "On. It appears in the sidebar.",
-        "toolOff": "Off. It stays out of the sidebar. These settings are kept.",
+        "toolOn": "On. Turning it off marks the sidebar entry as off.",
+        "toolOff": "Off. The sidebar entry stays and shows as off. These settings are kept.",
         "dataFailed": "That step did not finish. Try again.",
         "dataClipboard": "Unpinned items are kept up to {{count}}, for {{days}} days. Pinned items stay until you unpin or delete them.",
         "dataClipboardKeep": "Unpinned items are kept up to {{count}}, with no age limit. Pinned items stay until you unpin or delete them.",
@@ -884,7 +891,7 @@
         "enableTitle": "Turn on screenshots",
         "enableBody": "You can then capture an area, scroll a long image, extract text, or record the screen. Images and recordings stay on this computer.",
         "disableTitle": "Turn off screenshots",
-        "disableBody": "New captures and recordings stop, and the sidebar entry is hidden. Saved files stay, and you can turn screenshots on again at any time.",
+        "disableBody": "New captures and recordings stop. The sidebar entry stays and shows as off. Saved files stay, and you can turn screenshots on again at any time.",
         "recordLater": "After you start a capture, choose Record at the top. When the selection is done, pick a format in the selection and start. Download puts the file in your save folder. Close discards it.",
         "recordEntry": "After you start a capture, choose Record at the top. When the selection is done, pick a format in the selection and start. Download puts the file in your save folder. Close discards it.",
         "recordHint": "Select the area to record. Then choose the format and pointer effect inside the selection.",
@@ -942,8 +949,8 @@
         }
       },
       "intro": {
-        "tools": "These tools start off. The ones you check turn on now. The others stay off. Data stays on this computer.",
-        "access": "Pixo asks only for the permissions those tools need. You turn each switch on yourself.",
+        "tools": "Pick one tool to start with. The others can be turned on later from their own pages. Data stays on this computer.",
+        "access": "This step only covers the permissions for the tool you picked. You turn each switch on yourself.",
         "ready": "Press {{shortcut}} to open search. It finds history and hosts, and it can start a screenshot or pause the clipboard.",
         "needScreen": "Screen recording is still off. Allow Pixo before a screenshot or recording can start.",
         "actionFailed": "That step did not finish. Read the message above and try again.",
@@ -965,7 +972,7 @@
         "enableTitle": "Turn on SSH",
         "enableBody": "Connections go only to hosts you add. Passwords and key passphrases are asked each time unless you choose to keep them in the system keychain. The first connection asks you to confirm the host fingerprint, and a changed fingerprint blocks the connection.",
         "disableTitle": "Turn off SSH",
-        "disableBody": "Open sessions will disconnect, and the sidebar entry will be hidden. You can turn SSH on again at any time.",
+        "disableBody": "Open sessions will disconnect. The sidebar entry stays and shows as off. You can turn SSH on again at any time.",
         "disabled": "SSH is turned off.",
         "desktopOnly": "SSH is available in the Pixo desktop app.",
         "emptyHosts": "No hosts yet",
@@ -1125,7 +1132,7 @@
         "enableTitle": "Turn on Docker?",
         "enableBody": "You can then connect to a local or remote engine and view containers, images, and networks. Connections stay on this computer.",
         "disableTitle": "Turn off Docker?",
-        "disableBody": "This disconnects open engines and hides the sidebar entry. Saved connections are kept, and you can turn Docker on again at any time.",
+        "disableBody": "This disconnects open engines. The sidebar entry stays and shows as off. Saved connections are kept, and you can turn Docker on again at any time.",
         "desktopOnly": "Docker is available in the Pixo desktop app.",
         "emptyEndpoints": "No connections yet. Detect a local socket, or import Docker contexts you already have.",
         "trayEmpty": "No connections yet",
@@ -1174,7 +1181,7 @@
         "pruneImagesDone": "Removed {{count}} images.",
         "pruneImagesSkipped": "{{count}} stayed because another image still depends on them.",
         "checkingUpdates": "Checking image versions.",
-        "imageUpdatesHelp": "When this is on, opening the image list checks the registry for a newer version and can upgrade it when no container is using it.",
+        "imageUpdatesHelp": "When this is on, connecting checks the registry in the background and keeps the result until that connection ends. An image can be upgraded when no container is using it.",
         "updateAvailable": "Update available",
         "updateCurrent": "Up to date",
         "updateUnknown": "Could not check",
@@ -1287,7 +1294,7 @@
         "enableTitle": "Turn on Homebrew",
         "enableBody": "Pixo reads the Homebrew already on this Mac, lists what is installed, and installs, updates, or uninstalls only after you confirm. The list is not uploaded.",
         "disableTitle": "Turn off Homebrew",
-        "disableBody": "Hides the entry and the menu bar item. A Homebrew action already running will finish.",
+        "disableBody": "The sidebar entry stays and shows as off, and the menu bar item is hidden. A Homebrew action already running will finish.",
         "passwordPrompt": "Pixo needs your password so Homebrew can finish this change.",
         "phase": {
           "reading": "Reading the Homebrew directories on this Mac.",

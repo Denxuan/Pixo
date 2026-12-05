@@ -41,7 +41,7 @@ type Palette = {
   notifyWarning: string;
 };
 
-export const ACCENT = "#1677FF";
+export const ACCENT = "#2457C5";
 
 const CRAYON = {
   primary: ACCENT,
@@ -63,8 +63,8 @@ const LIGHT: Palette = {
   card: "#FFFFFF",
   stroke: "#D5CBBC",
   strokeSoft: "#E4DCD0",
-  slider: "#0958D9",
-  progressRemaining: "#BAE0FF",
+  slider: "#2457C5",
+  progressRemaining: "#D6E2F7",
   tooltipBg: "rgba(36, 31, 27, 0.92)",
   selectedBg: "#FFFFFF",
   selectedText: "#241F1B",
@@ -87,8 +87,8 @@ const DARK: Palette = {
   card: "#26221E",
   stroke: "#3F382F",
   strokeSoft: "#2E2924",
-  slider: "#69B1FF",
-  progressRemaining: "#15325B",
+  slider: "#8FB4F0",
+  progressRemaining: "#1C3358",
   tooltipBg: "rgba(20, 18, 16, 0.96)",
   selectedBg: "#312C27",
   selectedText: "#EDE6DA",

@@ -1,5 +1,6 @@
 import { SshRequestError, sshAnswer, sshDeleteHost, sshDisconnect, sshHostKeyDecide, sshHosts, sshSetEnabled, sshStatus } from "@/api/ssh";
 import Page from "@/components/Page";
+import ToolState from "@/components/ToolState";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import HostForm from "@/components/ssh/HostForm";
 import HostList from "@/components/ssh/HostList";
@@ -24,11 +25,16 @@ type OpenTab = {
   suspended: boolean;
 };
 
-function sessionDot(phase: string) {
-  if (phase === "ready") return "inline-block h-1.5 w-1.5 rounded-full bg-green-500";
-  if (phase === "closed") return "inline-block h-1.5 w-1.5 rounded-full bg-red-400";
-  if (phase === "idle") return "inline-block h-1.5 w-1.5 rounded-full bg-neutral-400";
-  return "inline-block h-1.5 w-1.5 rounded-full bg-amber-400";
+function SessionDot({ phase }: { phase: string }) {
+  const { token } = antdTheme.useToken();
+  const color = phase === "ready"
+    ? token.colorSuccess
+    : phase === "closed"
+      ? token.colorError
+      : phase === "idle"
+        ? token.colorTextQuaternary
+        : token.colorWarning;
+  return <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: color }} />;
 }
 
 let tabSerial = 0;
@@ -145,6 +151,13 @@ export default function SshPage() {
 
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const state = location.state as { openSettings?: boolean; hostId?: number } | null;
+    if (!state?.openSettings) return;
+    setSettingsOpen(true);
+    navigate("/ssh", { replace: true, state: state.hostId ? { hostId: state.hostId } : null });
+  }, [location.state, navigate]);
   const launchedHost = useRef<number | null>(null);
 
   function connect(host: SshHost, fresh = false) {
@@ -273,13 +286,13 @@ export default function SshPage() {
     return <Page title={t("zdx.label.ssh.title")}><Alert type="info" showIcon message={t("zdx.text.ssh.desktopOnly")} /></Page>;
   }
   if (enabled === null) {
-    return <Page title={t("zdx.label.ssh.title")}><Spin /></Page>;
+    return <Page title={t("zdx.label.ssh.title")} description={t("zdx.text.ssh.description")}><ToolState loading description={t("zdx.text.app.opening")} /></Page>;
   }
   if (!enabled) {
     return (
-      <Page title={t("zdx.label.ssh.title")} description={t("zdx.text.ssh.description")} extra={<Button type="primary" onClick={enable}>{t("zdx.label.ssh.enable")}</Button>}>
+      <Page title={t("zdx.label.ssh.title")} description={t("zdx.text.ssh.description")}>
         {error && <Alert type="error" showIcon message={error} />}
-        <Alert type="info" showIcon message={t("zdx.text.ssh.disabled")} />
+        <ToolState description={t("zdx.text.ssh.disabled")} action={<Button type="primary" onClick={enable}>{t("zdx.label.ssh.enable")}</Button>} />
       </Page>
     );
   }
@@ -306,8 +319,8 @@ export default function SshPage() {
           <>
             {error && <Alert className="m-3" type="error" showIcon message={error} />}
             {tabs.length === 0 ? (
-              <div className="flex flex-1 items-center justify-center">
-                <Empty description={t("zdx.text.ssh.noSession")} />
+              <div className="flex flex-1 items-center justify-center px-6">
+                <Typography.Text type="secondary">{t("zdx.text.ssh.noSession")}</Typography.Text>
               </div>
             ) : (
               <div
@@ -351,7 +364,7 @@ export default function SshPage() {
                     key: tab.key,
                     label: (
                       <span className="inline-flex items-center gap-2">
-                        <span className={sessionDot(tab.phase)} />
+                        <SessionDot phase={tab.phase} />
                         {tab.host.name}
                       </span>
                     ),

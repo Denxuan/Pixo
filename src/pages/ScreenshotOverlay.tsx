@@ -1983,7 +1983,7 @@ export default function ScreenshotOverlay() {
               />
             </div>
           )}
-          <div ref={toolbarRef} role="toolbar" aria-label={t("zdx.label.screenshot.tools")} className="flex items-center gap-0.5 rounded-xl px-1.5" style={{ height: 44, background: "rgba(32, 32, 32, 0.96)", boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)" }} onKeyDown={moveToolbarFocus}>
+          <div ref={toolbarRef} role="toolbar" aria-label={t("zdx.label.screenshot.tools")} className="flex items-center gap-0.5 px-1.5" style={{ height: 44, borderRadius: 12, background: "rgba(28, 24, 20, 0.96)", border: "1px solid rgba(237, 230, 218, 0.14)", boxShadow: "0 10px 28px rgba(20, 16, 12, 0.35)" }} onKeyDown={moveToolbarFocus}>
             <button
               type="button"
               aria-label={t("zdx.label.screenshot.dragToolbar")}
@@ -2015,7 +2015,7 @@ export default function ScreenshotOverlay() {
       )}
       {!pinned && !libraryEdit && (
         <div className="absolute top-12 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2" data-shot-ui="true" onMouseDown={(event) => event.preventDefault()}>
-          <div role="group" aria-label={t("zdx.label.screenshot.mode")} className="flex items-center gap-1 rounded-lg p-1" style={{ background: "rgba(28, 28, 28, 0.92)" }}>
+          <div role="group" aria-label={t("zdx.label.screenshot.mode")} className="flex items-center gap-1 p-1" style={{ borderRadius: 12, background: "rgba(28, 24, 20, 0.94)", border: "1px solid rgba(237, 230, 218, 0.14)" }}>
             <ChoiceButton label={t("zdx.label.screenshot.modeCapture")} pressed={shotMode === "capture"} onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); chooseShotMode("capture"); }} />
             <ChoiceButton label={t("zdx.label.screenshot.modeRecord")} pressed={shotMode === "record"} onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); chooseShotMode("record"); }} />
             <ChoiceButton label={t("zdx.label.screenshot.modeScroll")} pressed={shotMode === "scroll"} onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); chooseShotMode("scroll"); }} />
@@ -2039,8 +2039,8 @@ export default function ScreenshotOverlay() {
           aria-labelledby="ocr-result-title"
           data-shot-ui="true"
           data-ocr-dialog="true"
-          className="absolute top-1/2 left-1/2 z-50 flex w-[480px] max-w-[80%] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl p-4"
-          style={{ background: "rgba(28, 28, 28, 0.96)" }}
+          className="absolute top-1/2 left-1/2 z-50 flex w-[480px] max-w-[80%] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 p-4"
+          style={{ borderRadius: 12, background: "rgba(28, 24, 20, 0.96)", border: "1px solid rgba(237, 230, 218, 0.14)" }}
           onMouseDown={(event) => {
             const clicked = event.target as HTMLElement;
             if (clicked.closest("[data-ocr-text], button")) return;
