@@ -65,7 +65,7 @@ test("release assets are named by system, architecture, and version", () => {
     ["pixo_0.1.36_amd64.deb", "linux", "amd64", "deb", "pixo-linux-amd64-0.1.36.deb"],
     ["pixo_0.1.36_amd64.AppImage", "linux", "amd64", "AppImage", "pixo-linux-amd64-0.1.36.AppImage"],
     ["pixo_0.1.36_arm64.deb", "linux", "arm64", "deb", "pixo-linux-arm64-0.1.36.deb"],
-    ["pixo_0.1.36_arm64.AppImage", "linux", "arm64", "AppImage", "pixo-linux-arm64-0.1.36.AppImage"],
+    ["pixo_0.1.36_aarch64.AppImage", "linux", "arm64", "AppImage", "pixo-linux-arm64-0.1.36.AppImage"],
     ["pixo_0.1.36_x64-setup.exe", "windows", "x64", "exe", "pixo-windows-x64-0.1.36.exe"],
     ["pixo_0.1.36_x64_en-US.msi", "windows", "x64", "msi", "pixo-windows-x64-0.1.36.msi"],
     ["pixo_0.1.36_arm64-setup.exe", "windows", "arm64", "exe", "pixo-windows-arm64-0.1.36.exe"],
@@ -82,7 +82,9 @@ test("release assets are named by system, architecture, and version", () => {
       mkdirSync(bundle, { recursive: true });
       writeFileSync(join(bundle, source), source);
       if (system === "linux") {
-        const sibling = ext === "deb" ? source.replace(".deb", ".AppImage") : source.replace(".AppImage", ".deb");
+        const sibling = source.endsWith(".deb")
+          ? source.replace(/_(amd64|arm64)\.deb$/, (_, bundleArch) => `_${bundleArch === "arm64" ? "aarch64" : bundleArch}.AppImage`)
+          : source.replace(/_(amd64|aarch64)\.AppImage$/, (_, bundleArch) => `_${bundleArch === "aarch64" ? "arm64" : bundleArch}.deb`);
         writeFileSync(join(bundle, sibling), sibling);
       }
       if (system === "windows") {
@@ -123,9 +125,9 @@ test("release assets are named by system, architecture, and version", () => {
 
     const unknown = join(root, "unknown");
     mkdirSync(unknown);
-    writeFileSync(join(unknown, "pixo_0.1.36_aarch64.AppImage"), "image");
+    writeFileSync(join(unknown, "pixo_0.1.36_riscv64.AppImage"), "image");
     writeFileSync(join(unknown, "pixo_0.1.36_arm64.deb"), "deb");
-    assert.throws(() => collectReleaseAssets({ system: "linux", arch: "arm64", version: "0.1.36", bundle: unknown, out: join(unknown, "out") }), /Unrecognized bundle files: pixo_0\.1\.36_aarch64\.AppImage/);
+    assert.throws(() => collectReleaseAssets({ system: "linux", arch: "arm64", version: "0.1.36", bundle: unknown, out: join(unknown, "out") }), /Unrecognized bundle files: pixo_0\.1\.36_riscv64\.AppImage/);
 
     const release = join(root, "release");
     mkdirSync(release);

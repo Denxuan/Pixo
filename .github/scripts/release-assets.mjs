@@ -6,13 +6,14 @@ const VERSION = String.raw`(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)`;
 
 const BUNDLE_PATTERNS = [
   { system: "linux", ext: "deb", re: new RegExp(String.raw`^pixo_(?<version>${VERSION})_(?<arch>amd64|arm64)\.deb$`) },
-  { system: "linux", ext: "AppImage", re: new RegExp(String.raw`^pixo_(?<version>${VERSION})_(?<arch>amd64|arm64)\.AppImage$`) },
+  { system: "linux", ext: "AppImage", re: new RegExp(String.raw`^pixo_(?<version>${VERSION})_(?<arch>amd64|arm64|aarch64)\.AppImage$`) },
   { system: "windows", ext: "exe", re: new RegExp(String.raw`^pixo_(?<version>${VERSION})_(?<arch>x64|arm64)-setup\.exe$`) },
   { system: "windows", ext: "msi", re: new RegExp(String.raw`^pixo_(?<version>${VERSION})_(?<arch>x64|arm64)_[A-Za-z0-9-]+\.msi$`) },
   { system: "macos", ext: "dmg", re: new RegExp(String.raw`^pixo_(?<version>${VERSION})_(?<arch>aarch64|x64)\.dmg$`) },
 ];
 
 const RELEASE_ARCH = {
+  linux: { aarch64: "arm64" },
   macos: { aarch64: "arm64", x64: "x64" },
 };
 
