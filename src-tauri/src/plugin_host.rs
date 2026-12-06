@@ -1237,6 +1237,18 @@ fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn allowed_final_url(url: &str) -> bool {
+    if url == CATALOG_URL || url.starts_with(DOWNLOAD_PREFIX) {
+        return true;
+    }
+    let Some(("https", rest)) = url.split_once("://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // GitHub release files redirect from the download URL to this asset host.
+    host == "release-assets.githubusercontent.com" || host == "objects.githubusercontent.com"
+}
+
 fn fetch(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     if url != CATALOG_URL && !url.starts_with(DOWNLOAD_PREFIX) {
         return Err("invalid_url".into());
@@ -1251,10 +1263,7 @@ fn fetch(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
         .call()
         .map_err(|_| "download".to_string())?;
     let final_url = response.get_url().to_string();
-    if url != CATALOG_URL && !final_url.starts_with(DOWNLOAD_PREFIX) {
-        return Err("invalid_url".into());
-    }
-    if url == CATALOG_URL && !final_url.starts_with(DOWNLOAD_PREFIX) && final_url != CATALOG_URL {
+    if !allowed_final_url(&final_url) {
         return Err("invalid_url".into());
     }
     let mut body = Vec::new();
@@ -1361,6 +1370,17 @@ mod tests {
             }]
         })
         .to_string()
+    }
+
+    #[test]
+    fn github_release_asset_host_is_an_allowed_download_target() {
+        assert!(super::allowed_final_url(super::CATALOG_URL));
+        assert!(super::allowed_final_url("https://github.com/Denxuan/Pixo/releases/download/v1.0.0/plugins.json"));
+        assert!(super::allowed_final_url("https://release-assets.githubusercontent.com/github-production-release-asset/1?sig=abc"));
+        assert!(super::allowed_final_url("https://objects.githubusercontent.com/github-production-release-asset/1"));
+        assert!(!super::allowed_final_url("https://example.com/plugins.json"));
+        assert!(!super::allowed_final_url("http://release-assets.githubusercontent.com/x"));
+        assert!(!super::allowed_final_url("https://release-assets.githubusercontent.com.evil.com/x"));
     }
 
     #[test]
