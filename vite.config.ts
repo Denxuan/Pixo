@@ -128,7 +128,7 @@ export default defineConfig(() => ({
   resolve: { tsconfigPaths: true },
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
+    include: ["tests/**/*.test.ts", "plugins/**/*.test.ts"],
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

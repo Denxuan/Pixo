@@ -1,0 +1,82 @@
+import { invoke } from "@tauri-apps/api/core";
+
+import { isDesktop } from "@/utils/desktop";
+
+export type CatalogEntry = {
+  id: string;
+  version: string;
+  order: number;
+  name: string;
+  description: string;
+  permissions: string[];
+  process: string[];
+  url: string;
+  sha256: string;
+};
+
+export type InstalledPlugin = {
+  id: string;
+  version: string;
+  order: number;
+  name: string;
+  description: string;
+  permissions: string[];
+  process: string[];
+  route: string;
+  navGroup: string;
+  uiPath: string;
+  ready: boolean;
+};
+
+export type PluginUiModule = {
+  register?: (host: PluginUiHost) => unknown;
+};
+
+export type PluginUiHost = {
+  React: typeof import("react");
+  call: <T = unknown>(command: string, payload?: unknown) => Promise<T>;
+  listen: (event: string, handler: (payload: unknown) => void) => Promise<() => void>;
+  t: (key: string, options?: Record<string, unknown>) => string;
+  navigate: (path: string) => void;
+  i18n: {
+    addResourceBundle: (language: string, namespace: string, resources: object, deep?: boolean, overwrite?: boolean) => void;
+  };
+};
+
+let installedRequest: { language: string; promise: Promise<InstalledPlugin[]> } | null = null;
+
+export function invalidatePluginInstalled() {
+  installedRequest = null;
+}
+
+export function pluginCatalog(language: string) {
+  if (!isDesktop()) return Promise.resolve([] as CatalogEntry[]);
+  return invoke<CatalogEntry[]>("plugin_catalog", { language });
+}
+
+export function pluginInstalled(language: string) {
+  if (!isDesktop()) return Promise.resolve([] as InstalledPlugin[]);
+  if (installedRequest?.language === language) return installedRequest.promise;
+  const promise = invoke<InstalledPlugin[]>("plugin_installed", { language }).catch((error: unknown) => {
+    if (installedRequest?.promise === promise) installedRequest = null;
+    throw error;
+  });
+  installedRequest = { language, promise };
+  return promise;
+}
+
+export function pluginCall<T>(id: string, command: string, payload?: unknown) {
+  return invoke<T>("plugin_call", { id, command, payload: payload ?? null });
+}
+
+export function pluginUiSource(id: string) {
+  return invoke<string | null>("plugin_ui", { id });
+}
+
+export function pluginInstall(id: string, language: string) {
+  return invoke<InstalledPlugin>("plugin_install", { id, language });
+}
+
+export function pluginRemove(id: string) {
+  return invoke<void>("plugin_remove", { id });
+}

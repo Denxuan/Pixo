@@ -17,16 +17,19 @@ export type UpdateStatus = {
 export const checkForUpdate = () => invoke<UpdateStatus>("system_check_update");
 export const systemHostOs = () => invoke<string>("system_host_os");
 
+export type ToolData = {
+  id: string;
+  dbPath: string;
+  linkCount: number;
+};
+
 export type DataProfile = {
   appDataDir: string;
   clipboardDb: string;
   screenshotLibrary: string;
   screenshotSaveDir: string;
-  sshDb: string;
-  dockerDb: string;
+  tools: ToolData[];
   recording: boolean;
-  sshSessions: number;
-  dockerLinks: number;
 };
 
 export function dataProfile() {

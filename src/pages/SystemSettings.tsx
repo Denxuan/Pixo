@@ -2,12 +2,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { clipboardStatus } from "@/api/clipboard";
 import { screenshotStatus } from "@/api/screenshot";
-import { sshStatus } from "@/api/ssh";
 import { getAutostart, setAutostart, setBackground, setLauncherShortcut, setTrayIcon } from "@/api/system";
 import ShortcutField from "@/components/clipboard/ShortcutField";
+import { usePluginSurfaces } from "@/hooks/usePluginSurfaces";
 import type { ClipboardStatus } from "@/types/clipboard";
 import type { ShotStatus } from "@/types/screenshot";
-import type { SshStatus } from "@/types/ssh";
 import { clipboardReasonText } from "@/utils/clipboardMessage";
 import { screenshotReasonText } from "@/utils/screenshotMessage";
 import { isApplePlatform } from "@/utils/shortcut";
@@ -15,6 +14,7 @@ import { TRAY_ICONS, TrayMarkGlyph, type TrayIconId } from "@/components/icons/T
 import Page from "@/components/Page";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import DataSettingsPage from "@/pages/DataSettings";
+import { plugins } from "@/plugins/registry";
 import { useSettingsStore, useTrayIcon, type Language, type ThemeMode } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { isDesktop } from "@/utils/desktop";
@@ -78,16 +78,15 @@ function LauncherShortcut() {
 
 function SessionCapabilities({ desktop }: { desktop: boolean }) {
   const { t } = useTranslation();
+  const surfaces = usePluginSurfaces();
   const [clipboard, setClipboard] = useState<ClipboardStatus | null>(null);
   const [screenshot, setScreenshot] = useState<ShotStatus | null>(null);
-  const [ssh, setSsh] = useState<SshStatus | null>(null);
 
   useEffect(() => {
     if (!desktop) return;
     let alive = true;
     void clipboardStatus().then((current) => { if (alive) setClipboard(current); }).catch(() => undefined);
     void screenshotStatus().then((current) => { if (alive) setScreenshot(current); }).catch(() => undefined);
-    void sshStatus().then((current) => { if (alive) setSsh(current); }).catch(() => undefined);
     return () => { alive = false; };
   }, [desktop]);
 
@@ -98,9 +97,6 @@ function SessionCapabilities({ desktop }: { desktop: boolean }) {
   const screenshotLines = screenshot
     ? [screenshot.canCapture ? t("zdx.text.system.canCapture") : t("zdx.text.system.cannotCapture"), screenshot.canOcr ? t("zdx.text.system.canOcr") : t("zdx.text.system.cannotOcr"), screenshot.canRecord ? t("zdx.text.system.canRecord") : t("zdx.text.system.cannotRecord"), screenshotReasonText(t, screenshot.captureReason)].filter(Boolean)
     : [pending];
-  const sshLines = ssh
-    ? [ssh.keyringAvailable ? t("zdx.text.system.keyringOn") : t("zdx.text.system.keyringOff"), ssh.agentAvailable ? t("zdx.text.system.agentOn") : t("zdx.text.system.agentOff")]
-    : [pending];
 
   const { token } = antdTheme.useToken();
   return (
@@ -110,7 +106,10 @@ function SessionCapabilities({ desktop }: { desktop: boolean }) {
         <SettingGroup>
           <SettingRow label={t("zdx.label.system.clipboardFeature")} description={<CapabilityLines lines={desktop ? clipboardLines : [t("zdx.text.system.desktopOnly")]} />} />
           <SettingRow label={t("zdx.label.system.screenshotFeature")} description={<CapabilityLines lines={desktop ? screenshotLines : [t("zdx.text.system.desktopOnly")]} />} />
-          <SettingRow label={t("zdx.label.system.sshFeature")} description={<CapabilityLines lines={desktop ? sshLines : [t("zdx.text.system.desktopOnly")]} />} />
+          {surfaces.map((surface) => {
+            const Capability = surface.capability;
+            return Capability ? <Capability key={surface.id} desktop={desktop} /> : null;
+          })}
         </SettingGroup>
       </div>
     </details>
@@ -252,11 +251,11 @@ export default function SystemSettingsPage() {
   const toolPath: Record<string, string> = {
     "/settings/clipboard": "/clipboard",
     "/settings/screenshot": "/screenshot",
-    "/settings/ssh": "/ssh",
-    "/settings/docker": "/docker",
-    "/settings/brew": "/brew",
+    ...Object.fromEntries(plugins.map((plugin) => [`/settings/${plugin.id}`, plugin.route])),
   };
-  const redirect = toolPath[location.pathname];
+  const named = location.pathname.match(/^\/settings\/([a-z0-9-]+)$/);
+  const pluginRedirect = named && !["data", "clipboard", "screenshot", "plugins"].includes(named[1]) ? `/${named[1]}` : undefined;
+  const redirect = toolPath[location.pathname] ?? pluginRedirect;
   const section = location.pathname === "/settings/data" ? "data" : "general";
   const heading = section === "data"
     ? { title: t("zdx.label.system.data"), description: t("zdx.text.system.sectionData") }
@@ -286,6 +285,7 @@ export default function SystemSettingsPage() {
     finally { setBusy(false); }
   }
 
+  if (location.pathname === "/settings/plugins") return <Navigate to="/plugins" replace />;
   if (redirect) return <Navigate to={redirect} replace state={{ openSettings: true }} />;
 
   return (

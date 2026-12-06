@@ -1,16 +1,14 @@
 import { clipboardStatus } from "@/api/clipboard";
-import { dockerStatus } from "@/api/docker";
-import { brewStatus } from "@/api/brew";
 import { screenshotGetSettings } from "@/api/screenshot";
-import { sshStatus } from "@/api/ssh";
 import { systemHostOs } from "@/api/system";
 import AppShell from "@/layout/AppShell";
-import BrewPage from "@/pages/Brew";
 import ClipboardPage from "@/pages/Clipboard";
-import DockerPage from "@/pages/Docker";
+import PluginSettings from "@/pages/PluginSettings";
 import ScreenshotPage from "@/pages/Screenshot";
-import SshPage from "@/pages/Ssh";
 import SystemSettingsPage from "@/pages/SystemSettings";
+import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
+import InstalledPluginPage from "@/pages/InstalledPlugin";
+import { plugins, pluginsFor } from "@/plugins/registry";
 import { isDesktop } from "@/utils/desktop";
 import { homeForTools } from "@/utils/toolEntry";
 
@@ -27,21 +25,22 @@ function HomeRedirect() {
     }
     void systemHostOs()
       .then(async (host) => {
-        const [clipboard, screenshot, ssh, docker] = await Promise.all([
+        const [clipboard, screenshot] = await Promise.all([
           clipboardStatus(),
           screenshotGetSettings(),
-          sshStatus(),
-          dockerStatus(),
         ]);
-        const brew = host === "macos" ? await brewStatus().catch(() => ({ enabled: false })) : null;
+        const available = pluginsFor(host);
+        const pluginHomes = await Promise.all(available.map(async (plugin) => ({
+          platforms: plugin.platforms,
+          route: plugin.route,
+          order: plugin.order,
+          enabled: (await plugin.status()).enabled,
+        })));
         if (!alive) return;
         navigate(homeForTools({
           clipboard: clipboard.enabled,
           screenshot: screenshot.enabled,
-          ssh: ssh.enabled,
-          docker: docker.enabled,
-          brew: host === "macos" ? (brew?.enabled ?? false) : null,
-        }, host) ?? "/settings", { replace: true });
+        }, pluginHomes, host) ?? "/settings", { replace: true });
       })
       .catch(() => {
         if (alive) navigate("/settings", { replace: true });
@@ -55,6 +54,7 @@ function HomeRedirect() {
 }
 
 export default function AppRouter() {
+  const installed = useInstalledPlugins();
   return (
     <HashRouter>
       <Routes>
@@ -62,9 +62,9 @@ export default function AppRouter() {
           <Route index element={<HomeRedirect />} />
           <Route path="/clipboard" element={<ClipboardPage />} />
           <Route path="/screenshot" element={<ScreenshotPage />} />
-          <Route path="/ssh" element={<SshPage />} />
-          <Route path="/docker" element={<DockerPage />} />
-          <Route path="/brew" element={<BrewPage />} />
+          <Route path="/plugins" element={<PluginSettings />} />
+          {plugins.map((plugin) => <Route key={plugin.id} path={plugin.route} element={<plugin.Page />} />)}
+          {installed.map((plugin) => <Route key={plugin.id} path={plugin.route} element={<InstalledPluginPage plugin={plugin} />} />)}
           <Route path="/clipboard/settings" element={<Navigate to="/clipboard" replace state={{ openSettings: true }} />} />
           <Route path="/settings/:section?" element={<SystemSettingsPage />} />
           <Route path="*" element={<HomeRedirect />} />

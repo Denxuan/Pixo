@@ -1,21 +1,28 @@
 import { clipboardSetEnabled } from "@/api/clipboard";
-import { dockerSetEnabled } from "@/api/docker";
-import { brewSetEnabled } from "@/api/brew";
 import { permissionsOpen, permissionsPrepare, permissionsStatus, type SystemPermission } from "@/api/permissions";
+import { pluginsFor } from "@/plugins/registry";
 import { ScreenshotRequestError, openScreenRecordingSettings, screenshotRequestAccess, screenshotSetEnabled, screenshotStatus } from "@/api/screenshot";
-import { sshSetEnabled } from "@/api/ssh";
 import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
 import { holdPermissionPrompt } from "@/utils/permissionGate";
 import { useHostOs } from "@/hooks/useHostOs";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
+import { arrangeSidebar } from "@/utils/navPlace";
 
-type ToolId = "clipboard" | "screenshot" | "ssh" | "docker" | "brew";
 type Step = "tools" | "access" | "ready";
 
-const DAILY: ToolId[] = ["clipboard", "screenshot"];
-const MORE: ToolId[] = ["ssh", "docker"];
+type ToolCardModel = {
+  id: string;
+  titleKey: string;
+  bodyKey: string;
+  enable: () => Promise<unknown>;
+};
+
+const DAILY: ToolCardModel[] = [
+  { id: "clipboard", titleKey: "zdx.label.intro.tool.clipboard", bodyKey: "zdx.text.intro.tool.clipboard", enable: () => clipboardSetEnabled(true) },
+  { id: "screenshot", titleKey: "zdx.label.intro.tool.screenshot", bodyKey: "zdx.text.intro.tool.screenshot", enable: () => screenshotSetEnabled(true) },
+];
 
 export default function FirstRun() {
   const { t } = useTranslation();
@@ -30,14 +37,23 @@ export default function FirstRun() {
     () => true,
   );
   const [step, setStep] = useState<Step>("tools");
-  const [choice, setChoice] = useState<ToolId | null>(null);
+  const [choice, setChoice] = useState<string | null>(null);
   const [missing, setMissing] = useState<SystemPermission["id"][]>([]);
   const [screenMissing, setScreenMissing] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const desktop = isDesktop();
   const hostOs = useHostOs();
-  const more: ToolId[] = hostOs === "macos" ? [...MORE, "brew"] : MORE;
+  const introducedPlugins = arrangeSidebar(pluginsFor(hostOs).map((plugin) => ({
+    id: plugin.id,
+    order: plugin.order,
+    group: plugin.firstRun.group,
+    titleKey: plugin.firstRun.titleKey,
+    bodyKey: plugin.firstRun.bodyKey,
+    enable: () => plugin.setEnabled(true),
+  })));
+  const daily = [...DAILY, ...introducedPlugins.common];
+  const more = introducedPlugins.more;
   const open = desktop && hydrated && !introduced;
 
   function finish(go = false) {
@@ -73,11 +89,8 @@ export default function FirstRun() {
     setBusy(true);
     setNotice("");
     try {
-      if (choice === "clipboard") await clipboardSetEnabled(true);
-      if (choice === "screenshot") await screenshotSetEnabled(true);
-      if (choice === "ssh") await sshSetEnabled(true);
-      if (choice === "docker") await dockerSetEnabled(true);
-      if (choice === "brew") await brewSetEnabled(true);
+      const selected = [...daily, ...more].find((tool) => tool.id === choice);
+      if (selected) await selected.enable();
       const blocked = await collectAccess();
       setStep(blocked ? "access" : "ready");
     } catch (error) {
@@ -110,12 +123,14 @@ export default function FirstRun() {
           <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.tools")}</Typography.Paragraph>
           <div role="radiogroup" aria-label={t("zdx.label.intro.tools")} className="flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2">
-            {DAILY.map((id) => <ToolCard key={id} id={id} selected={choice === id} onSelect={setChoice} />)}
+            {daily.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice === tool.id} onSelect={setChoice} />)}
           </div>
-          <div className="flex flex-col gap-2">
-            <Typography.Text style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>{t("zdx.label.nav.more")}</Typography.Text>
-            {more.map((id) => <ToolCard key={id} id={id} selected={choice === id} onSelect={setChoice} />)}
-          </div>
+          {more.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <Typography.Text style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>{t("zdx.label.nav.more")}</Typography.Text>
+              {more.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice === tool.id} onSelect={setChoice} />)}
+            </div>
+          )}
           </div>
           <Flex gap={8} wrap>
             <Button type="primary" loading={busy} disabled={!choice} onClick={() => void applyTools()}>{t("zdx.label.intro.continue")}</Button>
@@ -154,7 +169,7 @@ export default function FirstRun() {
   );
 }
 
-function ToolCard({ id, selected, onSelect }: { id: ToolId; selected: boolean; onSelect: (id: ToolId) => void }) {
+function ToolCard({ tool, selected, onSelect }: { tool: ToolCardModel; selected: boolean; onSelect: (id: string) => void }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   return (
@@ -162,15 +177,15 @@ function ToolCard({ id, selected, onSelect }: { id: ToolId; selected: boolean; o
       type="button"
       role="radio"
       aria-checked={selected}
-      onClick={() => onSelect(id)}
+      onClick={() => onSelect(tool.id)}
       className="flex w-full cursor-pointer flex-col gap-1 rounded-xl border-0 px-3 py-3 text-left"
       style={{
         background: selected ? token.colorPrimaryBg : token.colorFillQuaternary,
         boxShadow: `inset 0 0 0 1px ${selected ? token.colorPrimary : token.colorBorder}`,
       }}
     >
-      <span className="font-medium" style={{ color: token.colorText }}>{t(`zdx.label.intro.tool.${id}`)}</span>
-      <Typography.Text type="secondary">{t(`zdx.text.intro.tool.${id}`)}</Typography.Text>
+      <span className="font-medium" style={{ color: token.colorText }}>{t(tool.titleKey)}</span>
+      <Typography.Text type="secondary">{t(tool.bodyKey)}</Typography.Text>
     </button>
   );
 }

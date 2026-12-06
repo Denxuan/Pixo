@@ -8,7 +8,25 @@
 
     /* Bundler mode */
     "moduleResolution": "bundler",
-    "paths": { "@/*": ["./src/*"] },
+    "paths": {
+      "@/api/ssh": ["./plugins/ssh/ui/api.ts"],
+      "@/types/ssh": ["./plugins/ssh/ui/types.ts"],
+      "@/components/ssh/*": ["./plugins/ssh/ui/components/*"],
+      "@/utils/sshAppearance": ["./plugins/ssh/ui/lib/sshAppearance.ts"],
+      "@/utils/sshMessage": ["./plugins/ssh/ui/lib/sshMessage.ts"],
+      "@/utils/sshTabs": ["./plugins/ssh/ui/lib/sshTabs.ts"],
+      "@/utils/sshSessions": ["./plugins/ssh/ui/lib/sshSessions.ts"],
+      "@/utils/sshTransfer": ["./plugins/ssh/ui/lib/sshTransfer.ts"],
+      "@/utils/sshTerminalKey": ["./plugins/ssh/ui/lib/sshTerminalKey.ts"],
+      "@/utils/sshDrop": ["./plugins/ssh/ui/lib/sshDrop.ts"],
+      "@/utils/sshLayout": ["./plugins/ssh/ui/lib/sshLayout.ts"],
+      "@/utils/sshLinks": ["./plugins/ssh/ui/lib/sshLinks.ts"],
+      "@/utils/sshQuote": ["./plugins/ssh/ui/lib/sshQuote.ts"],
+      "@/utils/sshOutput": ["./plugins/ssh/ui/lib/sshOutput.ts"],
+      "@/stores/sshAppearance": ["./plugins/ssh/ui/lib/sshAppearanceStore.ts"],
+      "@/*": ["./src/*"],
+      "@plugins/*": ["./plugins/*"]
+    },
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -21,6 +39,7 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "tests"],
+  "include": ["src", "tests", "plugins"],
+  "exclude": ["plugins/**/vite.config.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

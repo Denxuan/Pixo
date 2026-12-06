@@ -28,3 +28,7 @@ dist-ssr
 
 # Local agent planning notes
 .planning/
+
+# Plugin build output
+plugins/*/target/
+*.tsbuildinfo

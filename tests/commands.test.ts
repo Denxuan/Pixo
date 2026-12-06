@@ -1,7 +1,7 @@
 import { arrangeLauncherHits, matchCommands, rankLauncherObjects } from "@/commands/registry";
 import { expect, test } from "vitest";
 
-const ready = { query: "", clipboardOn: true, clipboardPaused: false, screenshotOn: true, brewOn: false };
+const ready = { query: "", clipboardOn: true, clipboardPaused: false, screenshotOn: true };
 
 test("an empty search offers actions for tools that are on", () => {
   expect(matchCommands(ready).map((command) => command.id)).toEqual([
@@ -35,13 +35,6 @@ test("settings appear when the query names them", () => {
   expect(matchCommands({ ...ready, query: "设置" }).map((command) => command.id)).toEqual(["settings.open"]);
   expect(matchCommands({ ...ready, query: "privacy" }).map((command) => command.id)).toEqual(["settings.data"]);
   expect(matchCommands({ ...ready, query: "sett" }).map((command) => command.id)).toEqual(["settings.open"]);
-});
-
-test("homebrew appears in search only while the tool is on", () => {
-  expect(matchCommands({ ...ready, brewOn: true }).map((command) => command.id)).toContain("brew.open");
-  expect(matchCommands({ ...ready, brewOn: true, query: "brew" }).map((command) => command.id)).toEqual(["brew.open"]);
-  expect(matchCommands({ ...ready, brewOn: true, query: "软件" }).map((command) => command.id)).toEqual(["brew.open"]);
-  expect(matchCommands({ ...ready, query: "brew" })).toEqual([]);
 });
 
 test("a longer search does not turn into a command", () => {

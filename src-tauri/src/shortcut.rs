@@ -85,14 +85,19 @@ pub fn present_tool(app: &AppHandle, path: &str, host_id: Option<i64>) {
 
 #[tauri::command]
 pub fn launcher_open(app: AppHandle, path: String, host_id: Option<i64>) {
-    let allowed = matches!(
-        path.as_str(),
-        "/clipboard" | "/screenshot" | "/ssh" | "/docker" | "/brew"
-    );
-    if !allowed || (host_id.is_some() && path != "/ssh" && path != "/docker") {
+    let plugin = plugin_route(&app, &path);
+    let allowed = matches!(path.as_str(), "/clipboard" | "/screenshot" | "/plugins") || plugin;
+    if !allowed || (host_id.is_some() && !plugin) {
         return;
     }
     present_tool(&app, &path, host_id);
+}
+
+fn plugin_route(app: &AppHandle, path: &str) -> bool {
+    let Some(id) = path.strip_prefix('/') else {
+        return false;
+    };
+    !id.is_empty() && !id.contains('/') && crate::plugin_host::has_installed(app, id)
 }
 
 pub fn present_main(app: &AppHandle, path: &str, enable: bool) {

@@ -1,0 +1,33 @@
+{
+  "manifestVersion": 1,
+  "name": "brew",
+  "displayName": { "zh-CN": "Homebrew", "en": "Homebrew" },
+  "description": { "zh-CN": "查看、安装和更新本机的 Homebrew 软件", "en": "See, install, and update Homebrew packages on this Mac" },
+  "version": "1.0.0",
+  "order": 30,
+  "engines": { "pixo": "^1.0.0" },
+  "activationEvents": ["onStartupFinished"],
+  "platforms": ["macos"],
+  "main": "libpixo_brew.dylib",
+  "browser": "ui.js",
+  "permissions": ["path:appdata", "opener:allow-open-url"],
+  "process": ["brew", "osascript", "open"],
+  "contributes": {
+    "views": [{ "id": "brew", "group": "more" }],
+    "commands": [
+      { "command": "brew.status", "title": "Status" },
+      { "command": "brew.set_enabled", "title": "Set enabled" },
+      { "command": "brew.snapshot", "title": "Snapshot" },
+      { "command": "brew.cached", "title": "Cached snapshot" },
+      { "command": "brew.check_updates", "title": "Check updates" },
+      { "command": "brew.search", "title": "Search" },
+      { "command": "brew.install", "title": "Install" },
+      { "command": "brew.upgrade", "title": "Upgrade" },
+      { "command": "brew.upgrade_all", "title": "Upgrade all" },
+      { "command": "brew.uninstall", "title": "Uninstall" },
+      { "command": "brew.pin", "title": "Pin" },
+      { "command": "brew.open", "title": "Open" }
+    ],
+    "events": ["brew.enabled", "brew.snapshot"]
+  }
+}

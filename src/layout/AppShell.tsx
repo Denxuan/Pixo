@@ -1,18 +1,18 @@
 import { listen } from "@tauri-apps/api/event";
 
 import { clipboardStatus, takeClipboardMainRequest } from "@/api/clipboard";
-import { brewStatus } from "@/api/brew";
-import { dockerStatus } from "@/api/docker";
 import { screenshotGetSettings } from "@/api/screenshot";
-import { sshStatus } from "@/api/ssh";
 import FirstRun from "@/components/FirstRun";
 import Launcher from "@/components/Launcher";
 import PermissionPrompt from "@/components/PermissionPrompt";
 import UpdatePrompt from "@/components/UpdatePrompt";
 import type { ClipboardStatus } from "@/types/clipboard";
 import Kbd from "@/components/Kbd";
+import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
+import { plugins, pluginsFor } from "@/plugins/registry";
 import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
+import { arrangeSidebar } from "@/utils/navPlace";
 import { useHostOs } from "@/hooks/useHostOs";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
@@ -24,13 +24,14 @@ const subscribeMotion = (onChange: () => void) => {
 
 function mainWindowTarget(path: string) {
   const clean = path.split("?")[0];
+  const plugin = plugins.find((item) => clean === item.route || clean === `/settings/${item.id}`);
+  if (plugin) return { path: plugin.route, openSettings: clean.startsWith("/settings/") };
   if (clean === "/settings/clipboard" || clean === "/clipboard/settings") return { path: "/clipboard", openSettings: true };
   if (clean === "/settings/screenshot") return { path: "/screenshot", openSettings: true };
-  if (clean === "/settings/ssh") return { path: "/ssh", openSettings: true };
-  if (clean === "/settings/docker") return { path: "/docker", openSettings: true };
-  if (clean === "/settings/brew") return { path: "/brew", openSettings: true };
+  if (clean === "/settings/plugins" || clean === "/plugins") return { path: "/plugins", openSettings: false };
   if (clean === "/settings" || clean === "/settings/data") return { path: clean, openSettings: false };
-  if (clean === "/clipboard" || clean === "/screenshot" || clean === "/ssh" || clean === "/docker" || clean === "/brew") return { path: clean, openSettings: false };
+  if (/^\/settings\/[a-z0-9-]+$/.test(clean)) return { path: `/${clean.slice("/settings/".length)}`, openSettings: true };
+  if (/^\/[a-z0-9-]+$/.test(clean)) return { path: clean, openSettings: false };
   return { path: "/clipboard", openSettings: false };
 }
 
@@ -69,29 +70,26 @@ export default function AppShell() {
   const [launcherYield, setLauncherYield] = useState(false);
   const [clipboardOn, setClipboardOn] = useState<boolean | null>(null);
   const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
-  const [sshOn, setSshOn] = useState<boolean | null>(null);
-  const [dockerOn, setDockerOn] = useState<boolean | null>(null);
-  const [brewOn, setBrewOn] = useState<boolean | null>(null);
+  const [pluginOn, setPluginOn] = useState<Record<string, boolean | null>>({});
   const hostOs = useHostOs();
+  const installedPlugins = useInstalledPlugins();
   const reduceMotion = useSyncExternalStore(subscribeMotion, () => motionQuery.matches);
   const onSettings = location.pathname.startsWith("/settings");
   const selected = location.pathname.startsWith("/screenshot")
     ? "screenshot"
-    : location.pathname.startsWith("/ssh")
-      ? "ssh"
-      : location.pathname.startsWith("/docker")
-        ? "docker"
-        : location.pathname.startsWith("/brew")
-          ? "brew"
-          : location.pathname.startsWith("/clipboard")
-        ? "clipboard"
-        : "";
+    : location.pathname === "/plugins"
+      ? "plugins"
+      : installedPlugins.find((plugin) => location.pathname.startsWith(plugin.route))?.id
+      ?? plugins.find((plugin) => location.pathname.startsWith(plugin.route))?.id
+      ?? (location.pathname.startsWith("/clipboard") ? "clipboard" : "");
   const clipboardItem = { key: "clipboard", icon: <HistoryOutlined />, label: t("zdx.label.nav.clipboard") };
   const screenshotItem = { key: "screenshot", icon: <ScissorOutlined />, label: t("zdx.label.nav.screenshot") };
-  const sshItem = { key: "ssh", icon: <CloudServerOutlined />, label: t("zdx.label.nav.ssh") };
-  const dockerItem = { key: "docker", icon: <DockerOutlined />, label: t("zdx.label.nav.docker") };
-  const brewItem = { key: "brew", icon: <CoffeeOutlined />, label: t("zdx.label.nav.brew") };
-  const showBrew = hostOs === "macos";
+  const pluginsItem = { key: "plugins", icon: <AppstoreOutlined />, label: t("zdx.label.nav.plugins") };
+  const availablePlugins = pluginsFor(hostOs);
+  const launcherPlugins = useMemo(
+    () => pluginsFor(hostOs).map((plugin) => ({ plugin, enabled: pluginOn[plugin.id] ?? null })),
+    [hostOs, pluginOn],
+  );
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -142,15 +140,10 @@ export default function AppShell() {
     void screenshotGetSettings().then((settings) => {
       if (!disposed) setScreenshotOn(settings.enabled);
     }).catch(() => undefined);
-    void sshStatus().then((status) => {
-      if (!disposed) setSshOn(status.enabled);
-    }).catch(() => undefined);
-    void dockerStatus().then((status) => {
-      if (!disposed) setDockerOn(status.enabled);
-    }).catch(() => undefined);
-    if (hostOs === "macos") {
-      void brewStatus().then((status) => {
-        if (!disposed) setBrewOn(status.enabled);
+    const shown = pluginsFor(hostOs);
+    for (const plugin of shown) {
+      void plugin.status().then((status) => {
+        if (!disposed) setPluginOn((current) => ({ ...current, [plugin.id]: status.enabled }));
       }).catch(() => undefined);
     }
     void listen<ClipboardStatus>("clipboard://status", (event) => {
@@ -165,49 +158,48 @@ export default function AppShell() {
       if (disposed) unlisten();
       else stopScreenshot = unlisten;
     });
-    let stopSsh: (() => void) | undefined;
-    void listen<boolean>("ssh://enabled", (event) => {
-      setSshOn(event.payload);
-    }).then((unlisten) => {
-      if (disposed) unlisten();
-      else stopSsh = unlisten;
-    });
-    let stopDocker: (() => void) | undefined;
-    void listen<boolean>("docker://enabled", (event) => {
-      setDockerOn(event.payload);
-    }).then((unlisten) => {
-      if (disposed) unlisten();
-      else stopDocker = unlisten;
-    });
-    let stopBrew: (() => void) | undefined;
-    if (hostOs === "macos") {
-      void listen<boolean>("brew://enabled", (event) => {
-        setBrewOn(event.payload);
+    const stopPlugins: Array<() => void> = [];
+    for (const plugin of pluginsFor(hostOs)) {
+      void listen<boolean>(plugin.enabledEvent, (event) => {
+        setPluginOn((current) => ({ ...current, [plugin.id]: event.payload }));
       }).then((unlisten) => {
         if (disposed) unlisten();
-        else stopBrew = unlisten;
+        else stopPlugins.push(unlisten);
       });
     }
     return () => {
       disposed = true;
       stopStatus?.();
       stopScreenshot?.();
-      stopSsh?.();
-      stopDocker?.();
-      stopBrew?.();
+      for (const stop of stopPlugins) stop();
     };
   }, [hostOs]);
 
   const toolLabel = (name: string, off: boolean) => off ? t("zdx.label.nav.toolOff", { name }) : name;
+  const placed = arrangeSidebar([
+    ...availablePlugins.map((plugin) => ({
+      id: plugin.id,
+      order: plugin.order,
+      group: plugin.nav.group,
+      icon: plugin.nav.icon,
+      label: toolLabel(t(plugin.nav.labelKey), pluginOn[plugin.id] === false),
+    })),
+    ...installedPlugins.filter((plugin) => !availablePlugins.some((item) => item.id === plugin.id)).map((plugin) => ({
+      id: plugin.id,
+      order: plugin.order,
+      group: plugin.navGroup,
+      icon: <AppstoreOutlined />,
+      label: plugin.name,
+    })),
+  ]);
+  const pluginItem = (plugin: (typeof placed.common)[number]) => ({ key: plugin.id, icon: plugin.icon, label: plugin.label });
   const dailyItems = [
     { ...clipboardItem, label: toolLabel(clipboardItem.label, clipboardOn === false) },
     { ...screenshotItem, label: toolLabel(screenshotItem.label, screenshotOn === false) },
+    pluginsItem,
+    ...placed.common.map(pluginItem),
   ];
-  const moreItems = [
-    { ...sshItem, label: toolLabel(sshItem.label, sshOn === false) },
-    { ...dockerItem, label: toolLabel(dockerItem.label, dockerOn === false) },
-    ...(showBrew ? [{ ...brewItem, label: toolLabel(brewItem.label, brewOn === false) }] : []),
-  ];
+  const moreItems = placed.more.map(pluginItem);
 
   return (
     <Layout className="h-full overflow-hidden" style={{ height: "100%" }}>
@@ -241,13 +233,13 @@ export default function AppShell() {
             onClick={({ key }) => {
               if (key === "clipboard") navigate("/clipboard");
               if (key === "screenshot") navigate("/screenshot");
-              if (key === "ssh") navigate("/ssh");
-              if (key === "docker") navigate("/docker");
-              if (key === "brew") navigate("/brew");
+              if (key === "plugins") navigate("/plugins");
+              const plugin = installedPlugins.find((item) => item.id === key) ?? plugins.find((item) => item.id === key);
+              if (plugin) navigate(plugin.route);
             }}
             items={collapsed ? [...dailyItems, ...moreItems] : [
               { type: "group", label: t("zdx.label.nav.daily"), children: dailyItems },
-              { type: "group", label: t("zdx.label.nav.more"), children: moreItems },
+              ...(moreItems.length > 0 ? [{ type: "group" as const, label: t("zdx.label.nav.more"), children: moreItems }] : []),
             ]}
           />
           <div className="shrink-0 pb-3">
@@ -287,9 +279,7 @@ export default function AppShell() {
         open={launcherOpen}
         clipboardOn={clipboardOn}
         screenshotOn={screenshotOn}
-        sshOn={sshOn}
-        dockerOn={dockerOn}
-        brewOn={hostOs === "macos" ? brewOn : false}
+        plugins={launcherPlugins}
         yieldPaste={launcherYield}
         onClose={() => { setLauncherYield(false); setLauncherOpen(false); }}
       />

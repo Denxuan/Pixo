@@ -4,7 +4,7 @@
 
 - Pixo 是面向 macOS、Windows 和 Linux 的桌面工具，使用 Tauri 2、React、TypeScript 和 Rust。不要为了移动端或 Web 版本引入额外架构。
 - 优先沿用项目已有实现和约定，保持改动简单；新增依赖应有明确用途。
-- 工具按功能组织，支持按需启用和配置；不要预设第三方插件加载机制已经存在。
+- 工具按功能组织，支持按需启用和配置；不要预设第三方插件加载机制已经存在。仓库内的可选工具放在根目录 `plugins/`，一个目录一个工具，由 `src/plugins/registry.ts` 和 `src-tauri/src/plugins.rs` 登记。
 
 ## 前端目录结构
 

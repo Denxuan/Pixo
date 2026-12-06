@@ -1,50 +1,47 @@
 import type { InputRef } from "antd";
+import type { ReactNode } from "react";
 
 import { clipboardCopy, clipboardGetSettings, clipboardList, clipboardSetPaused, clipboardShowPanel, clipboardStatus } from "@/api/clipboard";
-import { dockerEndpoints } from "@/api/docker";
-import { brewCached } from "@/api/brew";
 import { screenshotLibrary, screenshotLibraryCopy, screenshotLibraryPin, screenshotPinClipboard, screenshotStart, screenshotStartMode } from "@/api/screenshot";
-import { sshHosts } from "@/api/ssh";
 import { arrangeLauncherHits, matchCommands, rankLauncherObjects, type CommandId } from "@/commands/registry";
-import type { BrewPackage } from "@/types/brew";
-import { launcherPackages } from "@/utils/brewList";
+import Kbd from "@/components/Kbd";
+import type { PixoPlugin } from "@/plugins/types";
 import type { ClipSummary } from "@/types/clipboard";
 import { isDesktop } from "@/utils/desktop";
 import { clipboardUse, imageCanPin, launcherDetailKey, type LauncherUse } from "@/utils/launcherAction";
-import Kbd from "@/components/Kbd";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
 class LauncherNotice extends Error {}
 
-type HitMark = "clipboard" | "screenshot" | "ssh" | "docker" | "brew" | "action";
-
 type Hit = {
   key: string;
   group: string;
-  mark: HitMark;
+  mark: string;
   title: string;
   detail: string;
   usedAt: number;
+  icon?: ReactNode;
   run: () => void | Promise<void>;
   pin?: () => void | Promise<void>;
+};
+
+export type LauncherPlugin = {
+  plugin: PixoPlugin;
+  enabled: boolean | null;
 };
 
 export default function Launcher({
   open,
   clipboardOn,
   screenshotOn,
-  sshOn,
-  dockerOn,
-  brewOn,
+  plugins,
   yieldPaste = false,
   onClose,
 }: {
   open: boolean;
   clipboardOn: boolean | null;
   screenshotOn: boolean | null;
-  sshOn: boolean | null;
-  dockerOn: boolean | null;
-  brewOn: boolean | null;
+  plugins: LauncherPlugin[];
   yieldPaste?: boolean;
   onClose: () => void;
 }) {
@@ -70,7 +67,7 @@ export default function Launcher({
       void load(query);
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [open, query, clipboardOn, screenshotOn, sshOn, dockerOn, brewOn, yieldPaste]);
+  }, [open, query, clipboardOn, screenshotOn, plugins, yieldPaste]);
 
   async function runCommand(id: CommandId) {
     if (id === "screenshot.capture") await screenshotStart();
@@ -81,7 +78,6 @@ export default function Launcher({
     else if (id === "clipboard.pause") await clipboardSetPaused(true);
     else if (id === "clipboard.resume") await clipboardSetPaused(false);
     else if (id === "settings.open") navigate("/settings");
-    else if (id === "brew.open") navigate("/brew");
     else navigate("/settings/data");
   }
 
@@ -89,7 +85,6 @@ export default function Launcher({
     if (!isDesktop()) return;
     const current = ticket.current + 1;
     ticket.current = current;
-    const needle = text.trim().toLowerCase();
     const shortcut = formatShortcut("Alt+Enter", isApplePlatform());
     const objects: Hit[] = [];
     const tasks: Array<Promise<void>> = [];
@@ -107,42 +102,20 @@ export default function Launcher({
         clips.push(...page.items);
       }).catch(() => undefined));
     }
-    if (sshOn) {
-      tasks.push(sshHosts().then((hosts) => {
-        const matched = hosts.filter((host) => {
-          const haystack = `${host.name} ${host.host} ${host.username}`.toLowerCase();
-          return !needle || haystack.includes(needle);
-        });
-        matched.sort((left, right) => (right.lastUsedAt ?? 0) - (left.lastUsedAt ?? 0) || right.id - left.id);
-        for (const host of matched.slice(0, 6)) {
+    for (const entry of plugins) {
+      if (entry.enabled !== true) continue;
+      const plugin = entry.plugin;
+      tasks.push(plugin.search(text, (path, state) => navigate(path, { state }), (key) => t(key)).then((hits) => {
+        for (const hit of hits) {
           objects.push({
-            key: `host-${host.id}`,
-            mark: "ssh",
-            group: t("zdx.label.nav.ssh"),
-            title: host.name,
-            detail: `${host.username}@${host.host}`,
-            usedAt: host.lastUsedAt ?? 0,
-            run: () => navigate("/ssh", { state: { hostId: host.id } }),
-          });
-        }
-      }).catch(() => undefined));
-    }
-    if (dockerOn) {
-      tasks.push(dockerEndpoints().then((endpoints) => {
-        const matched = endpoints.filter((endpoint) => {
-          const haystack = `${endpoint.name} ${endpoint.host ?? ""} ${endpoint.socketPath ?? ""}`.toLowerCase();
-          return !needle || haystack.includes(needle);
-        });
-        matched.sort((left, right) => (right.lastUsedAt ?? 0) - (left.lastUsedAt ?? 0) || right.id - left.id);
-        for (const endpoint of matched.slice(0, 6)) {
-          objects.push({
-            key: `docker-${endpoint.id}`,
-            mark: "docker",
-            group: t("zdx.label.nav.docker"),
-            title: endpoint.name,
-            detail: endpoint.kind,
-            usedAt: endpoint.lastUsedAt ?? 0,
-            run: () => navigate("/docker", { state: { hostId: endpoint.id } }),
+            key: hit.key,
+            mark: hit.mark,
+            group: hit.group,
+            title: hit.title,
+            detail: hit.detail,
+            usedAt: hit.usedAt,
+            icon: hit.icon,
+            run: hit.run,
           });
         }
       }).catch(() => undefined));
@@ -164,13 +137,6 @@ export default function Launcher({
             },
             pin: pin ? () => screenshotLibraryPin(item.id).then(() => undefined) : undefined,
           });
-        }
-      }).catch(() => undefined));
-    }
-    if (brewOn) {
-      tasks.push(brewCached().then((current) => {
-        for (const item of launcherPackages(current.packages, text)) {
-          objects.push(brewHit(item));
         }
       }).catch(() => undefined));
     }
@@ -198,7 +164,6 @@ export default function Launcher({
       clipboardOn: clipboardOn === true,
       clipboardPaused: paused,
       screenshotOn: screenshotOn === true,
-      brewOn: brewOn === true,
     }).map((command) => ({
       key: command.id,
       mark: "action",
@@ -208,20 +173,19 @@ export default function Launcher({
       usedAt: 0,
       run: () => runCommand(command.id),
     }));
+    for (const entry of plugins) {
+      commands.push(...entry.plugin.launcherCommands(text, entry.enabled === true, (path, state) => navigate(path, { state })).map((command) => ({
+        key: command.id,
+        mark: "action",
+        group: t("zdx.label.launcher.actions"),
+        title: t(command.titleKey),
+        detail: t(command.detailKey),
+        usedAt: 0,
+        run: command.run,
+      })));
+    }
     setHits(arrangeLauncherHits(text, commands, rankLauncherObjects(objects)));
     setActive(0);
-  }
-
-  function brewHit(item: BrewPackage): Hit {
-    return {
-      key: `brew-${item.id}`,
-      mark: "brew",
-      group: t("zdx.label.nav.brew"),
-      title: item.displayName,
-      detail: item.installedVersion,
-      usedAt: 0,
-      run: () => navigate("/brew", { state: { package: item.id } }),
-    };
   }
 
   async function useClipboard(id: number, use: LauncherUse) {
@@ -312,7 +276,7 @@ export default function Launcher({
                   onClick={() => void choose(index)}
                 >
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md" style={{ background: token.colorFillQuaternary, color: token.colorTextSecondary }} aria-hidden="true">
-                    <HitIcon mark={hit.mark} />
+                    {hit.icon ?? <HitIcon mark={hit.mark} />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{hit.title}</span>
@@ -334,11 +298,8 @@ export default function Launcher({
   );
 }
 
-function HitIcon({ mark }: { mark: HitMark }) {
+function HitIcon({ mark }: { mark: string }) {
   if (mark === "clipboard") return <HistoryOutlined />;
   if (mark === "screenshot") return <ScissorOutlined />;
-  if (mark === "ssh") return <CloudServerOutlined />;
-  if (mark === "docker") return <DockerOutlined />;
-  if (mark === "brew") return <CoffeeOutlined />;
   return <SearchOutlined />;
 }

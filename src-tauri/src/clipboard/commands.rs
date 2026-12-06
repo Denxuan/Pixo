@@ -101,7 +101,7 @@ pub fn clipboard_paste_text(
     if trimmed.is_empty() || trimmed.chars().count() > 4_000 {
         return Err(ClipboardError::new("invalid_input"));
     }
-    state.note_text(trimmed, "ssh-snippet")?;
+    state.note_text(trimmed, "pasted")?;
     let schedule = if yield_focus.unwrap_or(false) {
         super::paste::schedule_yielding(&app)
     } else {

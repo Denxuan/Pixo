@@ -1,206 +1,17 @@
-#[cfg(target_os = "macos")]
-mod brew;
 mod clipboard;
-mod docker;
+mod command_list;
+mod plugin_host;
 mod panel_anchor;
 mod permissions;
 mod screenshot;
+mod plugins;
 mod shortcut;
-mod ssh;
 mod system_settings;
 mod tray;
+mod window_drop;
 
 use tauri::window::Color;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-
-macro_rules! shared_commands {
-    ($($extra:path),* $(,)?) => {
-        tauri::generate_handler![
-            clipboard::commands::clipboard_list,
-            clipboard::commands::clipboard_get,
-            clipboard::commands::clipboard_image,
-            clipboard::commands::clipboard_source_icon,
-            clipboard::commands::clipboard_installed_apps,
-            clipboard::commands::clipboard_copy,
-            clipboard::commands::clipboard_paste_text,
-            clipboard::commands::clipboard_ignore_next,
-            clipboard::commands::clipboard_set_pinned,
-            clipboard::commands::clipboard_delete,
-            clipboard::commands::clipboard_clear,
-            clipboard::commands::clipboard_read_now,
-            clipboard::commands::clipboard_status,
-            clipboard::commands::clipboard_set_paused,
-            clipboard::commands::clipboard_set_enabled,
-            clipboard::commands::clipboard_get_settings,
-            clipboard::commands::clipboard_update_settings,
-            clipboard::commands::clipboard_set_label,
-            clipboard::commands::clipboard_save_text,
-            clipboard::commands::clipboard_show_panel,
-            shortcut::clipboard_dismiss_panel,
-            shortcut::launcher_open,
-            shortcut::launcher_set_shortcut,
-            tray::clipboard_set_tray_labels,
-            tray::clipboard_set_tray_icon,
-            tray::clipboard_take_main_request,
-            permissions::permissions_status,
-            permissions::permissions_prepare,
-            permissions::permissions_open,
-            system_settings::system_autostart_enabled,
-            system_settings::system_set_autostart,
-            system_settings::system_set_background,
-            system_settings::system_check_update,
-            system_settings::system_data_profile,
-            system_settings::system_export_bundle,
-            system_settings::system_import_bundle,
-            screenshot::commands::screenshot_status,
-            screenshot::commands::screenshot_get_settings,
-            screenshot::commands::screenshot_update_settings,
-            screenshot::commands::screenshot_set_enabled,
-            screenshot::commands::screenshot_pick_save_dir,
-            screenshot::commands::screenshot_request_access,
-            screenshot::commands::screenshot_start,
-            screenshot::commands::screenshot_current,
-            screenshot::commands::screenshot_frame,
-            screenshot::commands::screenshot_overlay_ready,
-            screenshot::commands::screenshot_editor_commit,
-            screenshot::commands::screenshot_editor_undo,
-            screenshot::commands::screenshot_editor_redo,
-            screenshot::commands::screenshot_cancel,
-            screenshot::commands::screenshot_finish,
-            screenshot::commands::screenshot_copy,
-            screenshot::commands::screenshot_recognize_text,
-            screenshot::commands::screenshot_copy_text,
-            screenshot::commands::screenshot_library_list,
-            screenshot::commands::screenshot_library_delete,
-            screenshot::commands::screenshot_library_copy,
-            screenshot::commands::screenshot_library_edit,
-            screenshot::commands::screenshot_library_path,
-            screenshot::commands::screenshot_library_thumb,
-            screenshot::commands::screenshot_library_pin,
-            screenshot::commands::screenshot_library_recognize,
-            screenshot::commands::screenshot_pin_clipboard,
-            screenshot::commands::screenshot_scroll,
-            screenshot::commands::screenshot_scroll_stop,
-            screenshot::commands::screenshot_scroll_set_auto,
-            screenshot::commands::screenshot_scroll_copy,
-            screenshot::commands::screenshot_scroll_save,
-            screenshot::commands::screenshot_save,
-            screenshot::commands::screenshot_adopt_pin,
-            screenshot::commands::screenshot_release_pin,
-            screenshot::commands::screenshot_pin,
-            screenshot::commands::screenshot_pin_ready,
-            screenshot::commands::screenshot_pin_image,
-            screenshot::commands::screenshot_pin_copy,
-            screenshot::commands::screenshot_pin_close,
-            screenshot::commands::screenshot_open_capture,
-            screenshot::commands::screenshot_record_start,
-            screenshot::commands::screenshot_audio_devices,
-            screenshot::commands::screenshot_camera_open,
-            screenshot::commands::screenshot_camera_close,
-            screenshot::commands::screenshot_record_stop,
-            screenshot::commands::screenshot_record_preview,
-            screenshot::commands::screenshot_record_download,
-            screenshot::commands::screenshot_record_copy,
-            screenshot::commands::screenshot_record_close,
-            ssh::commands::ssh_status,
-            ssh::commands::ssh_set_enabled,
-            ssh::commands::ssh_set_keepalive,
-            ssh::commands::ssh_known_hosts,
-            ssh::commands::ssh_known_host_forget,
-            ssh::commands::ssh_hosts_list,
-            ssh::commands::ssh_host_save,
-            ssh::commands::ssh_host_delete,
-            ssh::commands::ssh_config_preview,
-            ssh::commands::ssh_config_import,
-            ssh::commands::ssh_host_forget_key,
-            ssh::commands::ssh_pick_key,
-            ssh::commands::ssh_connect,
-            ssh::commands::ssh_hostkey_decide,
-            ssh::commands::ssh_answer,
-            ssh::commands::ssh_write,
-            ssh::commands::ssh_interrupt,
-            ssh::commands::ssh_ack,
-            ssh::commands::ssh_resize,
-            ssh::commands::ssh_disconnect,
-            ssh::commands::ssh_pick_upload,
-            ssh::commands::ssh_release_upload,
-            ssh::commands::ssh_list_dir,
-            ssh::commands::ssh_make_dir,
-            ssh::commands::ssh_rename,
-            ssh::commands::ssh_remove,
-            ssh::commands::ssh_pick_download_dir,
-            ssh::commands::ssh_transfer_start,
-            ssh::commands::ssh_transfer_decide,
-            ssh::commands::ssh_transfer_cancel,
-            ssh::commands::ssh_transfer_retry,
-            ssh::commands::ssh_transfer_forget,
-            ssh::commands::ssh_forward_open,
-            ssh::commands::ssh_forward_list,
-            ssh::commands::ssh_forward_close,
-            ssh::commands::ssh_snippets_list,
-            ssh::commands::ssh_snippet_save,
-            ssh::commands::ssh_snippet_delete,
-            docker::commands::docker_status,
-            docker::commands::docker_set_enabled,
-            docker::commands::docker_set_image_updates,
-            docker::commands::docker_endpoints_list,
-            docker::commands::docker_endpoint_save,
-            docker::commands::docker_endpoint_delete,
-            docker::commands::docker_local_sockets,
-            docker::commands::docker_contexts_preview,
-            docker::commands::docker_contexts_import,
-            docker::commands::docker_pick_file,
-            docker::commands::docker_connect,
-            docker::commands::docker_disconnect,
-            docker::commands::docker_hostkey_decide,
-            docker::commands::docker_answer,
-            docker::commands::docker_summary,
-            docker::commands::docker_mirrors,
-            docker::commands::docker_set_mirrors,
-            docker::commands::docker_renew,
-            docker::commands::docker_containers,
-            docker::commands::docker_container_action,
-            docker::commands::docker_container_inspect,
-            docker::commands::docker_container_logs,
-            docker::commands::docker_container_files,
-            docker::commands::docker_container_download,
-            docker::commands::docker_container_upload,
-            docker::commands::docker_task_stop,
-            docker::commands::docker_images,
-            docker::commands::docker_image_inspect,
-            docker::commands::docker_image_remove,
-            docker::commands::docker_images_unused,
-            docker::commands::docker_images_prune,
-            docker::commands::docker_image_pull,
-            docker::commands::docker_image_updates,
-            docker::commands::docker_image_users,
-            docker::commands::docker_image_run,
-            docker::commands::docker_container_stats,
-            docker::commands::docker_exec_open,
-            docker::commands::docker_exec_write,
-            docker::commands::docker_exec_resize,
-            docker::commands::docker_exec_close,
-            docker::commands::docker_networks,
-            docker::commands::docker_network_inspect,
-            docker::commands::docker_network_remove,
-            docker::commands::docker_list_dirs,
-            docker::commands::docker_compose_projects,
-            docker::commands::docker_compose_preview,
-            docker::commands::docker_compose_directory_file,
-            docker::commands::docker_pick_folder,
-            docker::commands::docker_compose_create,
-            docker::commands::docker_compose_import,
-            docker::commands::docker_compose_import_engine,
-            docker::commands::docker_compose_forget,
-            docker::commands::docker_compose_action,
-            docker::commands::docker_compose_remove,
-            docker::commands::docker_compose_file,
-            docker::commands::docker_compose_logs,
-            system_settings::system_host_os,
-            $($extra),*
-        ]
-    };
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -236,23 +47,7 @@ pub fn run() {
             } else {
                 eprintln!("screenshot init failed");
             }
-            if let Ok(ssh) = ssh::initialize(app.handle().clone()) {
-                app.manage(ssh);
-            } else {
-                eprintln!("ssh init failed");
-            }
-            if let Ok(docker) = docker::initialize(app.handle().clone()) {
-                app.manage(docker);
-            } else {
-                eprintln!("docker init failed");
-            }
-            #[cfg(target_os = "macos")]
-            if let Ok(brew) = brew::initialize(app.handle().clone()) {
-                app.manage(brew);
-                brew::warm(app.handle());
-            } else {
-                eprintln!("brew init failed");
-            }
+            plugin_host::load_installed(app.handle());
             #[cfg(target_os = "macos")]
             if let Err(error) = shortcut::prepare_panel(app.handle()) {
                 eprintln!("clipboard panel: {error}");
@@ -270,23 +65,7 @@ pub fn run() {
             }
             Ok(())
         });
-    #[cfg(target_os = "macos")]
-    let builder = builder.invoke_handler(shared_commands![
-        brew::commands::brew_status,
-        brew::commands::brew_set_enabled,
-        brew::commands::brew_snapshot,
-        brew::commands::brew_cached,
-        brew::commands::brew_check_updates,
-        brew::commands::brew_search,
-        brew::commands::brew_install,
-        brew::commands::brew_upgrade,
-        brew::commands::brew_upgrade_all,
-        brew::commands::brew_uninstall,
-        brew::commands::brew_pin,
-        brew::commands::brew_open,
-    ]);
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.invoke_handler(shared_commands![]);
+    let builder = plugins::bind(builder);
 
     builder
         .run(tauri::generate_context!())
@@ -304,7 +83,7 @@ pub(crate) fn ensure_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
             .background_color(window_canvas())
             .build()?
     };
-    ssh::install_drop(&window);
+    window_drop::install(&window);
     Ok(())
 }
 

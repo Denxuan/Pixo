@@ -1,10 +1,20 @@
 import { Modal } from "antd";
 
-export type ToolToggleId = "clipboard" | "screenshot" | "ssh" | "docker" | "brew";
+export type ToolToggleId = "clipboard" | "screenshot";
+
+export type ToolToggleCopy = {
+  enableTitle: string;
+  enableBody: string;
+  disableTitle: string;
+  disableBody: string;
+  enableOk: string;
+  disableOk: string;
+  cancel: string;
+};
 
 type Translate = (key: string) => string;
 
-const copy: Record<ToolToggleId, { enableTitle: string; enableBody: string; disableTitle: string; disableBody: string; enableOk: string; disableOk: string; cancel: string }> = {
+const copy: Record<ToolToggleId, ToolToggleCopy> = {
   clipboard: {
     enableTitle: "zdx.text.clipboard.enableTitle",
     enableBody: "zdx.text.clipboard.enableBody",
@@ -23,37 +33,10 @@ const copy: Record<ToolToggleId, { enableTitle: string; enableBody: string; disa
     disableOk: "zdx.label.screenshot.disable",
     cancel: "zdx.label.screenshot.cancel",
   },
-  ssh: {
-    enableTitle: "zdx.text.ssh.enableTitle",
-    enableBody: "zdx.text.ssh.enableBody",
-    disableTitle: "zdx.text.ssh.disableTitle",
-    disableBody: "zdx.text.ssh.disableBody",
-    enableOk: "zdx.label.ssh.enable",
-    disableOk: "zdx.label.ssh.disable",
-    cancel: "zdx.label.ssh.cancel",
-  },
-  docker: {
-    enableTitle: "zdx.text.docker.enableTitle",
-    enableBody: "zdx.text.docker.enableBody",
-    disableTitle: "zdx.text.docker.disableTitle",
-    disableBody: "zdx.text.docker.disableBody",
-    enableOk: "zdx.label.docker.enable",
-    disableOk: "zdx.label.docker.disable",
-    cancel: "zdx.label.docker.cancel",
-  },
-  brew: {
-    enableTitle: "zdx.text.brew.enableTitle",
-    enableBody: "zdx.text.brew.enableBody",
-    disableTitle: "zdx.text.brew.disableTitle",
-    disableBody: "zdx.text.brew.disableBody",
-    enableOk: "zdx.label.brew.enable",
-    disableOk: "zdx.label.brew.disable",
-    cancel: "zdx.label.brew.cancel",
-  },
 };
 
-export function confirmToolChange(t: Translate, tool: ToolToggleId, enabled: boolean, onOk: () => void | Promise<void>) {
-  const item = copy[tool];
+export function confirmToolChange(t: Translate, tool: ToolToggleId | ToolToggleCopy, enabled: boolean, onOk: () => void | Promise<void>) {
+  const item = typeof tool === "string" ? copy[tool] : tool;
   Modal.confirm({
     title: t(enabled ? item.enableTitle : item.disableTitle),
     content: t(enabled ? item.enableBody : item.disableBody),

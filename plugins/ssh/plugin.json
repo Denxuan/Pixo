@@ -1,0 +1,222 @@
+{
+  "manifestVersion": 1,
+  "name": "ssh",
+  "displayName": {
+    "zh-CN": "SSH",
+    "en": "SSH"
+  },
+  "description": {
+    "zh-CN": "连接远程主机，打开终端并传输文件",
+    "en": "Connect to a remote host, open a terminal, and transfer files"
+  },
+  "version": "1.0.0",
+  "order": 10,
+  "engines": {
+    "pixo": "^1.0.0"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "platforms": [
+    "macos",
+    "windows",
+    "linux"
+  ],
+  "main": {
+    "macos": "libpixo_ssh.dylib",
+    "linux": "libpixo_ssh.so",
+    "windows": "pixo_ssh.dll"
+  },
+  "browser": "ui.js",
+  "permissions": [
+    "dialog:allow-open",
+    "path:appdata"
+  ],
+  "process": [],
+  "contributes": {
+    "views": [
+      {
+        "id": "ssh",
+        "group": "common"
+      }
+    ],
+    "commands": [
+      {
+        "command": "ssh.tray",
+        "title": "tray"
+      },
+      {
+        "command": "ssh.status",
+        "title": "status"
+      },
+      {
+        "command": "ssh.set_enabled",
+        "title": "set enabled"
+      },
+      {
+        "command": "ssh.set_keepalive",
+        "title": "set keepalive"
+      },
+      {
+        "command": "ssh.known_hosts",
+        "title": "known hosts"
+      },
+      {
+        "command": "ssh.known_host_forget",
+        "title": "known host forget"
+      },
+      {
+        "command": "ssh.hosts",
+        "title": "hosts"
+      },
+      {
+        "command": "ssh.host_save",
+        "title": "host save"
+      },
+      {
+        "command": "ssh.host_delete",
+        "title": "host delete"
+      },
+      {
+        "command": "ssh.config_preview",
+        "title": "config preview"
+      },
+      {
+        "command": "ssh.config_import",
+        "title": "config import"
+      },
+      {
+        "command": "ssh.host_forget_key",
+        "title": "host forget key"
+      },
+      {
+        "command": "ssh.pick_key",
+        "title": "pick key"
+      },
+      {
+        "command": "ssh.connect",
+        "title": "connect"
+      },
+      {
+        "command": "ssh.hostkey_decide",
+        "title": "hostkey decide"
+      },
+      {
+        "command": "ssh.answer",
+        "title": "answer"
+      },
+      {
+        "command": "ssh.write",
+        "title": "write"
+      },
+      {
+        "command": "ssh.interrupt",
+        "title": "interrupt"
+      },
+      {
+        "command": "ssh.ack",
+        "title": "ack"
+      },
+      {
+        "command": "ssh.resize",
+        "title": "resize"
+      },
+      {
+        "command": "ssh.disconnect",
+        "title": "disconnect"
+      },
+      {
+        "command": "ssh.pick_upload",
+        "title": "pick upload"
+      },
+      {
+        "command": "ssh.release_upload",
+        "title": "release upload"
+      },
+      {
+        "command": "ssh.list_dir",
+        "title": "list dir"
+      },
+      {
+        "command": "ssh.make_dir",
+        "title": "make dir"
+      },
+      {
+        "command": "ssh.rename",
+        "title": "rename"
+      },
+      {
+        "command": "ssh.remove",
+        "title": "remove"
+      },
+      {
+        "command": "ssh.pick_download_dir",
+        "title": "pick download dir"
+      },
+      {
+        "command": "ssh.transfer_start",
+        "title": "transfer start"
+      },
+      {
+        "command": "ssh.transfer_decide",
+        "title": "transfer decide"
+      },
+      {
+        "command": "ssh.transfer_cancel",
+        "title": "transfer cancel"
+      },
+      {
+        "command": "ssh.transfer_retry",
+        "title": "transfer retry"
+      },
+      {
+        "command": "ssh.transfer_forget",
+        "title": "transfer forget"
+      },
+      {
+        "command": "ssh.forward_open",
+        "title": "forward open"
+      },
+      {
+        "command": "ssh.forward_list",
+        "title": "forward list"
+      },
+      {
+        "command": "ssh.forward_close",
+        "title": "forward close"
+      },
+      {
+        "command": "ssh.snippets",
+        "title": "snippets"
+      },
+      {
+        "command": "ssh.snippet_save",
+        "title": "snippet save"
+      },
+      {
+        "command": "ssh.snippet_delete",
+        "title": "snippet delete"
+      },
+      {
+        "command": "ssh.export_hosts",
+        "title": "export hosts"
+      },
+      {
+        "command": "ssh.import_hosts",
+        "title": "import hosts"
+      }
+    ],
+    "events": [
+      "ssh.enabled",
+      "ssh.hosts",
+      "ssh.sessions"
+    ],
+    "menus": {
+      "tray": [
+        {
+          "command": "ssh.tray"
+        }
+      ]
+    }
+  }
+}

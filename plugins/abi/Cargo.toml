@@ -1,0 +1,8 @@
+[package]
+name = "pixo-plugin-abi"
+version = "1.0.0"
+edition = "2024"
+description = "C ABI shared by the Pixo host and plugins"
+publish = false
+
+[dependencies]

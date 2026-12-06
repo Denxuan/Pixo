@@ -1,8 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_dialog::DialogExt;
-
 #[derive(Default)]
 pub struct BackgroundMode(pub AtomicBool);
 
@@ -91,16 +89,21 @@ struct GitHubRelease {
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ToolData {
+    pub id: String,
+    pub db_path: String,
+    pub link_count: usize,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DataProfile {
     pub app_data_dir: String,
     pub clipboard_db: String,
     pub screenshot_library: String,
     pub screenshot_save_dir: String,
-    pub ssh_db: String,
-    pub docker_db: String,
+    pub tools: Vec<ToolData>,
     pub recording: bool,
-    pub ssh_sessions: usize,
-    pub docker_links: usize,
 }
 
 #[tauri::command]
@@ -121,66 +124,29 @@ pub fn system_data_profile(app: AppHandle) -> Result<DataProfile, String> {
             .to_string_lossy()
             .into_owned(),
         screenshot_save_dir: crate::screenshot::save_directory(&app),
-        ssh_db: root
-            .join("ssh")
-            .join("hosts.db")
-            .to_string_lossy()
-            .into_owned(),
-        docker_db: root
-            .join("docker")
-            .join("endpoints.db")
-            .to_string_lossy()
-            .into_owned(),
+        tools: crate::plugins::tool_rows(&app, &root)
+            .into_iter()
+            .map(|row| ToolData {
+                id: row.id,
+                db_path: row.db_path,
+                link_count: row.link_count,
+            })
+            .collect(),
         app_data_dir: root.to_string_lossy().into_owned(),
         recording: crate::screenshot::capture_active(),
-        ssh_sessions: crate::ssh::live_sessions(&app),
-        docker_links: crate::docker::live_links(&app),
     })
 }
 
 #[tauri::command]
 pub async fn system_export_bundle(
-    app: AppHandle,
-    kind: String,
+    _app: AppHandle,
+    _kind: String,
     title: String,
 ) -> Result<bool, String> {
     if title.trim().is_empty() || title.chars().count() > 80 {
         return Err("invalid_input".into());
     }
-    let (file_name, body) = match kind.as_str() {
-        "hosts" => ("pixo-hosts.json".to_string(), crate::ssh::hosts_json(&app)?),
-        "endpoints" => (
-            "pixo-endpoints.json".to_string(),
-            crate::docker::endpoints_json(&app)?,
-        ),
-        _ => return Err("invalid_input".into()),
-    };
-    let dialog_app = app.clone();
-    let dialog_title = title;
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        dialog_app
-            .dialog()
-            .file()
-            .set_title(dialog_title)
-            .set_file_name(file_name)
-            .add_filter("JSON", &["json"])
-            .blocking_save_file()
-    })
-    .await
-    .map_err(|_| "storage".to_string())?;
-    let Some(picked) = picked else {
-        return Ok(false);
-    };
-    let path = picked
-        .into_path()
-        .map_err(|_| "invalid_input".to_string())?;
-    std::fs::write(&path, body).map_err(|_| "storage".to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(true)
+    Err("invalid_input".into())
 }
 
 #[derive(serde::Serialize)]
@@ -194,55 +160,14 @@ pub struct BundleReport {
 
 #[tauri::command]
 pub async fn system_import_bundle(
-    app: AppHandle,
-    kind: String,
+    _app: AppHandle,
+    _kind: String,
     title: String,
 ) -> Result<Option<BundleReport>, String> {
     if title.trim().is_empty() || title.chars().count() > 80 {
         return Err("invalid_input".into());
     }
-    if kind != "hosts" && kind != "endpoints" {
-        return Err("invalid_input".into());
-    }
-    let dialog_app = app.clone();
-    let dialog_title = title;
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        dialog_app
-            .dialog()
-            .file()
-            .set_title(dialog_title)
-            .add_filter("JSON", &["json"])
-            .blocking_pick_file()
-    })
-    .await
-    .map_err(|_| "storage".to_string())?;
-    let Some(picked) = picked else {
-        return Ok(None);
-    };
-    let path = picked
-        .into_path()
-        .map_err(|_| "invalid_input".to_string())?;
-    let meta = std::fs::metadata(&path).map_err(|_| "storage".to_string())?;
-    if !meta.is_file() {
-        return Err("invalid_input".into());
-    }
-    if meta.len() > 1_048_576 {
-        return Err("too_large".into());
-    }
-    let body = std::fs::read_to_string(&path).map_err(|_| "invalid_input".to_string())?;
-    let (imported, skipped, unmatched, dropped) = if kind == "hosts" {
-        let counts = crate::ssh::import_hosts_json(&app, &body)?;
-        (counts.imported, counts.skipped, counts.unmatched, counts.dropped)
-    } else {
-        let counts = crate::docker::import_endpoints_json(&app, &body)?;
-        (counts.imported, counts.skipped, counts.unmatched, counts.dropped)
-    };
-    Ok(Some(BundleReport {
-        imported,
-        skipped,
-        unmatched,
-        dropped,
-    }))
+    Err("invalid_input".into())
 }
 
 #[tauri::command]

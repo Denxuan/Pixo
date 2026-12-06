@@ -1,5 +1,6 @@
+use std::collections::{HashMap, HashSet};
 use std::ffi::CStr;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(target_os = "macos")]
@@ -41,9 +42,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             enabled,
             paused,
             false,
-            0,
-            0,
-            brew_menu(app).unwrap_or(0),
+            &crate::plugins::tray_tooltips(app, &labels.language, &labels.plugins),
         ))
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -77,21 +76,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let handle = app.clone();
     let _ = app.listen("screenshot://library", move |_| refresh(&handle));
     let handle = app.clone();
-    let _ = app.listen("ssh://enabled", move |_| refresh(&handle));
-    let handle = app.clone();
-    let _ = app.listen("ssh://hosts", move |_| refresh(&handle));
-    let handle = app.clone();
-    let _ = app.listen("docker://enabled", move |_| refresh(&handle));
-    let handle = app.clone();
-    let _ = app.listen("docker://endpoints", move |_| refresh(&handle));
-    let handle = app.clone();
-    let _ = app.listen("ssh://sessions", move |_| refresh(&handle));
-    let handle = app.clone();
-    let _ = app.listen("docker://links", move |_| refresh(&handle));
-    let handle = app.clone();
-    let _ = app.listen("brew://enabled", move |_| refresh(&handle));
-    let handle = app.clone();
-    let _ = app.listen("brew://snapshot", move |_| refresh(&handle));
+    let _ = app.listen("plugin://changed", move |_| refresh(&handle));
+    watch_plugin_menus(app);
     let handle = app.clone();
     let _ = app.listen("screenshot://record", move |_| refresh(&handle));
     Ok(())
@@ -151,32 +137,14 @@ pub struct TrayLabels {
     ocr: String,
     #[serde(default = "default_recent_shots_label")]
     recent_shots: String,
-    #[serde(default = "default_hosts_label")]
-    hosts: String,
     #[serde(default = "default_open_shots_label")]
     open_shots: String,
-    #[serde(default = "default_open_hosts_label")]
-    open_hosts: String,
     #[serde(default = "default_no_shots_label")]
     no_shots: String,
-    #[serde(default = "default_no_hosts_label")]
-    no_hosts: String,
-    #[serde(default = "default_docker_label")]
-    docker: String,
-    #[serde(default = "default_open_docker_label")]
-    open_docker: String,
-    #[serde(default = "default_no_endpoints_label")]
-    no_endpoints: String,
-    #[serde(default = "default_brew_label")]
-    brew: String,
-    #[serde(default = "default_brew_count_label")]
-    brew_count: String,
-    #[serde(default = "default_brew_upgrade_label")]
-    brew_upgrade: String,
-    #[serde(default = "default_brew_open_label")]
-    brew_open: String,
-    #[serde(default = "default_brew_password_label")]
-    brew_password: String,
+    #[serde(default = "default_language")]
+    language: String,
+    #[serde(default)]
+    plugins: HashMap<String, HashMap<String, String>>,
     history: String,
     settings: String,
     quit: String,
@@ -188,12 +156,6 @@ pub struct TrayLabels {
     tooltip_disabled: String,
     #[serde(default)]
     tooltip_capture: String,
-    #[serde(default)]
-    tooltip_ssh: String,
-    #[serde(default)]
-    tooltip_docker: String,
-    #[serde(default)]
-    tooltip_brew: String,
 }
 
 impl Default for TrayLabels {
@@ -209,19 +171,10 @@ impl Default for TrayLabels {
             scroll: default_scroll_label(),
             ocr: default_ocr_label(),
             recent_shots: default_recent_shots_label(),
-            hosts: default_hosts_label(),
             open_shots: default_open_shots_label(),
-            open_hosts: default_open_hosts_label(),
             no_shots: default_no_shots_label(),
-            no_hosts: default_no_hosts_label(),
-            docker: default_docker_label(),
-            open_docker: default_open_docker_label(),
-            no_endpoints: default_no_endpoints_label(),
-            brew: default_brew_label(),
-            brew_count: default_brew_count_label(),
-            brew_upgrade: default_brew_upgrade_label(),
-            brew_open: default_brew_open_label(),
-            brew_password: default_brew_password_label(),
+            language: default_language(),
+            plugins: HashMap::new(),
             history: "打开全部历史".into(),
             settings: "设置".into(),
             quit: "退出 Pixo".into(),
@@ -230,31 +183,8 @@ impl Default for TrayLabels {
             tooltip_paused: "剪贴板记录已暂停".into(),
             tooltip_disabled: "剪贴板记录未开启".into(),
             tooltip_capture: "正在录屏".into(),
-            tooltip_ssh: "SSH {count}".into(),
-            tooltip_docker: "Docker {count}".into(),
-            tooltip_brew: "Homebrew {count}".into(),
         }
     }
-}
-
-fn default_brew_label() -> String {
-    "Homebrew".into()
-}
-
-fn default_brew_count_label() -> String {
-    "Homebrew · {count}".into()
-}
-
-fn default_brew_upgrade_label() -> String {
-    "全部升级 · {count}".into()
-}
-
-fn default_brew_open_label() -> String {
-    "打开 Homebrew".into()
-}
-
-fn default_brew_password_label() -> String {
-    "Pixo 需要你的密码，才能让 Homebrew 完成这次更改。".into()
 }
 
 fn default_screenshot_label() -> String {
@@ -277,36 +207,16 @@ fn default_recent_shots_label() -> String {
     "最近截图".into()
 }
 
-fn default_hosts_label() -> String {
-    "主机".into()
+fn default_language() -> String {
+    "zh-CN".into()
 }
 
 fn default_open_shots_label() -> String {
     "全部截图".into()
 }
 
-fn default_open_hosts_label() -> String {
-    "全部主机".into()
-}
-
 fn default_no_shots_label() -> String {
     "还没有截图".into()
-}
-
-fn default_no_hosts_label() -> String {
-    "还没有主机".into()
-}
-
-fn default_docker_label() -> String {
-    "Docker".into()
-}
-
-fn default_open_docker_label() -> String {
-    "全部连接".into()
-}
-
-fn default_no_endpoints_label() -> String {
-    "还没有连接".into()
 }
 
 struct TrayHost {
@@ -372,6 +282,19 @@ fn on_primary(app: &AppHandle, rect: tauri::Rect) {
 }
 
 fn on_menu(app: &AppHandle, event: &MenuEvent) {
+    let plugin_labels = app.try_state::<TrayHost>().and_then(|host| {
+        host.labels
+            .lock()
+            .ok()
+            .map(|labels| labels.plugins.clone())
+    });
+    if crate::plugins::handle_tray(
+        app,
+        event.id.as_ref(),
+        plugin_labels.as_ref().unwrap_or(&HashMap::new()),
+    ) {
+        return;
+    }
     match menu_action(event.id.as_ref()) {
         MenuAction::Show => {
             let rect = app
@@ -412,41 +335,9 @@ fn on_menu(app: &AppHandle, event: &MenuEvent) {
                 shortcut::present_tool(app, "/screenshot", None);
             }
         }
-        MenuAction::OpenHosts => {
-            if crate::ssh::menu_hosts(app).0 {
-                shortcut::present_tool(app, "/ssh", None);
-            }
-        }
         MenuAction::CopyShot(id) => {
             if crate::screenshot::commands::screenshot_is_enabled(app) {
                 crate::screenshot::commands::screenshot_menu_copy(app, id);
-            }
-        }
-        MenuAction::OpenHost(id) => {
-            if crate::ssh::menu_hosts(app).0 {
-                shortcut::present_tool(app, "/ssh", Some(id));
-            }
-        }
-        MenuAction::OpenDocker => {
-            if crate::docker::menu_endpoints(app).0 {
-                shortcut::present_tool(app, "/docker", None);
-            }
-        }
-        MenuAction::OpenBrew => {
-            if brew_menu(app).is_some() {
-                shortcut::present_tool(app, "/brew", None);
-            }
-        }
-        MenuAction::UpgradeBrew =>
-        {
-            #[cfg(target_os = "macos")]
-            if brew_menu(app).unwrap_or(0) > 0 && !brew_busy(app) {
-                crate::brew::menu_upgrade(app, &brew_password(app));
-            }
-        }
-        MenuAction::OpenEndpoint(id) => {
-            if crate::docker::menu_endpoints(app).0 {
-                shortcut::present_tool(app, "/docker", Some(id));
             }
         }
         MenuAction::History => open_main(app, "/clipboard", false),
@@ -518,6 +409,18 @@ impl RefreshCycle {
 }
 
 static REFRESH_CYCLE: RefreshCycle = RefreshCycle::new();
+static PLUGIN_MENU_EVENTS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+fn watch_plugin_menus(app: &AppHandle) {
+    let mut known = PLUGIN_MENU_EVENTS.lock().unwrap_or_else(|error| error.into_inner());
+    for name in crate::plugins::tray_events(app) {
+        if !known.insert(name.clone()) {
+            continue;
+        }
+        let handle = app.clone();
+        let _ = app.listen(name, move |_| refresh(&handle));
+    }
+}
 
 fn refresh(app: &AppHandle) {
     // Setting the status icon runs AppKit on this thread and can deliver another
@@ -533,6 +436,7 @@ fn refresh(app: &AppHandle) {
 }
 
 fn refresh_now(app: &AppHandle) {
+    watch_plugin_menus(app);
     let Some(host) = app.try_state::<TrayHost>() else {
         return;
     };
@@ -554,9 +458,7 @@ fn refresh_now(app: &AppHandle) {
         status.enabled,
         status.paused,
         crate::screenshot::capture_active(),
-        crate::ssh::live_sessions(app),
-        crate::docker::live_links(app),
-        brew_menu(app).unwrap_or(0),
+        &crate::plugins::tray_tooltips(app, &labels.language, &labels.plugins),
     )));
     if let Ok(menu) = build_menu(app, &labels) {
         let _ = host.icon.set_menu(Some(menu));
@@ -572,13 +474,7 @@ enum MenuAction {
     Scroll,
     Ocr,
     OpenShots,
-    OpenHosts,
-    OpenDocker,
-    OpenBrew,
-    UpgradeBrew,
     CopyShot(i64),
-    OpenHost(i64),
-    OpenEndpoint(i64),
     History,
     Settings,
     Quit,
@@ -592,18 +488,6 @@ fn menu_action(id: &str) -> MenuAction {
             .map(MenuAction::CopyShot)
             .unwrap_or(MenuAction::Other);
     }
-    if let Some(rest) = id.strip_prefix("tray-host-") {
-        return rest
-            .parse()
-            .map(MenuAction::OpenHost)
-            .unwrap_or(MenuAction::Other);
-    }
-    if let Some(rest) = id.strip_prefix("tray-endpoint-") {
-        return rest
-            .parse()
-            .map(MenuAction::OpenEndpoint)
-            .unwrap_or(MenuAction::Other);
-    }
     match id {
         "tray-show" => MenuAction::Show,
         "tray-record" => MenuAction::Pause,
@@ -613,10 +497,6 @@ fn menu_action(id: &str) -> MenuAction {
         "tray-scroll" => MenuAction::Scroll,
         "tray-ocr" => MenuAction::Ocr,
         "tray-shots-open" => MenuAction::OpenShots,
-        "tray-hosts-open" => MenuAction::OpenHosts,
-        "tray-docker-open" => MenuAction::OpenDocker,
-        "tray-brew" => MenuAction::OpenBrew,
-        "tray-brew-upgrade" => MenuAction::UpgradeBrew,
         "tray-history" => MenuAction::History,
         "tray-settings" => MenuAction::Settings,
         "tray-quit" => MenuAction::Quit,
@@ -631,9 +511,7 @@ enum TrayEntry {
     Scroll,
     Ocr,
     Shots,
-    Hosts,
-    Endpoints,
-    Brew,
+    Plugin,
     ToolGap,
     QuitGap,
     Pause,
@@ -643,13 +521,7 @@ enum TrayEntry {
     Quit,
 }
 
-fn tray_entries(
-    clipboard: bool,
-    screenshot: bool,
-    ssh: bool,
-    docker: bool,
-    brew: bool,
-) -> Vec<TrayEntry> {
+fn tray_entries(clipboard: bool, screenshot: bool, plugins: usize) -> Vec<TrayEntry> {
     let mut entries = Vec::new();
     if screenshot {
         entries.push(TrayEntry::Capture);
@@ -658,16 +530,10 @@ fn tray_entries(
         entries.push(TrayEntry::Ocr);
         entries.push(TrayEntry::Shots);
     }
-    if ssh {
-        entries.push(TrayEntry::Hosts);
+    for _ in 0..plugins {
+        entries.push(TrayEntry::Plugin);
     }
-    if docker {
-        entries.push(TrayEntry::Endpoints);
-    }
-    if brew {
-        entries.push(TrayEntry::Brew);
-    }
-    let other_tools = screenshot || ssh || docker || brew;
+    let other_tools = screenshot || plugins > 0;
     if other_tools && clipboard {
         entries.push(TrayEntry::ToolGap);
     }
@@ -696,12 +562,7 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
         .as_ref()
         .is_some_and(|state| state.ignore_next_armed());
     let shots_on = crate::screenshot::commands::screenshot_is_enabled(app);
-    let (hosts_on, hosts) = crate::ssh::menu_hosts(app);
-    let (docker_on, endpoints) = crate::docker::menu_endpoints(app);
-    let brew_count = brew_menu(app);
-    let brew_on = brew_count.is_some();
-    let brew_total = brew_count.unwrap_or(0);
-    let brew_running = brew_busy(app);
+    let plugin_menus = crate::plugins::tray_menus(app, &labels.language, &labels.plugins)?;
     let shots = if shots_on {
         crate::screenshot::commands::screenshot_menu_shots(app)
     } else {
@@ -737,9 +598,6 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
         None::<&str>,
     )?;
     let shot_menu = shot_submenu(app, labels, true, &shots)?;
-    let host_menu = host_submenu(app, labels, true, &hosts)?;
-    let endpoint_menu = endpoint_submenu(app, labels, true, &endpoints)?;
-    let brew_menu_item = brew_submenu(app, labels, brew_total, brew_running)?;
     let pause = MenuItem::with_id(
         app,
         "tray-record",
@@ -773,16 +631,18 @@ fn build_menu(app: &AppHandle, labels: &TrayLabels) -> tauri::Result<Menu<Wry>> 
         entries.push(&show);
         entries.push(&gap_show);
     }
-    for entry in tray_entries(enabled, shots_on, hosts_on, docker_on, brew_on) {
+    let mut plugin_index = 0;
+    for entry in tray_entries(enabled, shots_on, plugin_menus.len()) {
         match entry {
             TrayEntry::Capture => entries.push(&capture),
             TrayEntry::RecordScreen => entries.push(&record_screen),
             TrayEntry::Scroll => entries.push(&scroll),
             TrayEntry::Ocr => entries.push(&ocr),
             TrayEntry::Shots => entries.push(&shot_menu),
-            TrayEntry::Hosts => entries.push(&host_menu),
-            TrayEntry::Endpoints => entries.push(&endpoint_menu),
-            TrayEntry::Brew => entries.push(&brew_menu_item),
+            TrayEntry::Plugin => {
+                entries.push(&plugin_menus[plugin_index]);
+                plugin_index += 1;
+            }
             TrayEntry::ToolGap => entries.push(&gap_tools),
             TrayEntry::QuitGap => entries.push(&gap_quit),
             TrayEntry::Pause => entries.push(&pause),
@@ -837,88 +697,6 @@ fn shot_submenu(
     )
 }
 
-fn host_submenu(
-    app: &AppHandle,
-    labels: &TrayLabels,
-    enabled: bool,
-    hosts: &[(i64, String)],
-) -> tauri::Result<Submenu<Wry>> {
-    let mut owned = Vec::new();
-    for (id, label) in hosts.iter().take(8) {
-        owned.push(MenuItem::with_id(
-            app,
-            format!("tray-host-{id}"),
-            menu_text(label),
-            true,
-            None::<&str>,
-        )?);
-    }
-    if owned.is_empty() {
-        owned.push(MenuItem::with_id(
-            app,
-            "tray-hosts-empty",
-            text_or(&labels.no_hosts, &default_no_hosts_label()),
-            false,
-            None::<&str>,
-        )?);
-    }
-    owned.push(MenuItem::with_id(
-        app,
-        "tray-hosts-open",
-        text_or(&labels.open_hosts, &default_open_hosts_label()),
-        true,
-        None::<&str>,
-    )?);
-    let refs: Vec<&dyn IsMenuItem<Wry>> = owned.iter().map(|item| item as _).collect();
-    Submenu::with_items(
-        app,
-        text_or(&labels.hosts, &default_hosts_label()),
-        enabled,
-        &refs,
-    )
-}
-
-fn endpoint_submenu(
-    app: &AppHandle,
-    labels: &TrayLabels,
-    enabled: bool,
-    endpoints: &[(i64, String)],
-) -> tauri::Result<Submenu<Wry>> {
-    let mut owned = Vec::new();
-    for (id, label) in endpoints.iter().take(8) {
-        owned.push(MenuItem::with_id(
-            app,
-            format!("tray-endpoint-{id}"),
-            menu_text(label),
-            true,
-            None::<&str>,
-        )?);
-    }
-    if owned.is_empty() {
-        owned.push(MenuItem::with_id(
-            app,
-            "tray-endpoints-empty",
-            text_or(&labels.no_endpoints, &default_no_endpoints_label()),
-            false,
-            None::<&str>,
-        )?);
-    }
-    owned.push(MenuItem::with_id(
-        app,
-        "tray-docker-open",
-        text_or(&labels.open_docker, &default_open_docker_label()),
-        true,
-        None::<&str>,
-    )?);
-    let refs: Vec<&dyn IsMenuItem<Wry>> = owned.iter().map(|item| item as _).collect();
-    Submenu::with_items(
-        app,
-        text_or(&labels.docker, &default_docker_label()),
-        enabled,
-        &refs,
-    )
-}
-
 fn text_or(value: &str, fallback: &str) -> String {
     if value.trim().is_empty() {
         fallback.to_string()
@@ -945,83 +723,6 @@ fn menu_text(value: &str) -> String {
     text
 }
 
-fn brew_item_label(labels: &TrayLabels, count: u32) -> String {
-    if count == 0 {
-        text_or(&labels.brew, &default_brew_label())
-    } else {
-        text_or(&labels.brew_count, &default_brew_count_label())
-            .replace("{count}", &count.to_string())
-    }
-}
-
-fn brew_upgrade_label(labels: &TrayLabels, count: u32) -> String {
-    text_or(&labels.brew_upgrade, &default_brew_upgrade_label())
-        .replace("{count}", &count.to_string())
-}
-
-fn brew_submenu(
-    app: &AppHandle,
-    labels: &TrayLabels,
-    count: u32,
-    busy: bool,
-) -> tauri::Result<Submenu<Wry>> {
-    let mut owned = Vec::new();
-    if count > 0 {
-        owned.push(MenuItem::with_id(
-            app,
-            "tray-brew-upgrade",
-            brew_upgrade_label(labels, count),
-            !busy,
-            None::<&str>,
-        )?);
-    }
-    owned.push(MenuItem::with_id(
-        app,
-        "tray-brew",
-        text_or(&labels.brew_open, &default_brew_open_label()),
-        true,
-        None::<&str>,
-    )?);
-    let refs: Vec<&dyn IsMenuItem<Wry>> = owned.iter().map(|item| item as _).collect();
-    Submenu::with_items(app, brew_item_label(labels, count), true, &refs)
-}
-
-#[cfg(target_os = "macos")]
-fn brew_password(app: &AppHandle) -> String {
-    app.try_state::<TrayHost>()
-        .and_then(|host| {
-            host.labels
-                .lock()
-                .ok()
-                .map(|labels| text_or(&labels.brew_password, &default_brew_password_label()))
-        })
-        .unwrap_or_else(default_brew_password_label)
-}
-
-fn brew_menu(app: &AppHandle) -> Option<u32> {
-    #[cfg(target_os = "macos")]
-    {
-        crate::brew::menu_count(app)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = app;
-        None
-    }
-}
-
-fn brew_busy(app: &AppHandle) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        crate::brew::menu_busy(app)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = app;
-        false
-    }
-}
-
 fn record_label(labels: &TrayLabels, enabled: bool, paused: bool) -> String {
     if !enabled {
         labels.enable.clone()
@@ -1037,9 +738,7 @@ fn tooltip_for(
     enabled: bool,
     paused: bool,
     capture: bool,
-    ssh: usize,
-    docker: usize,
-    brew: u32,
+    plugins: &[String],
 ) -> String {
     let base = if !enabled {
         labels.tooltip_disabled.clone()
@@ -1052,21 +751,7 @@ fn tooltip_for(
     if capture {
         parts.push(text_or(&labels.tooltip_capture, "正在录屏"));
     }
-    if ssh > 0 {
-        parts
-            .push(text_or(&labels.tooltip_ssh, "SSH {count}").replace("{count}", &ssh.to_string()));
-    }
-    if docker > 0 {
-        parts.push(
-            text_or(&labels.tooltip_docker, "Docker {count}")
-                .replace("{count}", &docker.to_string()),
-        );
-    }
-    if brew > 0 {
-        parts.push(
-            text_or(&labels.tooltip_brew, "Homebrew {count}").replace("{count}", &brew.to_string()),
-        );
-    }
+    parts.extend(plugins.iter().cloned());
     if parts.is_empty() {
         base
     } else {
@@ -1529,8 +1214,7 @@ fn dist_to_segment(px: f64, py: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f64 
 #[cfg(test)]
 mod tests {
     use super::{
-        Glyph, TrayEntry, TrayLabels, TrayMark, brew_item_label, brew_upgrade_label, glyph_alpha,
-        main_request_path, tray_entries,
+        Glyph, TrayEntry, TrayMark, glyph_alpha, main_request_path, tray_entries,
     };
 
     #[test]
@@ -1634,23 +1318,27 @@ mod tests {
         ));
         assert!(matches!(
             super::menu_action("tray-host-4"),
-            super::MenuAction::OpenHost(4)
+            super::MenuAction::Other
+        ));
+        assert!(matches!(
+            super::menu_action("tray-plugin/ssh/tray/4"),
+            super::MenuAction::Other
         ));
         assert!(matches!(
             super::menu_action("tray-docker-open"),
-            super::MenuAction::OpenDocker
+            super::MenuAction::Other
         ));
         assert!(matches!(
             super::menu_action("tray-brew"),
-            super::MenuAction::OpenBrew
+            super::MenuAction::Other
         ));
         assert!(matches!(
             super::menu_action("tray-brew-upgrade"),
-            super::MenuAction::UpgradeBrew
+            super::MenuAction::Other
         ));
         assert!(matches!(
             super::menu_action("tray-endpoint-3"),
-            super::MenuAction::OpenEndpoint(3)
+            super::MenuAction::Other
         ));
         assert!(matches!(
             super::menu_action("tray-shot-nope"),
@@ -1688,28 +1376,25 @@ mod tests {
     }
 
     #[test]
-    fn brew_menu_hides_a_zero_count() {
-        let labels = TrayLabels::default();
-        assert_eq!(brew_item_label(&labels, 0), "Homebrew");
-        assert_eq!(brew_item_label(&labels, 3), "Homebrew · 3");
-        assert_eq!(brew_upgrade_label(&labels, 3), "全部升级 · 3");
-    }
-
-    #[test]
     fn a_turned_off_tool_leaves_the_tray() {
-        let clipboard_off = tray_entries(false, true, true, true, false);
+        let clipboard_off = tray_entries(false, true, 1);
         assert!(!clipboard_off.contains(&TrayEntry::Pause));
         assert!(!clipboard_off.contains(&TrayEntry::Ignore));
         assert!(!clipboard_off.contains(&TrayEntry::History));
         assert!(clipboard_off.contains(&TrayEntry::Capture));
         assert!(clipboard_off.contains(&TrayEntry::Scroll));
         assert!(clipboard_off.contains(&TrayEntry::Ocr));
-        assert!(clipboard_off.contains(&TrayEntry::Hosts));
-        assert!(clipboard_off.contains(&TrayEntry::Endpoints));
-        assert!(!clipboard_off.contains(&TrayEntry::Brew));
-        assert!(tray_entries(false, false, false, false, true).contains(&TrayEntry::Brew));
         assert_eq!(
-            tray_entries(true, false, false, false, false),
+            clipboard_off
+                .iter()
+                .filter(|entry| **entry == TrayEntry::Plugin)
+                .count(),
+            1
+        );
+        assert!(!tray_entries(false, true, 0).contains(&TrayEntry::Plugin));
+        assert!(tray_entries(false, false, 1).contains(&TrayEntry::Plugin));
+        assert_eq!(
+            tray_entries(true, false, 0),
             vec![
                 TrayEntry::Pause,
                 TrayEntry::Ignore,
@@ -1720,7 +1405,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            tray_entries(false, false, false, false, false),
+            tray_entries(false, false, 0),
             vec![TrayEntry::Settings, TrayEntry::Quit]
         );
     }
@@ -1781,15 +1466,21 @@ mod tests {
     fn tooltip_puts_live_work_ahead_of_the_clipboard_state() {
         let labels = super::TrayLabels::default();
         assert_eq!(
-            super::tooltip_for(&labels, true, false, false, 0, 0, 0),
+            super::tooltip_for(&labels, true, false, false, &[]),
             "正在记录剪贴板"
         );
         assert_eq!(
-            super::tooltip_for(&labels, false, false, true, 2, 1, 0),
+            super::tooltip_for(&labels, false, false, true, &["SSH 2".into(), "Docker 1".into()]),
             "正在录屏 · SSH 2 · Docker 1 · 剪贴板记录未开启"
         );
         assert_eq!(
-            super::tooltip_for(&labels, false, false, true, 2, 1, 3),
+            super::tooltip_for(
+                &labels,
+                false,
+                false,
+                true,
+                &["SSH 2".into(), "Docker 1".into(), "Homebrew 3".into()]
+            ),
             "正在录屏 · SSH 2 · Docker 1 · Homebrew 3 · 剪贴板记录未开启"
         );
     }

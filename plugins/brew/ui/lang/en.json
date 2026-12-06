@@ -1,0 +1,124 @@
+{
+  "zdx": {
+    "label": {
+      "nav": {
+        "brew": "Homebrew"
+      },
+      "brew": {
+        "title": "Homebrew",
+        "trayOpen": "Open Homebrew",
+        "enable": "Turn on Homebrew",
+        "disable": "Turn off Homebrew",
+        "check": "Check for updates",
+        "update": "Update",
+        "updateAll": "Update all",
+        "install": "Install",
+        "uninstall": "Uninstall",
+        "pin": "Pin",
+        "unpin": "Unpin",
+        "pinned": "Pinned",
+        "pulledIn": "Pulled in",
+        "expand": "Show dependencies",
+        "collapse": "Hide dependencies",
+        "open": "Open",
+        "installDocs": "Install instructions",
+        "all": "All",
+        "formula": "Command line",
+        "cask": "Apps",
+        "updatable": "Can update",
+        "selfUpdating": "Updates itself",
+        "installed": "Installed",
+        "available": "Available to install",
+        "cancel": "Cancel",
+        "kind": {
+          "formula": "Command line",
+          "cask": "App"
+        }
+      },
+      "system": {
+        "brewFeature": "Homebrew",
+        "brew": "Homebrew"
+      },
+      "intro": {
+        "tool": {
+          "brew": "Homebrew"
+        }
+      },
+      "launcher": {
+        "brew": "Open Homebrew"
+      }
+    },
+    "text": {
+      "launcher": {
+        "brew": "Open installed Homebrew packages"
+      },
+      "system": {
+        "brewFeature": "Shows software Homebrew installed on this Mac, and which of it can be updated. Turning it off removes it from the sidebar."
+      },
+      "intro": {
+        "tool": {
+          "brew": "See the command-line tools and apps Homebrew installed on this Mac, and which of them can be updated."
+        }
+      },
+      "brew": {
+        "description": "See the command-line tools and apps Homebrew installed on this Mac.",
+        "settingsDescription": "Uses the Homebrew already installed on this Mac. If it is missing, you can open the official install page.",
+        "desktopOnly": "Homebrew is available in the Pixo app on Mac.",
+        "disabled": "Homebrew is off.",
+        "missing": "Homebrew was not found on this Mac.",
+        "missingHelp": "Pixo only looks in /opt/homebrew and /usr/local. It does not install Homebrew for you.",
+        "localHint": "Opening this page checks for updates over the network.",
+        "treeHint": "The top level is software nothing else installed depends on. The next level is what it directly depends on.",
+        "checkedAt": "Last read: {{time}}",
+        "emptyInstalled": "Nothing is installed with Homebrew yet.",
+        "noMatch": "No installed package matches that name.",
+        "emptyUpdatable": "Nothing needs a Homebrew update right now.",
+        "emptySearch": "Nothing installable matched.",
+        "updateAllTitle": "Update everything that can be updated",
+        "updateAllBody": "This upgrades packages Homebrew can update. Self-updating apps and pinned packages stay as they are.",
+        "uninstallTitle": "Uninstall {{name}}",
+        "uninstallBody": "This removes it from Homebrew. Data the app kept for itself is left in place.",
+        "enableTitle": "Turn on Homebrew",
+        "enableBody": "Pixo reads the Homebrew already on this Mac, lists what is installed, and installs, updates, or uninstalls only after you confirm. The list is not uploaded.",
+        "disableTitle": "Turn off Homebrew",
+        "disableBody": "The sidebar entry stays and shows as off, and the menu bar item is hidden. A Homebrew action already running will finish.",
+        "passwordPrompt": "Pixo needs your password so Homebrew can finish this change.",
+        "phase": {
+          "reading": "Reading the Homebrew directories on this Mac.",
+          "checking": "Checking Homebrew for updates.",
+          "installing": "Installing.",
+          "upgrading": "Updating.",
+          "uninstalling": "Uninstalling.",
+          "searching": "Searching.",
+          "pinning": "Changing the pin."
+        },
+        "error": {
+          "missing": "Homebrew was not found on this Mac.",
+          "busy": "Homebrew is busy. Wait for the current action to finish.",
+          "not_installed": "That package is not in the current list.",
+          "pinned": "That package is pinned, so it will not be updated.",
+          "no_app": "That package has no app to open.",
+          "sudo_cancelled": "The administrator password was cancelled.",
+          "sudo_required": "This action needs an administrator password, and authorization did not finish.",
+          "update_failed": "The update check did not finish. {{detail}}",
+          "brew_failed": "Homebrew did not finish this action. {{detail}}",
+          "disabled": "Homebrew is off.",
+          "invalid_input": "That name cannot be passed to Homebrew.",
+          "storage": "The local setting could not be saved.",
+          "desktop_only": "Homebrew is available in the Pixo app on Mac.",
+          "unknown": "The action did not finish. Try again."
+        }
+      },
+      "clipboard": {
+        "trayBrew": "Homebrew · {count}",
+        "trayBrewUpgrade": "Upgrade all · {count}",
+        "tooltipBrew": "Homebrew {count}"
+      }
+    },
+    "placeholder": {
+      "brew": {
+        "search": "Search installed or installable software"
+      }
+    }
+  }
+}
