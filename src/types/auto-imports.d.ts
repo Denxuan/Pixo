@@ -17,6 +17,7 @@ declare global {
   const Avatar: typeof import('antd').Avatar
   const BorderOuterOutlined: typeof import('@ant-design/icons').BorderOuterOutlined
   const Button: typeof import('antd').Button
+  const Card: typeof import('antd').Card
   const CaretRightOutlined: typeof import('@ant-design/icons').CaretRightOutlined
   const Checkbox: typeof import('antd').Checkbox
   const ClearOutlined: typeof import('@ant-design/icons').ClearOutlined
@@ -27,6 +28,7 @@ declare global {
   const CodeOutlined: typeof import('@ant-design/icons').CodeOutlined
   const CoffeeOutlined: typeof import('@ant-design/icons').CoffeeOutlined
   const ColumnHeightOutlined: typeof import('@ant-design/icons').ColumnHeightOutlined
+  const Component: typeof import('react').Component
   const ConfigProvider: typeof import('antd').ConfigProvider
   const CopyOutlined: typeof import('@ant-design/icons').CopyOutlined
   const DeleteOutlined: typeof import('@ant-design/icons').DeleteOutlined

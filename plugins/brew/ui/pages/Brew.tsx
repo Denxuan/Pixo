@@ -29,6 +29,7 @@ import { brewToggle } from "@plugins/brew/ui/toggle";
 export default function BrewPage() {
   const { t, i18n } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const hostOs = useHostOs();
   const [view, setView] = useState<BrewView | null>(null);
   const [error, setError] = useState("");
@@ -63,6 +64,10 @@ export default function BrewPage() {
       if (alive() && cached) setView(cached);
     }
   }
+
+  useEffect(() => {
+    if (hostOs && hostOs !== "macos") navigate("/", { replace: true });
+  }, [hostOs, navigate]);
 
   useEffect(() => {
     if (!isDesktop() || hostOs !== "macos") return;
@@ -162,7 +167,7 @@ export default function BrewPage() {
     return <Page title={t("zdx.label.brew.title")} description={t("zdx.text.brew.desktopOnly")}><Alert type="info" showIcon message={t("zdx.text.brew.desktopOnly")} /></Page>;
   }
   if (hostOs && hostOs !== "macos") {
-    return <Navigate to="/" replace />;
+    return null;
   }
   if (!view || hostOs === null) {
     return (

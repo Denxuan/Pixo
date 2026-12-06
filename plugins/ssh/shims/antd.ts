@@ -11,6 +11,7 @@ export const Drawer = pick("Drawer");
 export const Dropdown = pick("Dropdown");
 export const Empty = pick("Empty");
 export const Flex = pick("Flex");
+export const Form = pick("Form");
 export const Input = pick("Input");
 export const InputNumber = pick("InputNumber");
 export const List = pick("List");

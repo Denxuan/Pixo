@@ -37,7 +37,9 @@
     "views": [
       {
         "id": "ssh",
-        "group": "common"
+        "group": "common",
+        "icon": "CloudServerOutlined",
+        "category": { "id": "remote", "zh-CN": "远程", "en": "Remote" }
       }
     ],
     "commands": [

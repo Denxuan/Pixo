@@ -39,6 +39,9 @@ pub struct CatalogEntry {
     pub description: String,
     pub permissions: Vec<String>,
     pub process: Vec<String>,
+    pub category_id: String,
+    pub category: String,
+    pub icon: String,
     pub url: String,
     pub sha256: String,
 }
@@ -69,6 +72,14 @@ struct InstalledRecord {
     route: String,
     nav_group: String,
     #[serde(default)]
+    icon: String,
+    #[serde(default)]
+    category_id: String,
+    #[serde(default)]
+    category_zh: String,
+    #[serde(default)]
+    category_en: String,
+    #[serde(default)]
     browser: String,
 }
 
@@ -84,6 +95,9 @@ pub struct InstalledView {
     pub process: Vec<String>,
     pub route: String,
     pub nav_group: String,
+    pub category_id: String,
+    pub category: String,
+    pub icon: String,
     pub ui_path: String,
     pub ready: bool,
 }
@@ -213,7 +227,9 @@ fn one_entry(item: &serde_json::Value, host_os: &str, host_arch: &str, language:
         return Ok(None);
     };
     let (url, sha256) = checked_download(download)?;
-    Ok(Some(CatalogEntry { name, description, id, version, order, permissions, process, url, sha256 }))
+    let (category_id, category) = catalog_category(item, language)?;
+    let icon = catalog_icon(item)?;
+    Ok(Some(CatalogEntry { name, description, id, version, order, permissions, process, category_id, category, icon, url, sha256 }))
 }
 
 fn platform_list(item: &serde_json::Value) -> Result<Vec<String>, String> {
@@ -355,6 +371,10 @@ pub async fn plugin_install(app: AppHandle, id: String, language: String) -> Res
         ready: false,
         route: package.route,
         nav_group: package.group,
+        icon: package.icon,
+        category_id: package.category_id,
+        category_zh: package.category_zh,
+        category_en: package.category_en,
         browser: package.browser,
     };
     if record.route != format!("/{}", record.id) {
@@ -708,7 +728,26 @@ fn unload(app: &AppHandle, id: &str) {
     host.plugins.lock().unwrap_or_else(|error| error.into_inner()).retain(|item| item.id != id);
 }
 
+fn workspace_ui(id: &str) -> Option<std::path::PathBuf> {
+    if !cfg!(debug_assertions) || !valid_id(id) {
+        return None;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(id).join("target/ui/ui.js");
+    let canonical = path.canonicalize().ok()?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(id).canonicalize().ok()?;
+    canonical.starts_with(&root).then_some(canonical)
+}
+
 fn read_ui(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
+    if let Some(path) = workspace_ui(id) {
+        // A debug build opens the UI compiled in this repo. The installed
+        // archive can still be an older package whose page unmounts the window.
+        let text = fs::read_to_string(path).map_err(|_| "storage".to_string())?;
+        if text.len() > MAX_BYTES {
+            return Err("invalid_archive".into());
+        }
+        return Ok(Some(text));
+    }
     let root = plugins_root(app)?;
     let browser = read_manifest(&root.join(id)).ok().and_then(|manifest| read_package(&manifest, std::env::consts::OS).ok()).map(|package| package.browser).unwrap_or_else(|| "ui.js".to_string());
     let path = root.join(id).join(browser);
@@ -748,6 +787,10 @@ struct PackageManifest {
     browser: String,
     route: String,
     group: String,
+    icon: String,
+    category_id: String,
+    category_zh: String,
+    category_en: String,
 }
 
 fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageManifest, String> {
@@ -786,6 +829,8 @@ fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageMa
     if view_id != name || (group != "more" && group != "common") {
         return Err("invalid_archive".into());
     }
+    let icon = view_icon_name(&views[0])?;
+    let category = view_category(&views[0])?;
     let commands = contribution_commands(contributes, &name)?;
     let events = contribution_events(contributes, &name)?;
     let tray = contribution_menus(contributes, &commands)?;
@@ -798,6 +843,10 @@ fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageMa
         browser: browser_file(manifest)?,
         route: format!("/{name}"),
         group: group.to_string(),
+        icon,
+        category_id: category.id,
+        category_zh: category.zh,
+        category_en: category.en,
         name,
         version,
         permissions,
@@ -1169,6 +1218,7 @@ fn archive_matches(root: &Path, record: &InstalledRecord) -> bool {
 
 fn view_record(root: &Path, record: &InstalledRecord, language: &str, ready: bool) -> InstalledView {
     let zh = language.to_ascii_lowercase().starts_with("zh");
+    let (icon, category_id, category) = presented(root, record, zh);
     InstalledView {
         id: record.id.clone(),
         version: record.version.clone(),
@@ -1179,9 +1229,132 @@ fn view_record(root: &Path, record: &InstalledRecord, language: &str, ready: boo
         process: record.process.clone(),
         route: record.route.clone(),
         nav_group: record.nav_group.clone(),
+        icon,
+        category_id,
+        category,
         ui_path: root.join(&record.id).join(if record.browser.is_empty() { "ui.js" } else { &record.browser }).to_string_lossy().into_owned(),
         ready,
     }
+}
+
+fn presented(root: &Path, record: &InstalledRecord, zh: bool) -> (String, String, String) {
+    let fallback = ViewCategory {
+        id: record.category_id.clone(),
+        zh: record.category_zh.clone(),
+        en: record.category_en.clone(),
+    };
+    let view = workspace_manifest(&record.id)
+        .or_else(|| read_manifest(&root.join(&record.id)).ok())
+        .as_ref()
+        .and_then(|manifest| manifest.get("contributes")?.get("views")?.as_array()?.first().cloned());
+    let icon = view.as_ref().and_then(|view| stored_icon_value(view)).unwrap_or_else(|| record.icon.clone());
+    let category = view.as_ref().and_then(|view| view_category(view).ok()).filter(|category| !category.id.is_empty()).unwrap_or(fallback);
+    let name = if zh { category.zh } else { category.en };
+    (icon, category.id, name)
+}
+
+fn workspace_manifest(id: &str) -> Option<serde_json::Value> {
+    if !cfg!(debug_assertions) || !valid_id(id) {
+        return None;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(id).join("plugin.json");
+    let canonical = path.canonicalize().ok()?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(id).canonicalize().ok()?;
+    if !canonical.starts_with(&root) {
+        return None;
+    }
+    read_manifest(&root).ok()
+}
+
+fn workspace_manifest_icon(id: &str) -> Option<String> {
+    workspace_manifest(id).as_ref().and_then(stored_icon)
+}
+
+struct ViewCategory {
+    id: String,
+    zh: String,
+    en: String,
+}
+
+fn catalog_category(item: &serde_json::Value, language: &str) -> Result<(String, String), String> {
+    let Some(category) = item.get("category") else {
+        return Ok((String::new(), String::new()));
+    };
+    let category = parse_category(category).map_err(|_| "invalid_catalog".to_string())?;
+    let zh = language.to_ascii_lowercase().starts_with("zh");
+    Ok((category.id, if zh { category.zh } else { category.en }))
+}
+
+fn catalog_icon(item: &serde_json::Value) -> Result<String, String> {
+    match item.get("icon") {
+        None => Ok(String::new()),
+        Some(value) => {
+            let text = value.as_str().ok_or("invalid_catalog")?;
+            if valid_icon(text) { Ok(text.to_string()) } else { Err("invalid_catalog".into()) }
+        }
+    }
+}
+
+fn stored_icon(manifest: &serde_json::Value) -> Option<String> {
+    stored_icon_value(manifest.get("contributes")?.get("views")?.as_array()?.first()?)
+}
+
+fn stored_icon_value(view: &serde_json::Value) -> Option<String> {
+    let icon = view_icon_name(view).ok()?;
+    (!icon.is_empty()).then_some(icon)
+}
+
+fn view_category(view: &serde_json::Value) -> Result<ViewCategory, String> {
+    match view.get("category") {
+        None => Ok(ViewCategory { id: String::new(), zh: String::new(), en: String::new() }),
+        Some(category) => parse_category(category).map_err(|_| "invalid_archive".to_string()),
+    }
+}
+
+fn parse_category(category: &serde_json::Value) -> Result<ViewCategory, ()> {
+    let id = category.get("id").and_then(|value| value.as_str()).ok_or(())?;
+    let zh = category.get("zh-CN").and_then(|value| value.as_str()).unwrap_or("");
+    let en = category.get("en").and_then(|value| value.as_str()).unwrap_or("");
+    if !valid_category_id(id) || !valid_category_label(zh) || !valid_category_label(en) {
+        return Err(());
+    }
+    Ok(ViewCategory { id: id.to_string(), zh: zh.to_string(), en: en.to_string() })
+}
+
+fn valid_category_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_lowercase() => {}
+        _ => return false,
+    }
+    id.len() <= 32 && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+}
+
+fn valid_category_label(text: &str) -> bool {
+    let count = text.chars().count();
+    count > 0 && count <= 24 && !text.chars().any(|ch| ch.is_control())
+}
+
+fn view_icon_name(view: &serde_json::Value) -> Result<String, String> {
+    match view.get("icon") {
+        None => Ok(String::new()),
+        Some(value) => {
+            let text = value.as_str().ok_or("invalid_archive")?;
+            if valid_icon(text) { Ok(text.to_string()) } else { Err("invalid_archive".into()) }
+        }
+    }
+}
+
+fn valid_icon(icon: &str) -> bool {
+    let Some(suffix) = ["Outlined", "Filled", "TwoTone"].into_iter().find(|suffix| icon.ends_with(suffix)) else {
+        return false;
+    };
+    !icon.is_empty()
+        && icon.len() > suffix.len()
+        && icon.len() <= 64
+        && icon.is_ascii()
+        && icon.chars().next().is_some_and(|ch| ch.is_ascii_uppercase())
+        && icon.chars().all(|ch| ch.is_ascii_alphanumeric())
 }
 
 pub(crate) fn has_installed(app: &AppHandle, id: &str) -> bool {
@@ -1366,10 +1539,19 @@ mod tests {
                 "description": {"zh-CN": "容器", "en": "Containers"},
                 "permissions": ["dialog:allow-open"],
                 "process": ["docker"],
+                "icon": "DockerOutlined",
+                "category": {"id": "containers", "zh-CN": "容器", "en": "Containers"},
                 "downloads": downloads
             }]
         })
         .to_string()
+    }
+
+    #[test]
+    fn debug_ui_stays_inside_the_named_plugin() {
+        assert!(super::workspace_ui("../ssh").is_none());
+        assert!(super::workspace_ui("ssh/../../ssh").is_none());
+        assert!(super::workspace_ui("SSH").is_none());
     }
 
     #[test]
@@ -1395,8 +1577,12 @@ mod tests {
         let entries = parse_catalog(&body, "macos", "aarch64", "zh-CN").unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, "Docker");
+        assert_eq!(entries[0].category_id, "containers");
+        assert_eq!(entries[0].category, "容器");
+        assert_eq!(entries[0].icon, "DockerOutlined");
         assert_eq!(entries[0].url, arm);
         assert_eq!(parse_catalog(&body, "macos", "x86_64", "en").unwrap()[0].url, intel);
+        assert_eq!(parse_catalog(&body, "macos", "x86_64", "en").unwrap()[0].category, "Containers");
         assert!(parse_catalog(&body, "linux", "x86_64", "en").unwrap().is_empty());
         let only_arm = catalog(serde_json::json!({ "macos-arm64": {"url": arm, "sha256": sha} }));
         assert!(parse_catalog(&only_arm, "macos", "x86_64", "en").unwrap().is_empty());
@@ -1421,6 +1607,15 @@ mod tests {
             assert_eq!(package.name, name);
             assert_eq!(package.route, format!("/{name}"));
             assert!(!package.commands.is_empty());
+            let (icon, category_id, category_zh) = match name {
+                "ssh" => ("CloudServerOutlined", "remote", "远程"),
+                "brew" => ("CoffeeOutlined", "packages", "软件包"),
+                "docker" => ("DockerOutlined", "containers", "容器"),
+                _ => ("", "", ""),
+            };
+            assert_eq!(package.icon, icon);
+            assert_eq!(package.category_id, category_id);
+            assert_eq!(package.category_zh, category_zh);
         }
         let ssh = std::fs::read_to_string(root.join("ssh/plugin.json")).unwrap();
         let ssh: serde_json::Value = serde_json::from_str(&ssh).unwrap();
@@ -1450,6 +1645,8 @@ mod tests {
             }
         });
         let package = super::read_package(&manifest, "macos").unwrap();
+        assert_eq!(package.icon, "");
+        assert_eq!(package.category_id, "");
         assert_eq!(package.commands, ["docker.status"]);
         assert_eq!(package.events, ["enabled"]);
         assert_eq!(package.tray, ["docker.status"]);
@@ -1460,6 +1657,26 @@ mod tests {
         bad = manifest.clone();
         bad["contributes"]["commands"] = serde_json::json!([{ "command": "status", "title": "Status" }]);
         assert!(super::read_package(&bad, "macos").is_err());
+        bad = manifest.clone();
+        bad["contributes"]["views"][0]["icon"] = serde_json::json!("not an icon");
+        assert!(super::read_package(&bad, "macos").is_err());
+        bad["contributes"]["views"][0]["icon"] = serde_json::json!("CloudServerOutlined");
+        assert_eq!(super::read_package(&bad, "macos").unwrap().icon, "CloudServerOutlined");
+        bad["contributes"]["views"][0]["category"] = serde_json::json!("remote");
+        assert!(super::read_package(&bad, "macos").is_err());
+        bad["contributes"]["views"][0]["category"] = serde_json::json!({ "id": "remote", "zh-CN": "远程", "en": "Remote" });
+        assert_eq!(super::read_package(&bad, "macos").unwrap().category_id, "remote");
+    }
+
+    #[test]
+    fn workspace_icon_stays_inside_the_named_plugin() {
+        assert!(super::workspace_manifest_icon("../ssh").is_none());
+        assert!(super::workspace_manifest_icon("ssh/../../ssh").is_none());
+        assert!(super::workspace_manifest_icon("SSH").is_none());
+        if cfg!(debug_assertions) {
+            assert_eq!(super::workspace_manifest_icon("ssh").as_deref(), Some("CloudServerOutlined"));
+            assert_eq!(super::workspace_manifest_icon("brew").as_deref(), Some("CoffeeOutlined"));
+        }
     }
 
     #[test]

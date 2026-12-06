@@ -13,6 +13,7 @@ export const EditOutlined = icon("EditOutlined");
 export const FileOutlined = icon("FileOutlined");
 export const FontColorsOutlined = icon("FontColorsOutlined");
 export const ImportOutlined = icon("ImportOutlined");
+export const KeyOutlined = icon("KeyOutlined");
 export const PlusOutlined = icon("PlusOutlined");
 export const ReloadOutlined = icon("ReloadOutlined");
 export const SearchOutlined = icon("SearchOutlined");

@@ -28,7 +28,8 @@
       "plugin": {
         "install": "安装",
         "remove": "移除",
-        "cancel": "取消"
+        "cancel": "取消",
+        "other": "其他"
       },
       "permission": {
         "title": "需要打开系统权限",

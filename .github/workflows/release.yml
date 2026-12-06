@@ -107,6 +107,10 @@ jobs:
             echo "macOS build was ad hoc signed." >&2
             exit 1
           fi
+          if ! codesign -d --entitlements :- "$app" 2>/dev/null | grep -q "com.apple.security.cs.disable-library-validation"; then
+            echo "macOS build cannot load downloaded plugin libraries." >&2
+            exit 1
+          fi
           requirement="$(codesign -d -r- "$app" 2>&1 || true)"
           actual="$(printf '%s\n' "$requirement" | sed -n 's/.*certificate leaf = \(H"[0-9A-Fa-f]*"\).*/\1/p' | tr '[:upper:]' '[:lower:]')"
           expected='h"0c8919d845d4db02fbe57a62a8455d1ecd170353"'

@@ -2,8 +2,9 @@ import { listen } from "@tauri-apps/api/event";
 
 import { invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRemove, type CatalogEntry, type InstalledPlugin } from "@/api/plugins";
 import Page from "@/components/Page";
-import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import PluginNavIcon from "@/plugins/navIcon";
 import { isDesktop } from "@/utils/desktop";
+import { groupPluginCards } from "@/utils/pluginCards";
 
 const PERMISSION_KEYS: Record<string, string> = {
   "dialog:allow-open": "zdx.text.system.plugin.permission.dialog",
@@ -12,8 +13,23 @@ const PERMISSION_KEYS: Record<string, string> = {
   "opener:allow-open-url": "zdx.text.system.plugin.permission.url",
 };
 
+type PluginRow = {
+  id: string;
+  order: number;
+  name: string;
+  description: string;
+  permissions: string[];
+  process: string[];
+  categoryId: string;
+  category: string;
+  icon: string;
+  installed: boolean;
+  ready: boolean;
+};
+
 export default function PluginSettings() {
   const { t, i18n } = useTranslation();
+  const { token } = antdTheme.useToken();
   const desktop = isDesktop();
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
@@ -91,10 +107,14 @@ export default function PluginSettings() {
   }
 
   const installedIds = new Set(installed.map((item) => item.id));
-  const rows = [
-    ...installed.map((item) => ({ ...item, installed: true, catalog: false })),
-    ...catalog.filter((item) => !installedIds.has(item.id)).map((item) => ({ ...item, installed: false, ready: false, route: "", navGroup: "", uiPath: "", catalog: true })),
+  const rows: PluginRow[] = [
+    ...installed.map((item) => ({ ...item, installed: true })),
+    ...catalog.filter((item) => !installedIds.has(item.id)).map((item) => ({ ...item, installed: false, ready: false })),
   ];
+  const groups = groupPluginCards(rows).map((group) => ({
+    ...group,
+    title: group.title || t("zdx.label.plugin.other"),
+  }));
 
   const error = errorCode === "catalog"
     ? t("zdx.text.system.plugin.catalogFailed")
@@ -106,42 +126,45 @@ export default function PluginSettings() {
 
   return (
     <Page title={t("zdx.label.nav.plugins")} description={t("zdx.text.system.sectionPlugins")}>
-      <Flex vertical gap={24}>
-      {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
-      {error && <Alert type="error" showIcon message={error} />}
-      <SettingGroup title={t("zdx.label.system.plugins")}>
-        {catalogPhase === "loading" && (
-          <SettingRow label={t("zdx.label.system.plugins")} description={t("zdx.text.system.plugin.loading")}>
-            <Spin />
-          </SettingRow>
-        )}
-        {catalogPhase === "ready" && rows.length === 0 && <SettingRow label={t("zdx.label.system.plugins")} description={t("zdx.text.system.plugin.empty")} />}
-        {rows.map((item) => (
-          <SettingRow key={item.id} label={item.name} description={rowDescription(t, item)}>
-            {item.installed ? (
-              <Button danger loading={busy === item.id} onClick={() => void remove(item.id)}>{t("zdx.label.plugin.remove")}</Button>
-            ) : (
-              <Button type="primary" loading={busy === item.id} disabled={!desktop} onClick={() => {
-                const entry = catalog.find((candidate) => candidate.id === item.id);
-                if (entry) install(entry);
-              }}>{t("zdx.label.plugin.install")}</Button>
-            )}
-          </SettingRow>
+      <Flex vertical gap={16}>
+        {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
+        {error && <Alert type="error" showIcon message={error} />}
+        {catalogPhase === "loading" && <Flex justify="center"><Spin /></Flex>}
+        {catalogPhase === "ready" && rows.length === 0 && <Empty description={t("zdx.text.system.plugin.empty")} />}
+        {groups.map((group) => (
+          <section key={group.id} className="flex flex-col gap-2" aria-label={group.title}>
+            <Typography.Text className="px-1" style={{ fontSize: token.fontSizeSM, fontWeight: 600, color: token.colorTextSecondary }}>{group.title}</Typography.Text>
+            <div className="grid grid-cols-2 gap-2">
+              {group.items.map((item) => (
+                <Card key={item.id} size="small">
+                  <Flex gap={8} align="center">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center" style={{ borderRadius: token.borderRadiusSM, background: token.colorPrimaryBg, color: token.colorPrimary }} aria-hidden="true">
+                      <PluginNavIcon name={item.icon} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <Typography.Text strong className="block truncate" style={{ fontSize: token.fontSize }}>{item.name}</Typography.Text>
+                      <Typography.Text type="secondary" className="block truncate" style={{ fontSize: token.fontSizeSM }}>{item.description}</Typography.Text>
+                      {item.installed && !item.ready && (
+                        <Typography.Text type="warning" className="block truncate" style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.unavailable")}</Typography.Text>
+                      )}
+                    </div>
+                    {item.installed ? (
+                      <Button size="small" danger loading={busy === item.id} onClick={() => void remove(item.id)}>{t("zdx.label.plugin.remove")}</Button>
+                    ) : (
+                      <Button size="small" type="primary" loading={busy === item.id} disabled={!desktop} onClick={() => {
+                        const entry = catalog.find((candidate) => candidate.id === item.id);
+                        if (entry) install(entry);
+                      }}>{t("zdx.label.plugin.install")}</Button>
+                    )}
+                  </Flex>
+                </Card>
+              ))}
+            </div>
+          </section>
         ))}
-      </SettingGroup>
       </Flex>
     </Page>
   );
-}
-
-function rowDescription(
-  t: (key: string, options?: Record<string, unknown>) => string,
-  item: { description: string; permissions: string[]; process: string[]; installed: boolean; ready: boolean },
-) {
-  const body = describe(t, item.description, item.permissions, item.process);
-  if (!item.installed || item.ready) return body;
-  const unavailable = t("zdx.text.system.plugin.unavailable");
-  return body ? `${body} ${unavailable}` : unavailable;
 }
 
 function describe(t: (key: string, options?: Record<string, unknown>) => string, description: string, permissions: string[], process: string[]) {

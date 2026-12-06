@@ -19,9 +19,9 @@ export default defineConfig({
       imports: [
         { react: ["useState", "useEffect", "useRef"] },
         { "react-i18next": ["useTranslation"] },
-        { "react-router": ["useLocation"] },
+        { "react-router": ["useLocation", "useNavigate"] },
         { antd: ["Alert", "Button", "Dropdown", "Flex", "Input", "Modal", "Segmented", "Spin", "Tag", "Typography"] },
-        { "@ant-design/icons": ["EllipsisOutlined"] },
+        { "@ant-design/icons": ["EllipsisOutlined", "RightOutlined"] },
       ],
     }),
     UnoCSS({

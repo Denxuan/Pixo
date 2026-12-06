@@ -423,15 +423,30 @@ fn watch_plugin_menus(app: &AppHandle) {
 }
 
 fn refresh(app: &AppHandle) {
-    // Setting the status icon runs AppKit on this thread and can deliver another
-    // tray update before the icon's RefCell is released. A nested update aborts
-    // the process, so it waits until the current one returns.
+    // AppKit can deliver another tray update before tray-icon releases the
+    // icon's RefCell. Calling set_icon on that stack panics and then aborts,
+    // because the panic cannot unwind through the Objective-C frame.
     if !REFRESH_CYCLE.enter() {
         return;
     }
-    refresh_now(app);
+    release_refresh(app.clone());
+}
+
+fn release_refresh(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        // Run after the current AppKit call returns its RefCell borrow.
+        // A nested tracking loop is covered separately by not calling show_menu.
+        let _ = DispatchQueue::main().exec_async(move || apply_refresh(app));
+    }
+    #[cfg(not(target_os = "macos"))]
+    apply_refresh(app);
+}
+
+fn apply_refresh(app: AppHandle) {
+    refresh_now(&app);
     if REFRESH_CYCLE.leave() {
-        refresh(app);
+        refresh(&app);
     }
 }
 
@@ -988,6 +1003,12 @@ fn plausible_object_pointer(value: usize) -> bool {
     value >= 0x1_0000_0000 && value.is_multiple_of(8) && value <= 0x0000_FFFF_FFFF_FFFF
 }
 
+fn tray_target_ivar_name() -> &'static CStr {
+    // Apple's objc2 stores `#[ivars]` inline under this name. The GNUstep
+    // name is `{Class}_ivars`, which this menu is not using.
+    c"ivars"
+}
+
 fn ivar_byte_len(encoding: &CStr) -> usize {
     const FALLBACK: usize = 40;
     let Ok(text) = encoding.to_str() else {
@@ -1039,17 +1060,18 @@ fn show_status_menu(icon: &TrayIcon<Wry>) {
             return;
         };
         allow_status_item_in_fullscreen(&item);
+        // show_menu() keeps tray-icon's RefCell borrowed across performClick.
+        // A tray refresh delivered inside that tracking loop aborts the process.
+        let Some(menu) = status_item_menu(&item) else {
+            return;
+        };
         // The menu window is created inside the tracking loop, so the level change
         // has to run there. A fullscreen app covers a menu left on the desktop space.
         let _ = DispatchQueue::main().exec_async(raise_popup_menus);
-        if let Some(menu) = status_item_menu(&item) {
-            item.setMenu(Some(&menu));
-            #[allow(deprecated)]
-            item.popUpStatusItemMenu(&menu);
-            item.setMenu(None);
-        } else {
-            inner.show_menu();
-        }
+        item.setMenu(Some(&menu));
+        #[allow(deprecated)]
+        item.popUpStatusItemMenu(&menu);
+        item.setMenu(None);
     });
     clear_status_highlight(icon);
 }
@@ -1180,7 +1202,7 @@ fn menu_from_tray_target(view: &NSView) -> Option<Retained<NSMenu>> {
     if view.class().name().to_bytes() != b"TaoTrayTarget" {
         return None;
     }
-    let ivar = view.class().instance_variable(c"TaoTrayTarget_ivars")?;
+    let ivar = view.class().instance_variable(tray_target_ivar_name())?;
     let menu_class = AnyClass::get(c"NSMenu")?;
     let len = ivar_byte_len(ivar.type_encoding());
     let start = unsafe { std::ptr::from_ref(view).cast::<u8>().offset(ivar.offset()) };
@@ -1447,6 +1469,11 @@ mod tests {
         assert!(!super::plausible_object_pointer(0x1000));
         assert!(super::plausible_object_pointer(0x1_0000_0000));
         assert!(!super::plausible_object_pointer(0x1_0000_0001));
+    }
+
+    #[test]
+    fn tray_target_menu_is_stored_in_the_objc2_ivars_slot() {
+        assert_eq!(super::tray_target_ivar_name().to_bytes(), b"ivars");
     }
 
     #[test]

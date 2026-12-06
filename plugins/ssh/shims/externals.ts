@@ -10,9 +10,6 @@ export type PixoExternals = {
   ToolState: typeof import("@/components/ToolState").default;
   SettingGroup: typeof import("@/components/SettingGroup").SettingGroup;
   SettingRow: typeof import("@/components/SettingGroup").SettingRow;
-  HostSplit: typeof import("@/components/ssh/HostSplit").default;
-  HostForm: typeof import("@/components/ssh/HostForm").default;
-  SessionPrompt: typeof import("@/components/ssh/SessionPrompt").default;
   useSettingsStore: typeof import("@/stores/settings").useSettingsStore;
   useSshAppearanceStore: typeof import("@/stores/sshAppearance").useSshAppearanceStore;
 };

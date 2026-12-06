@@ -67,7 +67,12 @@ plugins/<id>/
   "permissions": ["path:appdata"],
   "process": [],
   "contributes": {
-    "views": [{ "id": "notes", "group": "more" }],
+    "views": [{
+      "id": "notes",
+      "group": "more",
+      "icon": "FileTextOutlined",
+      "category": { "id": "notes", "zh-CN": "笔记", "en": "Notes" }
+    }],
     "commands": [{ "command": "notes.status", "title": "Status" }],
     "events": ["notes.enabled"],
     "menus": { "tray": [{ "command": "notes.tray" }] }
@@ -88,7 +93,7 @@ plugins/<id>/
 | `browser` | 界面入口，一个 `.js` 文件名。现有插件都是 `ui.js`。 |
 | `permissions` | 下面权限表里的标识，不重复。不认识的标识不能安装。包里的权限只能是发布目录里那一份的子集。 |
 | `process` | 这个插件会启动的可执行文件名，不含路径。安装确认里会展示。允许字母、数字、`.`、`_`、`-`，每项最多 32 个字符。没有子进程就写 `[]`。它是给用户看的名单，宿主不按这个名单拦截进程。包里的名单必须和目录里的完全一致。 |
-| `contributes.views` | 恰好一项。`id` 等于 `name`。`group` 只能是 `common` 或 `more`。 |
+| `contributes.views` | 恰好一项。`id` 等于 `name`。`group` 只能是 `common` 或 `more`。`icon` 是 Ant Design 图标组件名，以 `Outlined`、`Filled` 或 `TwoTone` 结尾，例如 `CloudServerOutlined`。侧栏和插件页用它画这一项。缺省时用和「插件」相同的格子图标。`category` 有 `id`、`zh-CN`、`en`。`id` 匹配 `^[a-z][a-z0-9-]{0,31}$`，两种文案非空且最多 24 个字符。同一 `id` 在插件页合成一组卡片。没有分类时归入「其他」。 |
 | `contributes.commands` | 每一项有 `command` 和 `title`。`title` 非空，最多 80 个字符。`command` 必须是 `<name>.<local>`，`local` 匹配 `^[a-z][a-z0-9_]{0,63}$`。界面、托盘和别的插件调用的每个命令都要列在这里，否则 `plugin_call` 返回 `unknown_command`。 |
 | `contributes.events` | 可选。每一项是 `<name>.<local>`，规则与命令相同。原生库发出事件时只传 `local`。宿主发出 `<name>://<local>`。 |
 | `contributes.menus.tray` | 可选。每一项的 `command` 必须已经出现在 `commands` 里。可选 `when`，非空且最多 80 个字符。 |
@@ -112,7 +117,7 @@ plugins/<id>/
 
 ## 原生库
 
-`Cargo.toml` 里把库设成 `cdylib` 和 `rlib`。依赖 `pixo-plugin-abi`，不要依赖 Tauri。四个导出函数：
+`Cargo.toml` 里把库设成 `cdylib` 和 `rlib`。依赖 `pixo-plugin-abi`，不要依赖 Tauri。macOS 安装包开启了 Hardened Runtime，`src-tauri/Entitlements.plist` 包含 `com.apple.security.cs.disable-library-validation`，签名后的程序才能加载安装目录里的动态库。四个导出函数：
 
 | 符号 | 作用 |
 |---|---|
@@ -235,7 +240,7 @@ GitHub 会把发布文件转到 `release-assets.githubusercontent.com` 或 `obje
 
 ## 设计一个新插件
 
-1. 选 id，确认它还没有被占用，并选定 `order` 和 `common` 或 `more`。
+1. 选 id，确认它还没有被占用，并选定 `order`、`common` 或 `more`、侧栏图标名和分类。
 2. 列出它要保存的数据。数据库放在 `data_dir()` 下面，不要放进插件安装目录。移除只删除安装目录。
 3. 列出权限和 `process`。现有四项权限不够时，先给宿主加通用操作。
 4. 列出命令、事件和托盘项。命令用小写加下划线，例如 `notes.set_enabled`。

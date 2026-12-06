@@ -13,7 +13,7 @@
   "permissions": ["path:appdata", "opener:allow-open-url"],
   "process": ["brew", "osascript", "open"],
   "contributes": {
-    "views": [{ "id": "brew", "group": "more" }],
+    "views": [{ "id": "brew", "group": "more", "icon": "CoffeeOutlined", "category": { "id": "packages", "zh-CN": "软件包", "en": "Packages" } }],
     "commands": [
       { "command": "brew.status", "title": "Status" },
       { "command": "brew.set_enabled", "title": "Set enabled" },

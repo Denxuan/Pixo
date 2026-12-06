@@ -8,7 +8,9 @@ import PermissionPrompt from "@/components/PermissionPrompt";
 import UpdatePrompt from "@/components/UpdatePrompt";
 import type { ClipboardStatus } from "@/types/clipboard";
 import Kbd from "@/components/Kbd";
+import PluginBoundary from "@/components/PluginBoundary";
 import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
+import PluginNavIcon from "@/plugins/navIcon";
 import { plugins, pluginsFor } from "@/plugins/registry";
 import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
@@ -79,7 +81,7 @@ export default function AppShell() {
     ? "screenshot"
     : location.pathname === "/plugins"
       ? "plugins"
-      : installedPlugins.find((plugin) => location.pathname.startsWith(plugin.route))?.id
+      : installedPlugins.find((plugin) => plugin.route.length > 1 && location.pathname.startsWith(plugin.route))?.id
       ?? plugins.find((plugin) => location.pathname.startsWith(plugin.route))?.id
       ?? (location.pathname.startsWith("/clipboard") ? "clipboard" : "");
   const clipboardItem = { key: "clipboard", icon: <HistoryOutlined />, label: t("zdx.label.nav.clipboard") };
@@ -188,7 +190,7 @@ export default function AppShell() {
       id: plugin.id,
       order: plugin.order,
       group: plugin.navGroup,
-      icon: <AppstoreOutlined />,
+      icon: <PluginNavIcon name={plugin.icon} />,
       label: plugin.name,
     })),
   ]);
@@ -272,7 +274,13 @@ export default function AppShell() {
       </Layout.Sider>
       <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: token.colorBgContainer }}>
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <Outlet />
+          <PluginBoundary resetKey={location.pathname} fallback={
+            <div className="flex h-full items-center justify-center p-6">
+              <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
+            </div>
+          }>
+            <Outlet />
+          </PluginBoundary>
         </main>
       </Layout.Content>
       <Launcher

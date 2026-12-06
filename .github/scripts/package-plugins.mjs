@@ -102,6 +102,7 @@ function catalogEntry(manifest, files) {
   for (const file of [...files].sort((left, right) => left.key.localeCompare(right.key))) {
     downloads[file.key] = { url: file.url, sha256: file.sha256 };
   }
+  const view = manifest.contributes?.views?.[0];
   return {
     name: manifest.name,
     displayName: manifest.displayName,
@@ -112,6 +113,8 @@ function catalogEntry(manifest, files) {
     order: manifest.order,
     permissions: manifest.permissions,
     process: manifest.process,
+    ...(typeof view?.icon === "string" ? { icon: view.icon } : {}),
+    ...(validCategory(view?.category) ? { category: view.category } : {}),
     downloads,
   };
 }
@@ -141,7 +144,30 @@ function readManifest(path, id) {
   if (typeof manifest.browser !== "string" || !manifest.browser.endsWith(".js") || manifest.browser.includes("/") || manifest.browser.includes("\\")) {
     throw new Error(`${id} has an invalid browser entry`);
   }
+  const views = manifest.contributes?.views;
+  if (views !== undefined && (!Array.isArray(views) || views.length !== 1 || !validIcon(views[0]?.icon) || !validCategory(views[0]?.category))) {
+    throw new Error(`${id} needs one view with an Ant Design icon and a category`);
+  }
   return manifest;
+}
+
+function validCategory(category) {
+  return category
+    && typeof category.id === "string"
+    && /^[a-z][a-z0-9-]{0,31}$/.test(category.id)
+    && validCategoryLabel(category["zh-CN"])
+    && validCategoryLabel(category.en);
+}
+
+function validCategoryLabel(text) {
+  return typeof text === "string" && text.trim().length > 0 && [...text].length <= 24 && !/[\u0000-\u001f]/.test(text);
+}
+
+function validIcon(icon) {
+  return typeof icon === "string"
+    && icon.length <= 64
+    && /^[A-Z][A-Za-z0-9]+$/.test(icon)
+    && ["Outlined", "Filled", "TwoTone"].some((suffix) => icon.length > suffix.length && icon.endsWith(suffix));
 }
 
 function engineMatches(engines) {

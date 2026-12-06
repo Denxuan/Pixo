@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import type { InstalledPlugin } from "@/api/plugins";
 import Page from "@/components/Page";
+import PluginBoundary from "@/components/PluginBoundary";
 import { loadPluginSurface } from "@/plugins/surface";
 
 export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugin }) {
@@ -60,5 +61,13 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
       </Page>
     );
   }
-  return <>{node}</>;
+  return (
+    <PluginBoundary resetKey={plugin.id} fallback={
+      <Page title={plugin.name} description={plugin.description}>
+        <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
+      </Page>
+    }>
+      {node}
+    </PluginBoundary>
+  );
 }

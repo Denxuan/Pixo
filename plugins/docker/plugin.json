@@ -17,7 +17,7 @@
   "permissions": ["dialog:allow-open", "path:appdata", "opener:allow-reveal-item-in-dir", "opener:allow-open-url"],
   "process": ["docker", "sh"],
   "contributes": {
-    "views": [{ "id": "docker", "group": "more" }],
+    "views": [{ "id": "docker", "group": "more", "icon": "DockerOutlined", "category": { "id": "containers", "zh-CN": "容器", "en": "Containers" } }],
     "commands": [
       { "command": "docker.status", "title": "Status" },
       { "command": "docker.set_enabled", "title": "Set enabled" },

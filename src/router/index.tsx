@@ -1,6 +1,7 @@
 import { clipboardStatus } from "@/api/clipboard";
 import { screenshotGetSettings } from "@/api/screenshot";
 import { systemHostOs } from "@/api/system";
+import PluginBoundary from "@/components/PluginBoundary";
 import AppShell from "@/layout/AppShell";
 import ClipboardPage from "@/pages/Clipboard";
 import PluginSettings from "@/pages/PluginSettings";
@@ -53,18 +54,32 @@ function HomeRedirect() {
   return <div className="flex h-full items-center justify-center"><Spin /></div>;
 }
 
+function GuardedShell() {
+  const { t } = useTranslation();
+  const location = useLocation();
+  return (
+    <PluginBoundary resetKey={location.pathname} fallback={
+      <div className="flex h-full items-center justify-center p-6">
+        <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
+      </div>
+    }>
+      <AppShell />
+    </PluginBoundary>
+  );
+}
+
 export default function AppRouter() {
   const installed = useInstalledPlugins();
   return (
     <HashRouter>
       <Routes>
-        <Route element={<AppShell />}>
+        <Route element={<GuardedShell />}>
           <Route index element={<HomeRedirect />} />
           <Route path="/clipboard" element={<ClipboardPage />} />
           <Route path="/screenshot" element={<ScreenshotPage />} />
           <Route path="/plugins" element={<PluginSettings />} />
           {plugins.map((plugin) => <Route key={plugin.id} path={plugin.route} element={<plugin.Page />} />)}
-          {installed.map((plugin) => <Route key={plugin.id} path={plugin.route} element={<InstalledPluginPage plugin={plugin} />} />)}
+          {installed.filter((plugin) => plugin.route.length > 1).map((plugin) => <Route key={plugin.id} path={plugin.route} element={<InstalledPluginPage plugin={plugin} />} />)}
           <Route path="/clipboard/settings" element={<Navigate to="/clipboard" replace state={{ openSettings: true }} />} />
           <Route path="/settings/:section?" element={<SystemSettingsPage />} />
           <Route path="*" element={<HomeRedirect />} />

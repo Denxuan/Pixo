@@ -10,6 +10,9 @@ export type CatalogEntry = {
   description: string;
   permissions: string[];
   process: string[];
+  categoryId: string;
+  category: string;
+  icon: string;
   url: string;
   sha256: string;
 };
@@ -24,6 +27,9 @@ export type InstalledPlugin = {
   process: string[];
   route: string;
   navGroup: string;
+  categoryId: string;
+  category: string;
+  icon: string;
   uiPath: string;
   ready: boolean;
 };

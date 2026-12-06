@@ -28,7 +28,8 @@
       "plugin": {
         "install": "Install",
         "remove": "Remove",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "other": "Other"
       },
       "permission": {
         "title": "Permissions needed",

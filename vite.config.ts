@@ -14,7 +14,7 @@ export default defineConfig(() => ({
       imports: [
         "react",
         {
-          react: ["StrictMode"],
+          react: ["Component", "StrictMode"],
           "react-dom/client": ["createRoot"],
           "react-i18next": ["initReactI18next", "useTranslation", "Trans"],
           i18next: [["default", "i18n"]],
@@ -25,6 +25,7 @@ export default defineConfig(() => ({
             "Alert",
             "Avatar",
             "Button",
+            "Card",
             "Checkbox",
             "ConfigProvider",
             "Empty",

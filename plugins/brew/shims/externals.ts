@@ -5,6 +5,7 @@ export type PixoExternals = {
   icons: typeof import("@ant-design/icons");
   useTranslation: typeof import("react-i18next").useTranslation;
   useLocation: typeof import("react-router").useLocation;
+  useNavigate: typeof import("react-router").useNavigate;
   Page: typeof import("@/components/Page").default;
   ToolState: typeof import("@/components/ToolState").default;
   StatusDot: typeof import("@/components/ToolState").StatusDot;

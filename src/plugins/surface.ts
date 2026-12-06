@@ -3,7 +3,7 @@ import * as JsxRuntime from "react/jsx-runtime";
 import * as Antd from "antd";
 import * as Icons from "@ant-design/icons";
 import type { ComponentType } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -48,6 +48,10 @@ export function invalidatePluginSurfaces() {
 }
 
 export function installPluginExternals(plugin: InstalledPlugin) {
+  // Older packages refer to these two as free globals.
+  const compat = globalThis as { RightOutlined?: unknown; Navigate?: unknown };
+  compat.RightOutlined = Icons.RightOutlined;
+  compat.Navigate = Navigate;
   (globalThis as { __PIXO_EXTERNALS__?: object }).__PIXO_EXTERNALS__ = {
     react: React,
     jsx: JsxRuntime,
