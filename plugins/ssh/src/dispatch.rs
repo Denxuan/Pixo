@@ -18,18 +18,36 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             Ok(Value::Null)
         }
         "ssh.hosts" => ok(state.list()?),
-        "ssh.host_save" => ok(state.save(serde_json::from_value::<HostDraft>(payload.get("host").cloned().unwrap_or(Value::Null)).map_err(|_| SshError::new("invalid_input"))?)?),
+        "ssh.host_save" => ok(state.save(
+            serde_json::from_value::<HostDraft>(
+                payload.get("host").cloned().unwrap_or(Value::Null),
+            )
+            .map_err(|_| SshError::new("invalid_input"))?,
+        )?),
         "ssh.host_delete" => {
-            state.delete(i64_arg(payload, "id")?, payload.get("detach").and_then(|value| value.as_bool()).unwrap_or(false))?;
+            state.delete(
+                i64_arg(payload, "id")?,
+                payload
+                    .get("detach")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false),
+            )?;
             Ok(Value::Null)
         }
         "ssh.config_preview" => ok(state.config_preview()?),
         "ssh.config_import" => {
-            let indexes = payload.get("indexes").and_then(|value| value.as_array()).ok_or_else(|| SshError::new("invalid_input"))?;
+            let indexes = payload
+                .get("indexes")
+                .and_then(|value| value.as_array())
+                .ok_or_else(|| SshError::new("invalid_input"))?;
             if indexes.len() > 500 {
                 return Err(SshError::new("invalid_input"));
             }
-            let indexes = indexes.iter().map(|value| value.as_u64().map(|item| item as u32)).collect::<Option<Vec<_>>>().ok_or_else(|| SshError::new("invalid_input"))?;
+            let indexes = indexes
+                .iter()
+                .map(|value| value.as_u64().map(|item| item as u32))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| SshError::new("invalid_input"))?;
             ok(state.config_import(&indexes)?)
         }
         "ssh.host_forget_key" => {
@@ -55,14 +73,20 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             state.answer(
                 u64_arg(payload, "sessionId")?,
                 u64_arg(payload, "promptId")?,
-                payload.get("secret").and_then(|value| value.as_str()).map(str::to_string),
+                payload
+                    .get("secret")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string),
                 bool_arg(payload, "remember").unwrap_or(false),
                 bool_arg(payload, "cancel").unwrap_or(false),
             )?;
             Ok(Value::Null)
         }
         "ssh.write" => {
-            let data = serde_json::from_value::<Vec<u8>>(payload.get("data").cloned().unwrap_or(Value::Null)).map_err(|_| SshError::new("invalid_input"))?;
+            let data = serde_json::from_value::<Vec<u8>>(
+                payload.get("data").cloned().unwrap_or(Value::Null),
+            )
+            .map_err(|_| SshError::new("invalid_input"))?;
             state.write(u64_arg(payload, "sessionId")?, data)?;
             Ok(Value::Null)
         }
@@ -75,7 +99,11 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             Ok(Value::Null)
         }
         "ssh.resize" => {
-            state.resize(u64_arg(payload, "sessionId")?, u32_arg(payload, "cols")?, u32_arg(payload, "rows")?)?;
+            state.resize(
+                u64_arg(payload, "sessionId")?,
+                u32_arg(payload, "cols")?,
+                u32_arg(payload, "rows")?,
+            )?;
             Ok(Value::Null)
         }
         "ssh.disconnect" => {
@@ -96,7 +124,9 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             if path.len() > 4096 {
                 return Err(SshError::new("invalid_input"));
             }
-            ok(crate::runtime::block(state.list_dir(u64_arg(payload, "sessionId")?, path))?)
+            ok(crate::runtime::block(
+                state.list_dir(u64_arg(payload, "sessionId")?, path),
+            )?)
         }
         "ssh.make_dir" => {
             let path = text(payload, "path")?;
@@ -116,7 +146,10 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             Ok(Value::Null)
         }
         "ssh.remove" => {
-            let paths = serde_json::from_value::<Vec<String>>(payload.get("paths").cloned().unwrap_or(Value::Null)).map_err(|_| SshError::new("invalid_input"))?;
+            let paths = serde_json::from_value::<Vec<String>>(
+                payload.get("paths").cloned().unwrap_or(Value::Null),
+            )
+            .map_err(|_| SshError::new("invalid_input"))?;
             if paths.len() > 100 || paths.iter().any(|path| path.len() > 4096) {
                 return Err(SshError::new("invalid_input"));
             }
@@ -130,7 +163,11 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             if policy.len() > 16 {
                 return Err(SshError::new("invalid_input"));
             }
-            state.decide_transfer(u64_arg(payload, "taskId")?, &policy, bool_arg(payload, "applyAll").unwrap_or(false))?;
+            state.decide_transfer(
+                u64_arg(payload, "taskId")?,
+                &policy,
+                bool_arg(payload, "applyAll").unwrap_or(false),
+            )?;
             Ok(Value::Null)
         }
         "ssh.transfer_cancel" => {
@@ -138,7 +175,11 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             Ok(Value::Null)
         }
         "ssh.transfer_retry" => {
-            let id = state.retry_transfer(u64_arg(payload, "sessionId")?, u64_arg(payload, "taskId")?, JsonPort::new(u64_arg(payload, "progress")?))?;
+            let id = state.retry_transfer(
+                u64_arg(payload, "sessionId")?,
+                u64_arg(payload, "taskId")?,
+                JsonPort::new(u64_arg(payload, "progress")?),
+            )?;
             Ok(json!(id))
         }
         "ssh.transfer_forget" => {
@@ -158,7 +199,12 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             Ok(Value::Null)
         }
         "ssh.snippets" => ok(state.snippets()?),
-        "ssh.snippet_save" => ok(state.save_snippet(&serde_json::from_value::<SnippetDraft>(payload.get("snippet").cloned().unwrap_or(Value::Null)).map_err(|_| SshError::new("invalid_input"))?)?),
+        "ssh.snippet_save" => ok(state.save_snippet(
+            &serde_json::from_value::<SnippetDraft>(
+                payload.get("snippet").cloned().unwrap_or(Value::Null),
+            )
+            .map_err(|_| SshError::new("invalid_input"))?,
+        )?),
         "ssh.snippet_delete" => {
             state.delete_snippet(i64_arg(payload, "id")?)?;
             Ok(Value::Null)
@@ -178,7 +224,10 @@ fn transfer_start(state: &SshState, payload: &Value) -> Result<Value, SshError> 
     let progress = JsonPort::new(u64_arg(payload, "progress")?);
     let session_id = u64_arg(payload, "sessionId")?;
     let id = if payload.get("direction").and_then(|value| value.as_str()) == Some("download") {
-        let remote = serde_json::from_value::<Vec<String>>(payload.get("remotePaths").cloned().unwrap_or(json!([]))).map_err(|_| SshError::new("invalid_input"))?;
+        let remote = serde_json::from_value::<Vec<String>>(
+            payload.get("remotePaths").cloned().unwrap_or(json!([])),
+        )
+        .map_err(|_| SshError::new("invalid_input"))?;
         state.download(session_id, token, remote, progress)?
     } else {
         state.upload(session_id, token, progress)?
@@ -200,7 +249,8 @@ fn pick_upload(payload: &Value) -> Result<Value, SshError> {
     if title.chars().count() > 80 || (kind != "files" && kind != "folder") {
         return Err(SshError::new("invalid_input"));
     }
-    let picked = crate::host::pick(&title, kind == "folder", kind == "files").map_err(|_| SshError::new("storage"))?;
+    let picked = crate::host::pick(&title, kind == "folder", kind == "files")
+        .map_err(|_| SshError::new("storage"))?;
     grant_paths(picked)
 }
 
@@ -213,7 +263,9 @@ fn pick_download(title: String) -> Result<Value, SshError> {
 }
 
 fn grant_paths(picked: Option<Vec<String>>) -> Result<Value, SshError> {
-    let Some(picked) = picked else { return Ok(Value::Null) };
+    let Some(picked) = picked else {
+        return Ok(Value::Null);
+    };
     let paths = picked.into_iter().map(PathBuf::from).collect::<Vec<_>>();
     ok(crate::engine::issue_grant(&paths)?)
 }
@@ -222,10 +274,13 @@ fn export_hosts(state: &SshState, title: &str) -> Result<Value, SshError> {
     if title.trim().is_empty() || title.chars().count() > 80 {
         return Err(SshError::new("invalid_input"));
     }
-    let Some(path) = crate::host::save_file(title, "pixo-hosts.json").map_err(|_| SshError::new("storage"))? else {
+    let Some(path) =
+        crate::host::save_file(title, "pixo-hosts.json").map_err(|_| SshError::new("storage"))?
+    else {
         return Ok(json!(false));
     };
-    let body = serde_json::to_string_pretty(&state.list()?).map_err(|_| SshError::new("storage"))?;
+    let body =
+        serde_json::to_string_pretty(&state.list()?).map_err(|_| SshError::new("storage"))?;
     std::fs::write(&path, body).map_err(|_| SshError::new("storage"))?;
     #[cfg(unix)]
     {
@@ -239,10 +294,14 @@ fn import_hosts(state: &SshState, title: &str) -> Result<Value, SshError> {
     if title.trim().is_empty() || title.chars().count() > 80 {
         return Err(SshError::new("invalid_input"));
     }
-    let Some(paths) = crate::host::pick(title, false, false).map_err(|_| SshError::new("storage"))? else {
+    let Some(paths) =
+        crate::host::pick(title, false, false).map_err(|_| SshError::new("storage"))?
+    else {
         return Ok(Value::Null);
     };
-    let Some(path) = paths.into_iter().next() else { return Ok(Value::Null) };
+    let Some(path) = paths.into_iter().next() else {
+        return Ok(Value::Null);
+    };
     let meta = std::fs::metadata(&path).map_err(|_| SshError::new("storage"))?;
     if !meta.is_file() {
         return Err(SshError::new("invalid_input"));
@@ -252,15 +311,25 @@ fn import_hosts(state: &SshState, title: &str) -> Result<Value, SshError> {
     }
     let body = std::fs::read_to_string(&path).map_err(|_| SshError::new("invalid_input"))?;
     let counts = state.import_bundle(&body)?;
-    Ok(json!({ "imported": counts.imported, "skipped": counts.skipped, "unmatched": counts.unmatched, "dropped": counts.dropped }))
+    Ok(
+        json!({ "imported": counts.imported, "skipped": counts.skipped, "unmatched": counts.unmatched, "dropped": counts.dropped }),
+    )
 }
 
 fn socket_op(state: &SshState, payload: &Value) -> Result<Value, SshError> {
-    match payload.get("op").and_then(|value| value.as_str()).unwrap_or("") {
+    match payload
+        .get("op")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+    {
         "open" => {
             let remote = text(payload, "remote")?;
             let events = crate::port::JsonPort::new(u64_arg(payload, "events").unwrap_or(0));
-            Ok(json!(state.socket_open(i64_arg(payload, "hostId")?, remote, events)?))
+            Ok(json!(state.socket_open(
+                i64_arg(payload, "hostId")?,
+                remote,
+                events
+            )?))
         }
         "status" => state.socket_status(u64_arg(payload, "id")?),
         "close" => {
@@ -274,7 +343,11 @@ fn socket_op(state: &SshState, payload: &Value) -> Result<Value, SshError> {
         "stream" => {
             let command = text(payload, "command")?;
             let events = crate::port::JsonPort::new(u64_arg(payload, "events")?);
-            Ok(json!(state.socket_stream(u64_arg(payload, "id")?, command, events)?))
+            Ok(json!(state.socket_stream(
+                u64_arg(payload, "id")?,
+                command,
+                events
+            )?))
         }
         "stop" => {
             state.socket_stop(u64_arg(payload, "taskId")?);
@@ -293,25 +366,40 @@ fn ok<T: Serialize>(value: T) -> Result<Value, SshError> {
 }
 
 fn text(payload: &Value, key: &str) -> Result<String, SshError> {
-    payload.get(key).and_then(|value| value.as_str()).map(str::to_string).ok_or_else(|| SshError::new("invalid_input"))
+    payload
+        .get(key)
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| SshError::new("invalid_input"))
 }
 
 fn bool_arg(payload: &Value, key: &str) -> Result<bool, SshError> {
-    payload.get(key).and_then(|value| value.as_bool()).ok_or_else(|| SshError::new("invalid_input"))
+    payload
+        .get(key)
+        .and_then(|value| value.as_bool())
+        .ok_or_else(|| SshError::new("invalid_input"))
 }
 
 fn u64_arg(payload: &Value, key: &str) -> Result<u64, SshError> {
-    payload.get(key).and_then(|value| value.as_u64()).ok_or_else(|| SshError::new("invalid_input"))
+    payload
+        .get(key)
+        .and_then(|value| value.as_u64())
+        .ok_or_else(|| SshError::new("invalid_input"))
 }
 
 fn u32_arg(payload: &Value, key: &str) -> Result<u32, SshError> {
-    u64_arg(payload, key).and_then(|value| u32::try_from(value).map_err(|_| SshError::new("invalid_input")))
+    u64_arg(payload, key)
+        .and_then(|value| u32::try_from(value).map_err(|_| SshError::new("invalid_input")))
 }
 
 fn i64_arg(payload: &Value, key: &str) -> Result<i64, SshError> {
-    payload.get(key).and_then(|value| value.as_i64()).ok_or_else(|| SshError::new("invalid_input"))
+    payload
+        .get(key)
+        .and_then(|value| value.as_i64())
+        .ok_or_else(|| SshError::new("invalid_input"))
 }
 
 fn u16_arg(payload: &Value, key: &str) -> Result<u16, SshError> {
-    u64_arg(payload, key).and_then(|value| u16::try_from(value).map_err(|_| SshError::new("invalid_input")))
+    u64_arg(payload, key)
+        .and_then(|value| u16::try_from(value).map_err(|_| SshError::new("invalid_input")))
 }

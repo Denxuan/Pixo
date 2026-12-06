@@ -463,6 +463,8 @@
           "uiFailed": "这个工具的界面没有打开。",
           "installFailed": "安装没有完成。包的地址或校验不正确。",
           "removeFailed": "移除没有完成。",
+          "removeTitle": "移除 {{name}}",
+          "removeBody": "会卸下这个工具，并删除它在这台电脑上的数据和安装包。再次安装时会重新下载。",
           "process": "将运行 {{names}}。",
           "loaded": "安装包已经在这台电脑上。这个工具自己的界面会从包里的 ui.js 打开。",
           "permission": {

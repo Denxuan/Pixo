@@ -406,15 +406,50 @@ pub async fn plugin_remove(app: AppHandle, id: String) -> Result<(), String> {
 fn remove_plugin(app: &AppHandle, id: &str) -> Result<(), String> {
     unload(app, id);
     let root = plugins_root(app)?;
-    let dest = root.join(id);
-    if dest.exists() {
-        fs::remove_dir_all(&dest).map_err(|_| "storage".to_string())?;
-    }
+    remove_direct_child(&root, id)?;
+    let data = app.path().app_data_dir().map_err(|_| "storage".to_string())?;
+    remove_plugin_data(&data, id)?;
     let mut records = read_records(&root)?;
     records.retain(|record| record.id != id);
     write_records(&root, &records)?;
     let _ = app.emit("plugin://changed", ());
     Ok(())
+}
+
+/// Deletes one plugin directory that sits directly inside `root`.
+/// A symlink is removed as a link, so the target outside this folder stays.
+fn remove_direct_child(root: &Path, name: &str) -> Result<(), String> {
+    if !valid_id(name) {
+        return Err("invalid_input".into());
+    }
+    let target = root.join(name);
+    let meta = match fs::symlink_metadata(&target) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err("storage".into()),
+    };
+    if meta.file_type().is_symlink() {
+        return fs::remove_file(&target).map_err(|_| "storage".to_string());
+    }
+    let root = root.canonicalize().map_err(|_| "storage".to_string())?;
+    let canonical = target.canonicalize().map_err(|_| "storage".to_string())?;
+    let inside = canonical.parent() == Some(root.as_path())
+        && canonical.file_name().and_then(|item| item.to_str()) == Some(name);
+    if !inside {
+        return Err("storage".into());
+    }
+    if meta.is_dir() {
+        fs::remove_dir_all(&canonical).map_err(|_| "storage".to_string())
+    } else {
+        fs::remove_file(&canonical).map_err(|_| "storage".to_string())
+    }
+}
+
+fn remove_plugin_data(root: &Path, id: &str) -> Result<(), String> {
+    if id == "plugins" {
+        return Err("invalid_input".into());
+    }
+    remove_direct_child(root, id)
 }
 
 #[tauri::command]
@@ -555,6 +590,15 @@ pub(crate) struct TrayMenu {
     seq: usize,
 }
 
+struct TrayProbe {
+    id: String,
+    command: String,
+    call: CallFn,
+    free: FreeFn,
+    keep: Arc<LibraryKeep>,
+    labels: std::collections::HashMap<String, String>,
+}
+
 /// Asks each loaded plugin for the tray submenu it declared in `menus.tray`.
 pub(crate) fn scan_tray(
     app: &AppHandle,
@@ -565,20 +609,34 @@ pub(crate) fn scan_tray(
         return Vec::new();
     };
     let language = if language.trim().is_empty() || language.chars().count() > 16 { "zh-CN" } else { language };
-    let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
-    let mut found = Vec::new();
-    for plugin in guard.iter() {
-        let bag = labels.get(&plugin.id).cloned().unwrap_or_default();
-        for command in &plugin.tray {
-            let payload = serde_json::json!({ "kind": "menu", "language": language, "labels": bag });
-            let Ok(body) = serde_json::to_string(&payload) else { continue };
-            let Ok(value) = invoke_call(plugin.call, plugin.free, command, &body) else { continue };
-            if let Some(menu) = menu_from_value(&plugin.id, command, &value, found.len()) {
-                found.push(menu);
+    let pending = {
+        let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+        let mut pending = Vec::new();
+        for plugin in guard.iter() {
+            let bag = labels.get(&plugin.id).cloned().unwrap_or_default();
+            for command in &plugin.tray {
+                pending.push(TrayProbe {
+                    id: plugin.id.clone(),
+                    command: command.clone(),
+                    call: plugin.call,
+                    free: plugin.free,
+                    keep: Arc::clone(&plugin.keep),
+                    labels: bag.clone(),
+                });
             }
         }
+        pending
+    };
+    let mut found = Vec::new();
+    for probe in pending {
+        let _keep = probe.keep;
+        let payload = serde_json::json!({ "kind": "menu", "language": language, "labels": probe.labels });
+        let Ok(body) = serde_json::to_string(&payload) else { continue };
+        let Ok(value) = invoke_call(probe.call, probe.free, &probe.command, &body) else { continue };
+        if let Some(menu) = menu_from_value(&probe.id, &probe.command, &value, found.len()) {
+            found.push(menu);
+        }
     }
-    drop(guard);
     let order = plugin_order(app);
     found.sort_by_key(|menu| {
         let rank = order.iter().find(|(id, _)| id == &menu.plugin).map(|(_, rank)| *rank).unwrap_or(u32::MAX);
@@ -1582,6 +1640,34 @@ mod tests {
             }]
         })
         .to_string()
+    }
+
+    #[test]
+    fn removing_a_plugin_clears_only_that_directory() {
+        let root = std::env::temp_dir().join(format!("pixo-plugin-remove-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("alpha")).unwrap();
+        std::fs::write(root.join("alpha").join("store.db"), b"db").unwrap();
+        std::fs::create_dir_all(root.join("beta")).unwrap();
+        std::fs::write(root.join("beta").join("store.db"), b"db").unwrap();
+        super::remove_plugin_data(&root, "alpha").unwrap();
+        assert!(!root.join("alpha").exists());
+        assert_eq!(std::fs::read(root.join("beta").join("store.db")).unwrap(), b"db");
+        assert!(super::remove_plugin_data(&root, "plugins").is_err());
+        assert!(super::remove_direct_child(&root, "..").is_err());
+        assert!(super::remove_direct_child(&root, "ssh/../../ssh").is_err());
+        super::remove_plugin_data(&root, "missing").unwrap();
+        #[cfg(unix)]
+        {
+            let outside = root.join("outside");
+            std::fs::create_dir_all(&outside).unwrap();
+            std::fs::write(outside.join("keep"), b"keep").unwrap();
+            std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+            super::remove_direct_child(&root, "link").unwrap();
+            assert_eq!(std::fs::read(outside.join("keep")).unwrap(), b"keep");
+            assert!(!root.join("link").exists());
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

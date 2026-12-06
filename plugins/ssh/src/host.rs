@@ -25,9 +25,15 @@ pub fn op(name: &str, payload: &serde_json::Value) -> Result<serde_json::Value, 
     let mut out = std::ptr::null_mut();
     let code = unsafe { ((*ptr).op)((*ptr).user, name.as_ptr(), body.as_ptr(), &mut out) };
     if out.is_null() {
-        return if code == 0 { Ok(serde_json::Value::Null) } else { Err(()) };
+        return if code == 0 {
+            Ok(serde_json::Value::Null)
+        } else {
+            Err(())
+        };
     }
-    let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+    let text = unsafe { CStr::from_ptr(out) }
+        .to_string_lossy()
+        .into_owned();
     unsafe { ((*ptr).free)(out) };
     if code != 0 {
         return Err(());
@@ -37,7 +43,9 @@ pub fn op(name: &str, payload: &serde_json::Value) -> Result<serde_json::Value, 
 
 pub fn emit(event: &str, payload: &serde_json::Value) {
     let Some(ptr) = table() else { return };
-    let Ok(event) = CString::new(event) else { return };
+    let Ok(event) = CString::new(event) else {
+        return;
+    };
     let body = serde_json::to_string(payload).unwrap_or_else(|_| "null".to_string());
     let Ok(body) = CString::new(body) else { return };
     unsafe { ((*ptr).emit)((*ptr).user, event.as_ptr(), body.as_ptr()) };
@@ -61,7 +69,9 @@ pub fn data_dir() -> Result<std::path::PathBuf, ()> {
     }
     buf.truncate(written as usize);
     let text = String::from_utf8(buf).map_err(|_| ())?;
-    if text.is_empty() { return Err(()) }
+    if text.is_empty() {
+        return Err(());
+    }
     Ok(std::path::PathBuf::from(text))
 }
 
@@ -69,13 +79,27 @@ pub fn dependents(id: i64) -> Vec<String> {
     let Ok(value) = op("app:dependents", &serde_json::json!({ "hostId": id })) else {
         return Vec::new();
     };
-    value.as_array().map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn pick(title: &str, directory: bool, multiple: bool) -> Result<Option<Vec<String>>, ()> {
-    let value = op("dialog:allow-open", &serde_json::json!({ "title": title, "directory": directory, "multiple": multiple }))?;
+    let value = op(
+        "dialog:allow-open",
+        &serde_json::json!({ "title": title, "directory": directory, "multiple": multiple }),
+    )?;
     if let Some(paths) = value.get("paths").and_then(|item| item.as_array()) {
-        let paths = paths.iter().filter_map(|item| item.as_str().map(str::to_string)).collect::<Vec<_>>();
+        let paths = paths
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect::<Vec<_>>();
         return Ok((!paths.is_empty()).then_some(paths));
     }
     match value.get("path").and_then(|item| item.as_str()) {
@@ -85,16 +109,32 @@ pub fn pick(title: &str, directory: bool, multiple: bool) -> Result<Option<Vec<S
 }
 
 pub fn save_file(title: &str, file_name: &str) -> Result<Option<String>, ()> {
-    let value = op("dialog:allow-open", &serde_json::json!({ "title": title, "save": true, "fileName": file_name }))?;
-    Ok(value.get("path").and_then(|item| item.as_str()).filter(|path| !path.is_empty()).map(str::to_string))
+    let value = op(
+        "dialog:allow-open",
+        &serde_json::json!({ "title": title, "save": true, "fileName": file_name }),
+    )?;
+    Ok(value
+        .get("path")
+        .and_then(|item| item.as_str())
+        .filter(|path| !path.is_empty())
+        .map(str::to_string))
 }
 
 pub fn take_grant(token: &str) -> Result<Vec<std::path::PathBuf>, ()> {
     let value = op("dialog:take-grant", &serde_json::json!({ "token": token }))?;
-    let paths = value.get("paths").and_then(|item| item.as_array()).ok_or(())?;
-    Ok(paths.iter().filter_map(|item| item.as_str().map(std::path::PathBuf::from)).collect())
+    let paths = value
+        .get("paths")
+        .and_then(|item| item.as_array())
+        .ok_or(())?;
+    Ok(paths
+        .iter()
+        .filter_map(|item| item.as_str().map(std::path::PathBuf::from))
+        .collect())
 }
 
 pub fn release_grant(token: &str) {
-    let _ = op("dialog:release-grant", &serde_json::json!({ "token": token }));
+    let _ = op(
+        "dialog:release-grant",
+        &serde_json::json!({ "token": token }),
+    );
 }

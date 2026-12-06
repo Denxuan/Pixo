@@ -3,20 +3,37 @@ use serde_json::{Value, json};
 use crate::host;
 
 pub fn handle(payload: &Value) -> Result<Value, ()> {
-    let kind = payload.get("kind").and_then(|value| value.as_str()).unwrap_or("menu");
+    let kind = payload
+        .get("kind")
+        .and_then(|value| value.as_str())
+        .unwrap_or("menu");
     if kind == "activate" {
-        return activate(payload.get("item").and_then(|value| value.as_str()).unwrap_or(""));
+        return activate(
+            payload
+                .get("item")
+                .and_then(|value| value.as_str())
+                .unwrap_or(""),
+        );
     }
     let (enabled, endpoints, links) = crate::with_state(|state| {
         let enabled = state.status().map(|status| status.enabled).unwrap_or(false);
-        let endpoints = if enabled { state.list().unwrap_or_default() } else { Vec::new() };
+        let endpoints = if enabled {
+            state.list().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         Ok((enabled, endpoints, state.link_count()))
     })
     .unwrap_or((false, Vec::new(), 0));
     if !enabled {
         return Ok(json!({ "enabled": false }));
     }
-    let zh = payload.get("language").and_then(|value| value.as_str()).unwrap_or("zh-CN").to_ascii_lowercase().starts_with("zh");
+    let zh = payload
+        .get("language")
+        .and_then(|value| value.as_str())
+        .unwrap_or("zh-CN")
+        .to_ascii_lowercase()
+        .starts_with("zh");
     let labels = payload.get("labels");
     let mut items = Vec::new();
     let shown: Vec<_> = endpoints.iter().take(8).collect();
@@ -27,7 +44,9 @@ pub fn handle(payload: &Value) -> Result<Value, ()> {
             if endpoint.id < 0 {
                 continue;
             }
-            items.push(json!({ "id": endpoint.id.to_string(), "title": endpoint.name, "enabled": true }));
+            items.push(
+                json!({ "id": endpoint.id.to_string(), "title": endpoint.name, "enabled": true }),
+            );
         }
     }
     items.push(json!({ "id": "open", "title": text(labels, "open", zh, "全部连接", "All connections"), "enabled": true }));

@@ -100,6 +100,7 @@ impl Drop for ExecSlot {
     }
 }
 
+#[derive(Clone)]
 pub struct DockerState {
     inner: Arc<Inner>,
 }
@@ -689,6 +690,22 @@ impl DockerState {
                 created: item.created,
             })
             .collect())
+    }
+
+    pub async fn watch_images(&self, endpoint_id: i64, events: JsonPort) -> Result<(), DockerError> {
+        let rows = self.images(endpoint_id).await?;
+        for row in rows {
+            emit(
+                &events,
+                json!({
+                    "type": "image",
+                    "image": row,
+                }),
+            );
+            tokio::task::yield_now().await;
+        }
+        emit(&events, json!({ "type": "closed", "code": "ok", "params": {} }));
+        Ok(())
     }
 
     pub async fn unused_image_plan(
@@ -1755,7 +1772,7 @@ async fn open_and_store(
         EndpointKind::Local => {
             let path = resolve_local(endpoint.socket_path.as_deref())?;
             let docker = connect_local(&path)?;
-            let docker = negotiate(docker).await?;
+            let docker = within_api(negotiate(docker)).await?;
             (docker, None, Some(path))
         }
         EndpointKind::Ssh => {
@@ -1781,14 +1798,14 @@ async fn open_and_store(
                 sshlink::close(session);
                 map_bollard(error, false)
             })?;
-            let docker = negotiate(docker).await.map_err(|error| {
+            let docker = within_api(negotiate(docker)).await.map_err(|error| {
                 sshlink::close(session);
                 error
             })?;
             (docker, Some(session), None)
         }
     };
-    let summary = match read_summary(&docker, socket.clone()).await {
+    let summary = match within_api(read_summary(&docker, socket.clone())).await {
         Ok(summary) => summary,
         Err(error) => {
             if let Some(session) = tunnel {
@@ -1845,6 +1862,15 @@ fn connect_local(path: &str) -> Result<Docker, DockerError> {
     {
         Docker::connect_with_named_pipe(path, API_TIMEOUT, bollard::API_DEFAULT_VERSION)
             .map_err(|error| map_bollard(error, false))
+    }
+}
+
+async fn within_api<T>(
+    work: impl std::future::Future<Output = Result<T, DockerError>>,
+) -> Result<T, DockerError> {
+    match tokio::time::timeout(std::time::Duration::from_secs(API_TIMEOUT), work).await {
+        Ok(result) => result,
+        Err(_) => Err(DockerError::new("timeout")),
     }
 }
 

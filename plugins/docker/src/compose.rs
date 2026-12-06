@@ -183,10 +183,7 @@ pub fn find_compose_file(directory: &Path) -> Option<std::path::PathBuf> {
         .find(|path| path.is_file())
 }
 
-pub fn adopt_host_compose(
-    directory: &Path,
-    text: &str,
-) -> Result<std::path::PathBuf, DockerError> {
+pub fn adopt_host_compose(directory: &Path, text: &str) -> Result<std::path::PathBuf, DockerError> {
     if text.len() > MAX_COMPOSE_BYTES as usize || text.trim().is_empty() {
         return Err(DockerError::new("invalid_input"));
     }

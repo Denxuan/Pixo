@@ -107,6 +107,7 @@ struct SocketPhase {
     params: Value,
 }
 
+#[derive(Clone)]
 pub struct SshState {
     inner: Arc<Inner>,
 }
@@ -146,8 +147,11 @@ pub fn initialize(data_dir: PathBuf) -> Result<SshState, SshError> {
 
 impl SshState {
     pub fn status(&self) -> Result<SshStatus, SshError> {
-        let store = lock(&self.inner.store);
-        Ok(self.status_of(store.enabled()?, store.keepalive()?))
+        let (enabled, keepalive_secs) = {
+            let store = lock(&self.inner.store);
+            (store.enabled()?, store.keepalive()?)
+        };
+        Ok(self.status_of(enabled, keepalive_secs))
     }
 
     pub fn set_enabled(&self, enabled: bool) -> Result<SshStatus, SshError> {
@@ -184,7 +188,12 @@ impl SshState {
             agent_available: super::agent::available(),
             keepalive_secs,
             sessions: self.session_count(),
-            db_path: self.inner.data_dir.join("hosts.db").to_string_lossy().into_owned(),
+            db_path: self
+                .inner
+                .data_dir
+                .join("hosts.db")
+                .to_string_lossy()
+                .into_owned(),
         }
     }
 
@@ -652,7 +661,9 @@ impl SshState {
             return dial::decide_hostkey(&control.bridge, accept);
         }
         let sockets = lock(&self.inner.sockets);
-        let socket = sockets.get(&session_id).ok_or_else(|| SshError::new("not_found"))?;
+        let socket = sockets
+            .get(&session_id)
+            .ok_or_else(|| SshError::new("not_found"))?;
         dial::decide_hostkey(&socket.bridge, accept)
     }
 
@@ -668,7 +679,9 @@ impl SshState {
             return dial::answer_prompt(&control.bridge, prompt_id, secret, remember, cancel);
         }
         let sockets = lock(&self.inner.sockets);
-        let socket = sockets.get(&session_id).ok_or_else(|| SshError::new("not_found"))?;
+        let socket = sockets
+            .get(&session_id)
+            .ok_or_else(|| SshError::new("not_found"))?;
         dial::answer_prompt(&socket.bridge, prompt_id, secret, remember, cancel)
     }
 
@@ -981,13 +994,21 @@ impl SshState {
         for control in controls {
             cancel_session(&control);
         }
-        let ids = lock(&self.inner.sockets).keys().copied().collect::<Vec<_>>();
+        let ids = lock(&self.inner.sockets)
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
         for id in ids {
             self.socket_close(id);
         }
     }
 
-    pub fn socket_open(&self, host_id: i64, remote: String, events: JsonPort) -> Result<u64, SshError> {
+    pub fn socket_open(
+        &self,
+        host_id: i64,
+        remote: String,
+        events: JsonPort,
+    ) -> Result<u64, SshError> {
         if !super::tunnel::valid_remote_socket(&remote) {
             return Err(SshError::new("invalid_input"));
         }
@@ -1074,12 +1095,19 @@ impl SshState {
         let handle = self.socket_handle(id)?;
         crate::runtime::block(async move {
             let guard = handle.lock().await;
-            let handle = guard.as_ref().ok_or_else(|| SshError::new("disconnected"))?;
+            let handle = guard
+                .as_ref()
+                .ok_or_else(|| SshError::new("disconnected"))?;
             super::tunnel::exec_collect(handle, &command).await
         })
     }
 
-    pub fn socket_stream(&self, id: u64, command: String, events: JsonPort) -> Result<u64, SshError> {
+    pub fn socket_stream(
+        &self,
+        id: u64,
+        command: String,
+        events: JsonPort,
+    ) -> Result<u64, SshError> {
         let handle = self.socket_handle(id)?;
         let task = self.inner.next_task.fetch_add(1, Ordering::Relaxed);
         let (cancel, cancel_rx) = watch::channel(false);
@@ -1094,7 +1122,9 @@ impl SshState {
                 match super::tunnel::open_command(handle, &command).await {
                     Ok(channel) => channel,
                     Err(error) => {
-                        events.send(json!({"type": "closed", "code": error.code, "params": error.params}));
+                        events.send(
+                            json!({"type": "closed", "code": error.code, "params": error.params}),
+                        );
                         return;
                     }
                 }
@@ -1116,12 +1146,17 @@ impl SshState {
         let payload = payload.clone();
         crate::runtime::block(async move {
             let guard = handle.lock().await;
-            let handle = guard.as_ref().ok_or_else(|| SshError::new("disconnected"))?;
+            let handle = guard
+                .as_ref()
+                .ok_or_else(|| SshError::new("disconnected"))?;
             super::tunnel::sftp(handle, &action, &payload).await
         })
     }
 
-    fn socket_handle(&self, id: u64) -> Result<Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>, SshError> {
+    fn socket_handle(
+        &self,
+        id: u64,
+    ) -> Result<Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>, SshError> {
         let sockets = lock(&self.inner.sockets);
         let socket = sockets.get(&id).ok_or_else(|| SshError::new("not_found"))?;
         if lock(&socket.status).state != "ready" {
@@ -1581,12 +1616,7 @@ async fn bind_local(port: u16) -> Result<TcpListener, SshError> {
         })
 }
 
-async fn restore_forwards(
-    inner: &Arc<Inner>,
-    session_id: u64,
-    host_id: i64,
-    events: &JsonPort,
-) {
+async fn restore_forwards(inner: &Arc<Inner>, session_id: u64, host_id: i64, events: &JsonPort) {
     let saved = match lock(&inner.store).forwards(host_id) {
         Ok(rows) => rows,
         Err(error) => {

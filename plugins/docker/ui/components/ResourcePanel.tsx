@@ -21,7 +21,8 @@ import {
   dockerImageUpdates,
   type DockerImageUpdateEvent,
   dockerImageUsers,
-  dockerImages,
+  dockerImagesWatch,
+  type DockerImageListEvent,
   dockerPickFile,
   dockerSummary,
   dockerNetworkInspect,
@@ -38,6 +39,7 @@ import RunDialog from "@plugins/docker/ui/components/RunDialog";
 import YamlEditor from "@plugins/docker/ui/components/YamlEditor";
 import type { ContainerUsage } from "@plugins/docker/ui/api";
 import type { ComposeProject, ContainerRow, DockerPullEvent, EngineSummary, ImageRow, NetworkRow } from "@plugins/docker/ui/types";
+import { acceptImage, keepSeenImages } from "@plugins/docker/ui/images";
 import { activePullForTags, applyPullProgress, emptyPull, pullTotals, type PullLayer, type PullProgress } from "@plugins/docker/ui/pull";
 import { dockerErrorText, formatBytes, formatTime } from "@plugins/docker/ui/message";
 
@@ -87,6 +89,9 @@ export default function ResourcePanel({
   const [filters, setFilters] = useState({ containers: "", images: "", networks: "", compose: "" });
   const [containers, setContainers] = useState<ContainerRow[]>([]);
   const [images, setImages] = useState<ImageRow[]>([]);
+  const [imageStreaming, setImageStreaming] = useState(false);
+  const imageEndpoint = useRef<number | null>(null);
+  const imageWatch = useRef(0);
   const [networks, setNetworks] = useState<NetworkRow[]>([]);
   const [shell, setShell] = useState<{ id: string; name: string } | null>(null);
   const [projects, setProjects] = useState<ComposeProject[]>([]);
@@ -151,21 +156,75 @@ export default function ResourcePanel({
   }, [note]);
 
   useEffect(() => {
-    if (tab === "overview") return;
+    if (tab === "overview" || tab === "images") return;
     let alive = true;
     setLoading(true);
     setError("");
     const load = tab === "containers"
       ? dockerContainers(endpointId).then((rows) => { if (alive) setContainers(rows); })
-      : tab === "images"
-        ? dockerImages(endpointId).then((rows) => { if (alive) setImages(rows); })
-        : tab === "networks"
-          ? dockerNetworks(endpointId).then((rows) => { if (alive) setNetworks(rows); })
-          : dockerComposeProjects(endpointId).then((rows) => { if (alive) setProjects(rows); });
+      : tab === "networks"
+        ? dockerNetworks(endpointId).then((rows) => { if (alive) setNetworks(rows); })
+        : dockerComposeProjects(endpointId).then((rows) => { if (alive) setProjects(rows); });
     void load.catch((caught: unknown) => {
       if (alive) report(caught);
     }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
+  }, [endpointId, tab, tick, t]);
+
+  useEffect(() => {
+    if (tab !== "images") return;
+    const generation = ++imageWatch.current;
+    let alive = true;
+    if (imageEndpoint.current !== endpointId) {
+      imageEndpoint.current = endpointId;
+      setImages([]);
+    }
+    setImageStreaming(true);
+    setError("");
+    const seen = new Set<string>();
+    const pending: ImageRow[] = [];
+    let frame = 0;
+    let closed = false;
+    const finish = () => {
+      if (!alive || generation !== imageWatch.current) return;
+      setImages((current) => keepSeenImages(current, seen));
+      setImageStreaming(false);
+    };
+    const pump = () => {
+      frame = 0;
+      if (!alive || generation !== imageWatch.current) return;
+      const image = pending.shift();
+      if (!image) {
+        if (closed) finish();
+        return;
+      }
+      seen.add(image.id);
+      setImages((current) => acceptImage(current, image));
+      frame = requestAnimationFrame(pump);
+    };
+    const events = new Channel<DockerImageListEvent>();
+    events.onmessage = (event) => {
+      if (!alive || generation !== imageWatch.current) return;
+      if (event.type === "image") {
+        pending.push(event.image);
+        if (!frame) frame = requestAnimationFrame(pump);
+        return;
+      }
+      closed = true;
+      if (event.code !== "ok") report(new DockerRequestError(event.code, event.params ?? {}));
+      if (pending.length === 0 && !frame) finish();
+    };
+    void dockerImagesWatch(endpointId, events).catch((caught: unknown) => {
+      if (!alive || generation !== imageWatch.current) return;
+      report(caught);
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      setImageStreaming(false);
+    });
+    return () => {
+      alive = false;
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [endpointId, tab, tick, t]);
 
   useEffect(() => {
@@ -567,7 +626,7 @@ export default function ResourcePanel({
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
       <div className="flex items-center justify-between gap-2">
         <Space>
-          <ActionIcon label={t("zdx.label.docker.refresh")} icon={<ReloadOutlined />} onClick={() => {
+          <ActionIcon label={t("zdx.label.docker.refresh")} icon={<ReloadOutlined spin={tab === "images" && imageStreaming} />} onClick={() => {
             if (tab === "overview") {
               void dockerSummary(endpointId).then(setEngine).catch(fail);
               return;
@@ -725,10 +784,9 @@ export default function ResourcePanel({
         <Table
           size="small"
           rowKey="id"
-          loading={loading}
           dataSource={imageRows}
           pagination={false}
-          locale={{ emptyText: t("zdx.text.docker.emptyImages") }}
+          locale={{ emptyText: imageStreaming ? <Spin size="small" /> : t("zdx.text.docker.emptyImages") }}
           scroll={{ x: "max-content" }}
           columns={[
             { title: t("zdx.label.docker.tags"), render: (_, row) => row.tags.length ? row.tags.join(", ") : row.id.slice(0, 12), ellipsis: true },

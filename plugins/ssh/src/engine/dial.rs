@@ -205,9 +205,15 @@ where
         port: hop.port,
         forward_agent: hop.agent_forward,
     };
-    let mut handle = match client::connect_stream(Arc::new(config), stream, handler).await {
-        Ok(handle) => handle,
-        Err(error) => return Err(take_failure(bridge).unwrap_or_else(|| map_russh(&error.0))),
+    let mut handle = match tokio::time::timeout(
+        CONNECT_TIMEOUT,
+        client::connect_stream(Arc::new(config), stream, handler),
+    )
+    .await
+    {
+        Ok(Ok(handle)) => handle,
+        Ok(Err(error)) => return Err(take_failure(bridge).unwrap_or_else(|| map_russh(&error.0))),
+        Err(_) => return Err(SshError::new("timeout")),
     };
     if let Some(error) = take_failure(bridge) {
         return Err(error);
@@ -543,18 +549,24 @@ async fn agent_result(
     host: &Host,
     hash: Option<russh::keys::HashAlg>,
 ) -> AuthResult {
-    let Ok(mut client) = super::agent::open().await else {
+    let Ok(Ok(mut client)) =
+        tokio::time::timeout(Duration::from_secs(5), super::agent::open()).await
+    else {
         return auth_failure();
     };
     if let Some(binding) = handle.agent_session_binding() {
         if client.bind_session(binding, false).await.is_err() {
-            let Ok(fresh) = super::agent::open().await else {
+            let Ok(Ok(fresh)) =
+                tokio::time::timeout(Duration::from_secs(5), super::agent::open()).await
+            else {
                 return auth_failure();
             };
             client = fresh;
         }
     }
-    let Ok(keys) = client.request_identities().await else {
+    let Ok(Ok(keys)) =
+        tokio::time::timeout(Duration::from_secs(5), client.request_identities()).await
+    else {
         return auth_failure();
     };
     let mut last = auth_failure();

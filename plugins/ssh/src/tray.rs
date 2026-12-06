@@ -4,20 +4,38 @@ use super::host;
 use crate::state;
 
 pub fn handle(payload: &Value) -> Result<Value, ()> {
-    let kind = payload.get("kind").and_then(|value| value.as_str()).unwrap_or("menu");
+    let kind = payload
+        .get("kind")
+        .and_then(|value| value.as_str())
+        .unwrap_or("menu");
     if kind == "activate" {
-        return activate(payload.get("item").and_then(|value| value.as_str()).unwrap_or(""));
+        return activate(
+            payload
+                .get("item")
+                .and_then(|value| value.as_str())
+                .unwrap_or(""),
+        );
     }
     let (enabled, sessions, hosts) = state::with_state(|ssh| {
         let enabled = ssh.tool_enabled().unwrap_or(false);
         let sessions = if enabled { ssh.session_count() } else { 0 };
-        let hosts = if enabled { ssh.list().unwrap_or_default() } else { Vec::new() };
+        let hosts = if enabled {
+            ssh.list().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         Ok((enabled, sessions, hosts))
-    }).unwrap_or((false, 0, Vec::new()));
+    })
+    .unwrap_or((false, 0, Vec::new()));
     if !enabled {
         return Ok(json!({ "enabled": false }));
     }
-    let zh = payload.get("language").and_then(|value| value.as_str()).unwrap_or("zh-CN").to_ascii_lowercase().starts_with("zh");
+    let zh = payload
+        .get("language")
+        .and_then(|value| value.as_str())
+        .unwrap_or("zh-CN")
+        .to_ascii_lowercase()
+        .starts_with("zh");
     let labels = payload.get("labels");
     let mut items = Vec::new();
     let shown: Vec<_> = hosts.iter().take(8).collect();
@@ -93,7 +111,11 @@ fn menu_host_label(name: &str, username: &str, host: &str, port: u16) -> String 
             short.pop();
             short.push('…');
         }
-        if short.is_empty() { address } else { format!("{short} {address}") }
+        if short.is_empty() {
+            address
+        } else {
+            format!("{short} {address}")
+        }
     }
 }
 
@@ -103,11 +125,23 @@ mod tests {
 
     #[test]
     fn menu_host_label_keeps_the_address_beside_the_name() {
-        assert_eq!(menu_host_label("build", "dev", "10.0.0.8", 22), "build 10.0.0.8");
-        assert_eq!(menu_host_label("build", "dev", "10.0.0.8", 2222), "build 10.0.0.8:2222");
+        assert_eq!(
+            menu_host_label("build", "dev", "10.0.0.8", 22),
+            "build 10.0.0.8"
+        );
+        assert_eq!(
+            menu_host_label("build", "dev", "10.0.0.8", 2222),
+            "build 10.0.0.8:2222"
+        );
         assert_eq!(menu_host_label("", "dev", "10.0.0.8", 22), "dev@10.0.0.8");
-        assert_eq!(menu_host_label("10.0.0.8", "dev", "10.0.0.8", 22), "dev@10.0.0.8");
-        assert_eq!(menu_host_label("edge", "root", "2001:db8::1", 2222), "edge [2001:db8::1]:2222");
+        assert_eq!(
+            menu_host_label("10.0.0.8", "dev", "10.0.0.8", 22),
+            "dev@10.0.0.8"
+        );
+        assert_eq!(
+            menu_host_label("edge", "root", "2001:db8::1", 2222),
+            "edge [2001:db8::1]:2222"
+        );
         let long = "名".repeat(40);
         let label = menu_host_label(&long, "dev", "192.168.1.20", 22);
         assert!(label.ends_with(" 192.168.1.20"), "{label}");

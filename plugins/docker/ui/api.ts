@@ -110,6 +110,15 @@ export const dockerContainerDownload = (endpointId: number, containerId: string,
 export const dockerContainerUpload = (endpointId: number, containerId: string, path: string, kind: "file" | "folder", title: string) =>
   call<string | null>("docker_container_upload", { endpointId, containerId, path, kind, title });
 export const dockerImages = (endpointId: number) => call<ImageRow[]>("docker_images", { endpointId });
+
+export type DockerImageListEvent =
+  | { type: "image"; image: ImageRow }
+  | { type: "closed"; code: string; params?: Record<string, unknown> };
+
+export async function dockerImagesWatch(endpointId: number, events: Channel<DockerImageListEvent>) {
+  const eventsId = await openJson(events);
+  return call<void>("docker_images_watch", { endpointId, events: eventsId });
+}
 export const dockerImageInspect = (endpointId: number, name: string) => call<unknown>("docker_image_inspect", { endpointId, name });
 export const dockerImageRemove = (endpointId: number, name: string) => call<void>("docker_image_remove", { endpointId, name });
 export const dockerImagesUnused = (endpointId: number) => call<UnusedImagePlan>("docker_images_unused", { endpointId });

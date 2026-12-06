@@ -124,7 +124,10 @@ mod tests {
         let prepared = prepare_hosts(&format!("[{}]", host(4, "edge", vec![1]))).unwrap();
         assert_eq!(prepared.len(), 1);
         assert!(!prepared[0].draft.remember);
-        assert_eq!(prepared[0].draft.key_path.as_deref(), Some("/tmp/id_ed25519"));
+        assert_eq!(
+            prepared[0].draft.key_path.as_deref(),
+            Some("/tmp/id_ed25519")
+        );
         assert_eq!(prepared[0].jumps, vec![1]);
         assert_eq!(prepared[0].draft.group_name.as_deref(), Some("lab"));
     }

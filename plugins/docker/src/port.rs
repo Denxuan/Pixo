@@ -42,6 +42,10 @@ impl BytePort {
             return Ok(());
         }
         let ByteBody::Raw(bytes) = body;
-        if crate::host::stream(self.id, 0, &bytes) == 0 { Ok(()) } else { Err(()) }
+        if crate::host::stream(self.id, 0, &bytes) == 0 {
+            Ok(())
+        } else {
+            Err(())
+        }
     }
 }

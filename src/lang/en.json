@@ -463,6 +463,8 @@
           "uiFailed": "This tool's interface did not open.",
           "installFailed": "Install did not finish. The package address or checksum was rejected.",
           "removeFailed": "Remove did not finish.",
+          "removeTitle": "Remove {{name}}",
+          "removeBody": "This unloads the tool and deletes its data and package on this computer. Installing it again downloads the package.",
           "process": "It will run {{names}}.",
           "loaded": "The package is on this computer. The tool's own interface opens from ui.js inside the package.",
           "permission": {

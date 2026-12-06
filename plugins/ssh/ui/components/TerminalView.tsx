@@ -41,9 +41,12 @@ const subscribeScheme = (onChange: () => void) => {
 };
 
 function fitWhenShown(element: HTMLElement | null, term: Terminal, fit: FitAddon) {
-  if (!element || element.offsetWidth === 0 || element.offsetHeight === 0) return;
+  if (!element || element.offsetWidth === 0 || element.offsetHeight === 0) return false;
+  const proposed = fit.proposeDimensions();
+  if (!proposed || proposed.cols < 2 || proposed.rows < 1) return false;
+  if (proposed.cols === term.cols && proposed.rows === term.rows) return false;
   fit.fit();
-  term.refresh(0, Math.max(0, term.rows - 1));
+  return true;
 }
 
 function pathUnderPointer(term: Terminal, event: MouseEvent) {
@@ -270,10 +273,14 @@ export default function TerminalView({
       setMenuAt({ x: event.clientX, y: event.clientY, path: pathUnderPointer(term, event) });
     };
     element.addEventListener("contextmenu", showMenu);
+    let frame = 0;
     const observer = new ResizeObserver(() => {
-      fitWhenShown(element, term, fit);
-      if (element.offsetWidth === 0 || element.offsetHeight === 0 || sessionId === 0) return;
-      void sshResize(sessionId, term.cols, term.rows).catch(() => undefined);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const changed = fitWhenShown(element, term, fit);
+        if (!changed || element.offsetWidth === 0 || element.offsetHeight === 0 || sessionId === 0) return;
+        void sshResize(sessionId, term.cols, term.rows).catch(() => undefined);
+      });
     });
     observer.observe(element);
     if (autoConnect) {
@@ -304,6 +311,7 @@ export default function TerminalView({
     return () => {
       cancelled = true;
       outputAck.close();
+      cancelAnimationFrame(frame);
       element.removeEventListener("contextmenu", showMenu);
       observer.disconnect();
       if (sessionId) void sshDisconnect(sessionId);

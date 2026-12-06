@@ -109,12 +109,7 @@ pub fn unused_images(images: &[ImageCandidate], containers: &[ImageUse]) -> Vec<
         let label = tags
             .first()
             .map(|tag| (*tag).to_string())
-            .unwrap_or_else(|| {
-                id.trim_start_matches("sha256:")
-                    .chars()
-                    .take(12)
-                    .collect()
-            });
+            .unwrap_or_else(|| id.trim_start_matches("sha256:").chars().take(12).collect());
         unused.push(UnusedImage {
             id: id.to_string(),
             label,
@@ -272,7 +267,10 @@ mod tests {
         let containers = vec![user("web", "nginx:latest", "sha256:aaaabbbbcccc")];
         let unused = unused_images(&images, &containers);
         assert_eq!(
-            unused.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(),
+            unused
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
             vec!["redis:7", "eeeeffff0000"]
         );
     }

@@ -32,14 +32,21 @@ pub unsafe extern "C" fn pixo_plugin_start(table: *const HostFns) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pixo_plugin_call(command: *const c_char, payload: *const c_char, out: *mut *mut c_char) -> i32 {
+pub unsafe extern "C" fn pixo_plugin_call(
+    command: *const c_char,
+    payload: *const c_char,
+    out: *mut *mut c_char,
+) -> i32 {
     if out.is_null() {
         return 1;
     }
     unsafe { *out = std::ptr::null_mut() };
-    let Some(command) = c_text(command) else { return 1 };
+    let Some(command) = c_text(command) else {
+        return 1;
+    };
     let payload_text = c_text(payload).unwrap_or_else(|| "null".to_string());
-    let payload: serde_json::Value = serde_json::from_str(&payload_text).unwrap_or(serde_json::Value::Null);
+    let payload: serde_json::Value =
+        serde_json::from_str(&payload_text).unwrap_or(serde_json::Value::Null);
     let (code, value) = if command == "ssh.tray" {
         match tray::handle(&payload) {
             Ok(value) => (0, value),
@@ -48,11 +55,19 @@ pub unsafe extern "C" fn pixo_plugin_call(command: *const c_char, payload: *cons
     } else {
         match state::with_state(|ssh| dispatch::handle(ssh, &command, &payload)) {
             Ok(value) => (0, value),
-            Err(error) => (1, serde_json::to_value(&error).unwrap_or_else(|_| serde_json::json!({ "code": "unknown" }))),
+            Err(error) => (
+                1,
+                serde_json::to_value(&error)
+                    .unwrap_or_else(|_| serde_json::json!({ "code": "unknown" })),
+            ),
         }
     };
-    let Ok(body) = serde_json::to_string(&value) else { return 1 };
-    let Ok(text) = CString::new(body) else { return 1 };
+    let Ok(body) = serde_json::to_string(&value) else {
+        return 1;
+    };
+    let Ok(text) = CString::new(body) else {
+        return 1;
+    };
     unsafe { *out = text.into_raw() };
     code
 }
@@ -74,7 +89,10 @@ fn c_text(ptr: *const c_char) -> Option<String> {
     if ptr.is_null() {
         return None;
     }
-    unsafe { CStr::from_ptr(ptr) }.to_str().ok().map(str::to_string)
+    unsafe { CStr::from_ptr(ptr) }
+        .to_str()
+        .ok()
+        .map(str::to_string)
 }
 
 #[cfg(test)]
@@ -90,19 +108,31 @@ mod abi_tests {
         0
     }
 
-    unsafe extern "C" fn op(_: *mut c_void, name: *const c_char, payload: *const c_char, out: *mut *mut c_char) -> i32 {
-        let name = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("").to_string();
+    unsafe extern "C" fn op(
+        _: *mut c_void,
+        name: *const c_char,
+        payload: *const c_char,
+        out: *mut *mut c_char,
+    ) -> i32 {
+        let name = unsafe { CStr::from_ptr(name) }
+            .to_str()
+            .unwrap_or("")
+            .to_string();
         let payload = if payload.is_null() {
             String::new()
         } else {
-            unsafe { CStr::from_ptr(payload) }.to_string_lossy().into_owned()
+            unsafe { CStr::from_ptr(payload) }
+                .to_string_lossy()
+                .into_owned()
         };
         *LAST.lock().unwrap_or_else(|error| error.into_inner()) = (name.clone(), payload);
         let body = match name.as_str() {
             "app:show" | "app:dependents" => "[]",
             _ => return 3,
         };
-        let Ok(text) = CString::new(body) else { return 1 };
+        let Ok(text) = CString::new(body) else {
+            return 1;
+        };
         unsafe { *out = text.into_raw() };
         0
     }
@@ -136,7 +166,9 @@ mod abi_tests {
         let text = if out.is_null() {
             String::new()
         } else {
-            let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+            let text = unsafe { CStr::from_ptr(out) }
+                .to_string_lossy()
+                .into_owned();
             unsafe { super::pixo_plugin_free(out) };
             text
         };
@@ -160,7 +192,10 @@ mod abi_tests {
         assert_eq!(unsafe { super::pixo_plugin_start(&fns) }, 0);
         let (code, _) = call("ssh.set_enabled", r#"{"enabled":true}"#);
         assert_eq!(code, 0);
-        let (code, saved) = call("ssh.host_save", r#"{"host":{"name":"build","groupName":null,"host":"10.0.0.8","port":22,"username":"dev","auth":"agent","keyPath":null,"startDir":null,"term":null}}"#);
+        let (code, saved) = call(
+            "ssh.host_save",
+            r#"{"host":{"name":"build","groupName":null,"host":"10.0.0.8","port":22,"username":"dev","auth":"agent","keyPath":null,"startDir":null,"term":null}}"#,
+        );
         assert_eq!(code, 0, "{saved}");
         let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
         let id = saved["id"].as_i64().unwrap().to_string();
@@ -171,9 +206,15 @@ mod abi_tests {
         assert_eq!(value["items"][0]["id"], id);
         assert_eq!(value["items"][0]["title"], "build 10.0.0.8");
         assert_eq!(value["items"][1]["id"], "open");
-        let (code, _) = call("ssh.tray", &format!(r#"{{"kind":"activate","item":"{id}"}}"#));
+        let (code, _) = call(
+            "ssh.tray",
+            &format!(r#"{{"kind":"activate","item":"{id}"}}"#),
+        );
         assert_eq!(code, 0);
-        let last = LAST.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        let last = LAST
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
         assert_eq!(last.0, "app:show");
         assert!(last.1.contains(&format!("\"hostId\":{id}")), "{}", last.1);
         unsafe { super::pixo_plugin_stop() };

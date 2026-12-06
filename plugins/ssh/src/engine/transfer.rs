@@ -639,13 +639,7 @@ fn local_code(error: &std::io::Error) -> &'static str {
     }
 }
 
-fn emit_file(
-    progress: &JsonPort,
-    task_id: u64,
-    name: &str,
-    status: &str,
-    code: Option<&str>,
-) {
+fn emit_file(progress: &JsonPort, task_id: u64, name: &str, status: &str, code: Option<&str>) {
     let mut value = json!({
         "type": "file",
         "taskId": task_id,

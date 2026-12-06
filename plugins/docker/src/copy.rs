@@ -363,7 +363,10 @@ mod tests {
 
     #[test]
     fn a_container_path_must_be_absolute() {
-        assert_eq!(container_path("/app/../etc/hosts").as_deref(), Some("/etc/hosts"));
+        assert_eq!(
+            container_path("/app/../etc/hosts").as_deref(),
+            Some("/etc/hosts")
+        );
         assert_eq!(container_path("app/file"), None);
         assert_eq!(container_path("/").as_deref(), Some("/"));
     }

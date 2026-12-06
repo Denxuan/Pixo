@@ -40,7 +40,10 @@ pub(crate) async fn open_tunnel(
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|_| SshError::new("unreachable"))?;
-    let port = listener.local_addr().map_err(|_| SshError::new("unreachable"))?.port();
+    let port = listener
+        .local_addr()
+        .map_err(|_| SshError::new("unreachable"))?
+        .port();
     Ok(OpenedTunnel {
         port,
         target: dialed.target,
@@ -91,14 +94,20 @@ pub(crate) fn serve(
     });
 }
 
-pub(crate) async fn disconnect(handle: client::Handle<ClientHandler>, jumps: Vec<client::Handle<ClientHandler>>) {
+pub(crate) async fn disconnect(
+    handle: client::Handle<ClientHandler>,
+    jumps: Vec<client::Handle<ClientHandler>>,
+) {
     let _ = handle.disconnect(Disconnect::ByApplication, "", "").await;
     for jump in jumps {
         let _ = jump.disconnect(Disconnect::ByApplication, "", "").await;
     }
 }
 
-pub(crate) async fn exec_collect(handle: &client::Handle<ClientHandler>, command: &str) -> Result<Value, SshError> {
+pub(crate) async fn exec_collect(
+    handle: &client::Handle<ClientHandler>,
+    command: &str,
+) -> Result<Value, SshError> {
     let mut channel = open_command(handle, command).await?;
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -173,8 +182,15 @@ pub(crate) async fn exec_stream(
     events.send(json!({"type": "closed", "code": code, "params": {}}));
 }
 
-pub(crate) async fn sftp(handle: &client::Handle<ClientHandler>, action: &str, payload: &Value) -> Result<Value, SshError> {
-    let path = payload.get("path").and_then(|value| value.as_str()).unwrap_or("");
+pub(crate) async fn sftp(
+    handle: &client::Handle<ClientHandler>,
+    action: &str,
+    payload: &Value,
+) -> Result<Value, SshError> {
+    let path = payload
+        .get("path")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     if !valid_remote_path(path) {
         return Err(SshError::new("invalid_input"));
     }
@@ -184,14 +200,28 @@ pub(crate) async fn sftp(handle: &client::Handle<ClientHandler>, action: &str, p
         "read" => sftp_read(&sftp, path).await,
         "write" => sftp_write(&sftp, path, payload).await,
         "list" => sftp_list(&sftp, path).await,
-        "mkdir" => sftp.create_dir(path).await.map(|_| Value::Null).map_err(map_sftp),
-        "remove" => sftp.remove_file(path).await.map(|_| Value::Null).map_err(map_sftp),
+        "mkdir" => sftp
+            .create_dir(path)
+            .await
+            .map(|_| Value::Null)
+            .map_err(map_sftp),
+        "remove" => sftp
+            .remove_file(path)
+            .await
+            .map(|_| Value::Null)
+            .map_err(map_sftp),
         "rename" => {
-            let to = payload.get("to").and_then(|value| value.as_str()).unwrap_or("");
+            let to = payload
+                .get("to")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
             if !valid_remote_path(to) {
                 Err(SshError::new("invalid_input"))
             } else {
-                sftp.rename(path, to).await.map(|_| Value::Null).map_err(map_sftp)
+                sftp.rename(path, to)
+                    .await
+                    .map(|_| Value::Null)
+                    .map_err(map_sftp)
             }
         }
         _ => Err(SshError::new("invalid_input")),
@@ -200,7 +230,10 @@ pub(crate) async fn sftp(handle: &client::Handle<ClientHandler>, action: &str, p
     result
 }
 
-pub(crate) async fn open_command(handle: &client::Handle<ClientHandler>, command: &str) -> Result<russh::Channel<Msg>, SshError> {
+pub(crate) async fn open_command(
+    handle: &client::Handle<ClientHandler>,
+    command: &str,
+) -> Result<russh::Channel<Msg>, SshError> {
     if command.len() > 64 * 1024 || command.contains('\0') {
         return Err(SshError::new("invalid_input"));
     }
@@ -209,7 +242,10 @@ pub(crate) async fn open_command(handle: &client::Handle<ClientHandler>, command
         Err(_) if handle.is_closed() => return Err(SshError::new("disconnected")),
         Err(_) => return Err(SshError::new("unreachable")),
     };
-    channel.exec(true, command.as_bytes().to_vec()).await.map_err(|_| SshError::new("unreachable"))?;
+    channel
+        .exec(true, command.as_bytes().to_vec())
+        .await
+        .map_err(|_| SshError::new("unreachable"))?;
     Ok(channel)
 }
 
@@ -219,7 +255,10 @@ async fn open_sftp(handle: &client::Handle<ClientHandler>) -> Result<SftpSession
         Err(_) if handle.is_closed() => return Err(SshError::new("disconnected")),
         Err(_) => return Err(SshError::new("sftp_unavailable")),
     };
-    channel.request_subsystem(true, "sftp").await.map_err(|_| SshError::new("sftp_unavailable"))?;
+    channel
+        .request_subsystem(true, "sftp")
+        .await
+        .map_err(|_| SshError::new("sftp_unavailable"))?;
     let config = russh_sftp::client::Config {
         max_packet_len: 256 * 1024,
         max_concurrent_reads: 4,
@@ -248,7 +287,13 @@ async fn sftp_stat(sftp: &SftpSession, path: &str) -> Result<Value, SshError> {
 }
 
 async fn sftp_read(sftp: &SftpSession, path: &str) -> Result<Value, SshError> {
-    let meta = sftp.metadata(path).await.map_err(|error| if missing(&error) { SshError::new("compose_file_missing") } else { map_sftp(error) })?;
+    let meta = sftp.metadata(path).await.map_err(|error| {
+        if missing(&error) {
+            SshError::new("compose_file_missing")
+        } else {
+            map_sftp(error)
+        }
+    })?;
     if meta.file_type() != FileType::File || meta.size.unwrap_or(0) > 1024 * 1024 {
         return Err(SshError::new("compose_file_missing"));
     }
@@ -260,12 +305,18 @@ async fn sftp_read(sftp: &SftpSession, path: &str) -> Result<Value, SshError> {
 }
 
 async fn sftp_write(sftp: &SftpSession, path: &str, payload: &Value) -> Result<Value, SshError> {
-    let text = payload.get("text").and_then(|value| value.as_str()).ok_or_else(|| SshError::new("invalid_input"))?;
+    let text = payload
+        .get("text")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| SshError::new("invalid_input"))?;
     if text.len() > 1024 * 1024 {
         return Err(SshError::new("invalid_input"));
     }
     let mut remote = sftp
-        .open_with_flags(path, OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::TRUNCATE)
+        .open_with_flags(
+            path,
+            OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::TRUNCATE,
+        )
         .await
         .map_err(map_sftp)?;
     if let Err(error) = remote.write_all(text.as_bytes()).await {
@@ -277,7 +328,11 @@ async fn sftp_write(sftp: &SftpSession, path: &str, payload: &Value) -> Result<V
 }
 
 async fn sftp_list(sftp: &SftpSession, raw: &str) -> Result<Value, SshError> {
-    let path = if raw.trim().is_empty() { "/".to_string() } else { super::remote::normalize_absolute(raw).ok_or_else(|| SshError::new("invalid_input"))? };
+    let path = if raw.trim().is_empty() {
+        "/".to_string()
+    } else {
+        super::remote::normalize_absolute(raw).ok_or_else(|| SshError::new("invalid_input"))?
+    };
     let listed = sftp.read_dir(&path).await.map_err(map_browse)?;
     let mut entries = Vec::new();
     for (seen, entry) in listed.into_iter().enumerate() {
@@ -307,7 +362,11 @@ async fn sftp_list(sftp: &SftpSession, raw: &str) -> Result<Value, SshError> {
         entries.push(json!({ "name": name, "path": child, "kind": kind }));
     }
     entries.sort_by(|left, right| {
-        left["name"].as_str().unwrap_or("").to_lowercase().cmp(&right["name"].as_str().unwrap_or("").to_lowercase())
+        left["name"]
+            .as_str()
+            .unwrap_or("")
+            .to_lowercase()
+            .cmp(&right["name"].as_str().unwrap_or("").to_lowercase())
     });
     if entries.len() > 500 {
         entries.truncate(500);
@@ -397,7 +456,10 @@ mod tests {
     fn command_close_keeps_the_exit_status() {
         let mut status = None;
         assert!(!command_finished(&ChannelMsg::Eof, &mut status));
-        assert!(!command_finished(&ChannelMsg::ExitStatus { exit_status: 0 }, &mut status));
+        assert!(!command_finished(
+            &ChannelMsg::ExitStatus { exit_status: 0 },
+            &mut status
+        ));
         assert_eq!(status, Some(0));
         assert!(command_finished(&ChannelMsg::Close, &mut status));
     }

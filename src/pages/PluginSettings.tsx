@@ -92,6 +92,17 @@ export default function PluginSettings() {
     });
   }
 
+  function confirmRemove(id: string, name: string) {
+    Modal.confirm({
+      title: t("zdx.text.system.plugin.removeTitle", { name }),
+      content: t("zdx.text.system.plugin.removeBody"),
+      okText: t("zdx.label.plugin.remove"),
+      cancelText: t("zdx.label.plugin.cancel"),
+      okButtonProps: { danger: true },
+      onOk: () => remove(id),
+    });
+  }
+
   async function remove(id: string) {
     setBusy(id);
     setErrorCode("");
@@ -149,7 +160,7 @@ export default function PluginSettings() {
                       )}
                     </div>
                     {item.installed ? (
-                      <Button size="small" danger loading={busy === item.id} onClick={() => void remove(item.id)}>{t("zdx.label.plugin.remove")}</Button>
+                      <Button size="small" danger loading={busy === item.id} onClick={() => confirmRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
                     ) : (
                       <Button size="small" type="primary" loading={busy === item.id} disabled={!desktop} onClick={() => {
                         const entry = catalog.find((candidate) => candidate.id === item.id);

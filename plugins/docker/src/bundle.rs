@@ -77,11 +77,9 @@ pub fn export_endpoints<'a>(
     let rows = endpoints
         .iter()
         .map(|endpoint| {
-            let matched = endpoint.ssh_host_id.and_then(|id| {
-                hosts
-                    .iter()
-                    .find(|(host_id, _, _, _)| *host_id == id)
-            });
+            let matched = endpoint
+                .ssh_host_id
+                .and_then(|id| hosts.iter().find(|(host_id, _, _, _)| *host_id == id));
             EndpointFileOut {
                 name: &endpoint.name,
                 kind: endpoint.kind,
@@ -175,13 +173,17 @@ fn resolve_host(file: &EndpointFile, hosts: &[(i64, String, String, u16)]) -> Op
         .unwrap_or("");
     let port = file.ssh_port.or(file.port).unwrap_or(22);
     if !username.is_empty() && !host.is_empty() && port > 0 {
-        if let Some((id, _, _, _)) = hosts.iter().find(|(_, known_user, known_host, known_port)| {
-            known_user == username && known_host == host && *known_port == port
-        }) {
+        if let Some((id, _, _, _)) = hosts
+            .iter()
+            .find(|(_, known_user, known_host, known_port)| {
+                known_user == username && known_host == host && *known_port == port
+            })
+        {
             return Some(*id);
         }
     }
-    file.ssh_host_id.filter(|id| hosts.iter().any(|(host_id, _, _, _)| host_id == id))
+    file.ssh_host_id
+        .filter(|id| hosts.iter().any(|(host_id, _, _, _)| host_id == id))
 }
 
 #[cfg(test)]
@@ -224,7 +226,8 @@ mod tests {
 
     #[test]
     fn an_older_file_can_still_use_a_host_id_that_exists() {
-        let body = r#"[{"name":"prod","kind":"ssh","sshHostId":8,"remoteSocket":"/var/run/docker.sock"}]"#;
+        let body =
+            r#"[{"name":"prod","kind":"ssh","sshHostId":8,"remoteSocket":"/var/run/docker.sock"}]"#;
         let plan = plan_endpoints(body, &host_list(), &[]).unwrap();
         assert_eq!(plan.create[0].ssh_host_id, Some(8));
     }

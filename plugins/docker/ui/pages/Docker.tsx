@@ -1,7 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerRenew, dockerSetEnabled, dockerStatus } from "@plugins/docker/ui/api";
+import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerRenew, dockerSetEnabled, dockerStatus, dockerSummary } from "@plugins/docker/ui/api";
 import { SshRequestError, sshHosts, sshStatus } from "@/api/ssh";
 import Page from "@/components/Page";
 import ToolState from "@/components/ToolState";
@@ -44,6 +44,8 @@ export default function DockerPage() {
   const reviving = useRef(false);
   const holdRenew = useRef(false);
   const connectRef = useRef<(endpoint: DockerEndpoint) => Promise<void>>(async () => undefined);
+  const connectWatch = useRef<number | null>(null);
+  const prompting = useRef(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -110,6 +112,10 @@ export default function DockerPage() {
   connectedRef.current = connectedId;
   useEffect(() => () => {
     ticket.current += 1;
+    if (connectWatch.current !== null) {
+      window.clearInterval(connectWatch.current);
+      connectWatch.current = null;
+    }
     const id = connectedRef.current;
     if (id) void dockerDisconnect(id).catch(() => undefined);
   }, []);
@@ -133,20 +139,30 @@ export default function DockerPage() {
     setSelectedId(endpoint.id);
   }
 
+  function stopConnectWatch() {
+    if (connectWatch.current !== null) {
+      window.clearInterval(connectWatch.current);
+      connectWatch.current = null;
+    }
+  }
+
   async function connect(endpoint: DockerEndpoint) {
     if (connectedRef.current === endpoint.id && (phaseRef.current === "connecting" || phaseRef.current === "ready")) {
       setSelectedId(endpoint.id);
       return;
     }
+    stopConnectWatch();
     const current = ++ticket.current;
     const previous = connectedRef.current;
     connectedRef.current = endpoint.id;
     phaseRef.current = "connecting";
+    prompting.current = false;
     setSelectedId(endpoint.id);
     setConnectedId(endpoint.id);
     setSummary(null);
     setDecision(null);
     setError("");
+    setNote("");
     if (endpoint.kind === "ssh" && !sshEnabled) {
       phaseRef.current = "closed";
       setPhase("closed");
@@ -156,28 +172,39 @@ export default function DockerPage() {
     }
     setPhase("connecting");
     if (previous && previous !== endpoint.id) {
-      setNote("");
       void dockerDisconnect(previous).catch(() => undefined);
     }
     const events = new Channel<DockerConnectEvent>();
     const pending: DockerConnectEvent[] = [];
     const gate = { id: 0 };
+    const finish = (next: "ready" | "closed") => {
+      if (phaseRef.current === next) return;
+      phaseRef.current = next;
+      stopConnectWatch();
+    };
     const apply = (event: DockerConnectEvent) => {
       if (current !== ticket.current) return;
-      if (event.type === "state") setPhase("connecting");
+      if (event.type === "state" && phaseRef.current !== "ready") {
+        setPhase("connecting");
+        if (event.state === "verifying") setNote(t("zdx.text.docker.verifying"));
+        else if (event.state === "authenticating") setNote(t("zdx.text.docker.authenticating"));
+        else setNote("");
+      }
       if (event.type === "ready") {
-        phaseRef.current = "ready";
+        finish("ready");
         setPhase("ready");
         setSummary(event.summary);
         setError("");
+        setNote("");
       }
       if (event.type === "closed") {
-        phaseRef.current = "closed";
+        finish("closed");
         setPhase("closed");
         setSummary(null);
         if (event.code !== "cancelled") setError(dockerErrorText(t, { code: event.code, params: event.params ?? {} }));
       }
       if (event.type === "hostkey" || event.type === "prompt") {
+        prompting.current = true;
         const host = hosts.find((item) => item.id === endpoint.sshHostId);
         setDecision({ sessionId: gate.id, hostName: host?.name || endpoint.name, event: event as Extract<SshSessionEvent, { type: "hostkey" | "prompt" }> });
       }
@@ -186,6 +213,29 @@ export default function DockerPage() {
       if (!gate.id) pending.push(event);
       else apply(event);
     };
+    let waited = 0;
+    connectWatch.current = window.setInterval(() => {
+      if (current !== ticket.current || phaseRef.current !== "connecting") {
+        stopConnectWatch();
+        return;
+      }
+      if (!prompting.current) waited += 1;
+      if (waited >= 45) {
+        finish("closed");
+        setPhase("closed");
+        setError(dockerErrorText(t, { code: "timeout", params: {} }));
+        void dockerDisconnect(endpoint.id).catch(() => undefined);
+        return;
+      }
+      void dockerSummary(endpoint.id).then((found) => {
+        if (current !== ticket.current || phaseRef.current !== "connecting") return;
+        finish("ready");
+        setPhase("ready");
+        setSummary(found);
+        setError("");
+        setNote("");
+      }).catch(() => undefined);
+    }, 1000);
     try {
       gate.id = await dockerConnect(endpoint.id, events);
       if (current !== ticket.current) {
@@ -195,7 +245,7 @@ export default function DockerPage() {
       for (const event of pending.splice(0)) apply(event);
     } catch (caught) {
       if (current !== ticket.current) return;
-      phaseRef.current = "closed";
+      finish("closed");
       setPhase("closed");
       if (caught instanceof DockerRequestError) setError(dockerErrorText(t, caught));
     }
@@ -366,7 +416,7 @@ export default function DockerPage() {
       </Drawer>
       <SessionPrompt
         decision={decision}
-        onDone={() => setDecision(null)}
+        onDone={() => { prompting.current = false; setDecision(null); }}
         onHostKey={async (sessionId, accept) => {
           try {
             await dockerHostKeyDecide(sessionId, accept);

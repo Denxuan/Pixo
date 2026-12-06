@@ -47,6 +47,7 @@
       { "command": "docker.container_logs", "title": "Container logs" },
       { "command": "docker.task_stop", "title": "Stop task" },
       { "command": "docker.images", "title": "Images" },
+      { "command": "docker.images_watch", "title": "Watch images" },
       { "command": "docker.image_inspect", "title": "Inspect image" },
       { "command": "docker.image_remove", "title": "Remove image" },
       { "command": "docker.images_unused", "title": "Unused images" },
