@@ -74,8 +74,10 @@
       { "command": "docker.compose_action", "title": "Compose action" },
       { "command": "docker.compose_remove", "title": "Remove compose project" },
       { "command": "docker.compose_file", "title": "Compose file" },
-      { "command": "docker.compose_logs", "title": "Compose logs" }
+      { "command": "docker.compose_logs", "title": "Compose logs" },
+      { "command": "docker.tray", "title": "Tray" }
     ],
+    "menus": { "tray": [{ "command": "docker.tray" }] },
     "events": ["docker.enabled", "docker.endpoints", "docker.links"]
   }
 }

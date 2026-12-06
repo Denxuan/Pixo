@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::io::Read;
-use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +8,7 @@ use std::time::{Duration, Instant};
 use bollard::Docker;
 use bollard::models::{
     ContainerCreateBody, ContainerStatsResponse, EndpointSettings, HostConfig, Mount,
-    MountBindOptions, MountType, Network, NetworkingConfig, PortBinding, RestartPolicy,
+    MountBindOptions, MountTypeEnum, Network, NetworkingConfig, PortBinding, RestartPolicy,
     RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
@@ -20,20 +19,12 @@ use bollard::query_parameters::{
     UploadToContainerOptionsBuilder,
 };
 use futures_util::{StreamExt, stream};
-use russh::client;
-use russh::{ChannelMsg, Disconnect};
-use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::{FileType, OpenFlags, StatusCode};
 use serde_json::{Value, json};
-use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpListener;
-use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::{mpsc, watch};
 
-use crate::ssh::SshState;
-use crate::ssh::dial::{self, ClientHandler};
+use crate::port::{ByteBody, BytePort, JsonPort};
+use crate::sshlink;
 
 use super::compose::{self, ComposePreview, ComposeProject, LabeledContainer};
 use super::context::{self, ContextPreview};
@@ -41,7 +32,7 @@ use super::error::DockerError;
 use super::hostdir;
 use super::model::{
     ContainerFile, ContainerListing, ContainerRow, ContainerUsage, DockerStatus, Endpoint,
-    EndpointDraft, EndpointKind, EngineSummary, HostDirEntry, HostDirListing, ImageRow, NetworkRow,
+    EndpointDraft, EndpointKind, EngineSummary, HostDirListing, ImageRow, NetworkRow,
     NormalizedEndpoint,
     normalize, normalize_run, split_command, valid_image_ref, valid_resource_name,
 };
@@ -53,22 +44,29 @@ const API_TIMEOUT: u64 = 30;
 
 struct LinkControl {
     endpoint_id: i64,
-    bridge: Arc<dial::Bridge>,
+    ssh_session: Mutex<Option<u64>>,
+    cancel: watch::Sender<bool>,
 }
 
 struct ClientSlot {
     docker: Docker,
-    // Held so the SSH proxy stays up for the lifetime of the client.
-    #[allow(dead_code)]
-    proxy: Option<Proxy>,
+    tunnel: Option<u64>,
     socket: Option<String>,
     last_used: Instant,
+}
+
+impl Drop for ClientSlot {
+    fn drop(&mut self) {
+        if let Some(id) = self.tunnel.take() {
+            sshlink::close(id);
+        }
+    }
 }
 
 struct RunningTask {
     endpoint_id: i64,
     cancel: watch::Sender<bool>,
-    task: tauri::async_runtime::JoinHandle<()>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 impl Drop for RunningTask {
@@ -78,32 +76,7 @@ impl Drop for RunningTask {
     }
 }
 
-struct Proxy {
-    cancel: watch::Sender<bool>,
-    task: tauri::async_runtime::JoinHandle<()>,
-    session: Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>,
-    jumps: Vec<client::Handle<ClientHandler>>,
-}
-
-impl Drop for Proxy {
-    fn drop(&mut self) {
-        let _ = self.cancel.send(true);
-        self.task.abort();
-        let session = Arc::clone(&self.session);
-        let jumps = std::mem::take(&mut self.jumps);
-        tauri::async_runtime::spawn(async move {
-            if let Some(handle) = session.lock().await.take() {
-                let _ = handle.disconnect(Disconnect::ByApplication, "", "").await;
-            }
-            for jump in jumps {
-                let _ = jump.disconnect(Disconnect::ByApplication, "", "").await;
-            }
-        });
-    }
-}
-
 struct Inner {
-    app: AppHandle,
     store: Mutex<Store>,
     links: Mutex<HashMap<u64, LinkControl>>,
     clients: Mutex<HashMap<i64, ClientSlot>>,
@@ -117,7 +90,7 @@ struct ExecSlot {
     cancel: watch::Sender<bool>,
     input: mpsc::UnboundedSender<Vec<u8>>,
     resize: mpsc::UnboundedSender<(u16, u16)>,
-    task: tauri::async_runtime::JoinHandle<()>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 impl Drop for ExecSlot {
@@ -131,19 +104,13 @@ pub struct DockerState {
     inner: Arc<Inner>,
 }
 
-pub fn initialize(app: AppHandle) -> Result<DockerState, DockerError> {
-    let root = app.path().app_data_dir().map_err(|error| {
-        eprintln!("docker path: {error}");
-        DockerError::new("storage")
-    })?;
-    let dir = root.join("docker");
+pub fn initialize(dir: std::path::PathBuf) -> Result<DockerState, DockerError> {
     std::fs::create_dir_all(&dir).map_err(storage_io)?;
     let database = dir.join("endpoints.db");
     let store = Store::open(&database)?;
     tighten(&database);
     Ok(DockerState {
         inner: Arc::new(Inner {
-            app,
             store: Mutex::new(store),
             links: Mutex::new(HashMap::new()),
             clients: Mutex::new(HashMap::new()),
@@ -185,7 +152,7 @@ impl DockerState {
         if !enabled {
             self.shutdown();
         }
-        let _ = self.inner.app.emit("docker://enabled", enabled);
+        let _ = crate::host::emit("enabled", &json!(enabled));
         self.touch_menu();
         self.status()
     }
@@ -275,26 +242,27 @@ impl DockerState {
         })
     }
 
-    pub fn connect(&self, endpoint_id: i64, events: Channel<Value>) -> Result<u64, DockerError> {
+    pub fn connect(&self, endpoint_id: i64, events: JsonPort) -> Result<u64, DockerError> {
         self.require()?;
         let endpoint = lock(&self.inner.store).get(endpoint_id)?;
         let _ = lock(&self.inner.store).touch_used(endpoint_id, now_millis());
         self.drop_client(endpoint_id);
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
-        let bridge = dial::Bridge::new();
+        let (cancel, cancel_rx) = watch::channel(false);
         lock(&self.inner.links).insert(
             id,
             LinkControl {
                 endpoint_id,
-                bridge: Arc::clone(&bridge),
+                ssh_session: Mutex::new(None),
+                cancel,
             },
         );
         self.note_links();
         let inner = Arc::clone(&self.inner);
-        tauri::async_runtime::spawn(async move {
-            let result = open_and_store(&inner, &endpoint, &bridge, &events).await;
+        crate::runtime::spawn(async move {
+            let result = open_and_store(&inner, id, &endpoint, &cancel_rx, &events).await;
             lock(&inner.links).remove(&id);
-            let _ = inner.app.emit("docker://links", ());
+            crate::host::emit("links", &Value::Null);
             if let Err(error) = result {
                 emit(
                     &events,
@@ -317,8 +285,9 @@ impl DockerState {
         let link = links
             .get(&link_id)
             .ok_or_else(|| DockerError::new("not_found"))?;
-        dial::decide_hostkey(&link.bridge, accept)?;
-        Ok(())
+        let session = *lock(&link.ssh_session);
+        drop(links);
+        sshlink::decide(session.ok_or_else(|| DockerError::new("not_found"))?, accept)
     }
 
     pub fn answer(
@@ -334,8 +303,9 @@ impl DockerState {
         let link = links
             .get(&link_id)
             .ok_or_else(|| DockerError::new("not_found"))?;
-        dial::answer_prompt(&link.bridge, prompt_id, secret, remember, cancel)?;
-        Ok(())
+        let session = *lock(&link.ssh_session);
+        drop(links);
+        sshlink::answer(session.ok_or_else(|| DockerError::new("not_found"))?, prompt_id, secret, remember, cancel)
     }
 
     pub async fn summary(&self, endpoint_id: i64) -> Result<EngineSummary, DockerError> {
@@ -408,7 +378,7 @@ impl DockerState {
             EndpointKind::Local => local_shell(script.to_string()).await,
             EndpointKind::Ssh => {
                 let session = self.ssh_session(endpoint_id)?;
-                remote_shell(&session, script).await
+                sshlink::exec(session, script)
             }
         }
     }
@@ -459,7 +429,7 @@ impl DockerState {
         let id = resource_name(id)?;
         let (docker, _) = self.client(endpoint_id)?;
         let result = match action {
-            "start" => docker.start_container(id, None).await,
+            "start" => docker.start_container(id, None::<bollard::query_parameters::StartContainerOptions>).await,
             "stop" => {
                 docker
                     .stop_container(id, Some(StopContainerOptionsBuilder::new().t(10).build()))
@@ -496,7 +466,7 @@ impl DockerState {
         let id = resource_name(id)?;
         let (docker, _) = self.client(endpoint_id)?;
         let value = docker
-            .inspect_container(id, None)
+            .inspect_container(id, None::<bollard::query_parameters::InspectContainerOptions>)
             .await
             .map_err(|error| map_bollard(error, false))?;
         serde_json::to_value(value).map_err(|_| DockerError::new("api"))
@@ -506,7 +476,7 @@ impl DockerState {
         &self,
         endpoint_id: i64,
         id: &str,
-        events: Channel<Value>,
+        events: JsonPort,
     ) -> Result<u64, DockerError> {
         self.require()?;
         let id = resource_name(id)?.to_string();
@@ -811,7 +781,7 @@ impl DockerState {
     pub async fn image_updates(
         &self,
         endpoint_id: i64,
-        events: Channel<Value>,
+        events: JsonPort,
     ) -> Result<(), DockerError> {
         self.require()?;
         if !lock(&self.inner.store).image_updates()? {
@@ -1019,7 +989,7 @@ impl DockerState {
         username: Option<String>,
         password: Option<String>,
         remember: bool,
-        events: Channel<Value>,
+        events: JsonPort,
     ) -> Result<u64, DockerError> {
         self.require()?;
         let reference = image_name(reference)?.to_string();
@@ -1091,8 +1061,8 @@ impl DockerState {
         cols: u32,
         rows: u32,
         command: &str,
-        output: Channel<InvokeResponseBody>,
-        events: Channel<Value>,
+        output: BytePort,
+        events: JsonPort,
     ) -> Result<u64, DockerError> {
         self.require()?;
         let container_id = resource_name(container_id)?.to_string();
@@ -1140,7 +1110,7 @@ impl DockerState {
         let (resize_tx, resize_rx) = mpsc::unbounded_channel();
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let docker_for_task = docker.clone();
-        let task = tauri::async_runtime::spawn(async move {
+        let task = crate::runtime::spawn(async move {
             run_exec(
                 docker_for_task,
                 exec_id,
@@ -1206,7 +1176,7 @@ impl DockerState {
         self.require()?;
         let (docker, _) = self.client(endpoint_id)?;
         let rows = docker
-            .list_networks(None)
+            .list_networks(None::<bollard::query_parameters::ListNetworksOptions>)
             .await
             .map_err(|error| map_bollard(error, false))?;
         Ok(rows.into_iter().map(network_row).collect())
@@ -1221,7 +1191,7 @@ impl DockerState {
         let name = resource_name(name)?;
         let (docker, _) = self.client(endpoint_id)?;
         let value = docker
-            .inspect_network(name, None)
+            .inspect_network(name, None::<bollard::query_parameters::InspectNetworkOptions>)
             .await
             .map_err(|error| map_bollard(error, false))?;
         serde_json::to_value(value).map_err(|_| DockerError::new("api"))
@@ -1251,7 +1221,7 @@ impl DockerState {
             EndpointKind::Local => hostdir::list_local(path),
             EndpointKind::Ssh => {
                 let session = self.ssh_session(endpoint_id)?;
-                list_remote_host_dirs(&session, path).await
+                sshlink::list_dirs(session, path)
             }
         }
     }
@@ -1313,7 +1283,7 @@ impl DockerState {
             EndpointKind::Local => read_local_directory_compose(Path::new(&directory)),
             EndpointKind::Ssh => {
                 let session = self.ssh_session(endpoint_id)?;
-                read_remote_directory_compose(&session, &directory).await
+                sshlink::read_directory_compose(session, &directory)
             }
         }
     }
@@ -1337,7 +1307,7 @@ impl DockerState {
                 .into_owned(),
             EndpointKind::Ssh => {
                 let session = self.ssh_session(endpoint_id)?;
-                place_remote_compose(&session, &directory, &text).await?
+                sshlink::place_compose(session, &directory, &text)?
             }
         };
         let preview = compose::parse_compose(&text, Path::new("docker-compose.yml"))?;
@@ -1354,7 +1324,9 @@ impl DockerState {
                 EndpointKind::Local => start_compose(&endpoint, name, Path::new(&config_path))?,
                 EndpointKind::Ssh => {
                     let session = self.ssh_session(endpoint_id)?;
-                    start_remote_compose(&session, name, &directory, &config_path).await?;
+                    let location = compose::ComposeLocation { directory: directory.clone(), file: config_path.clone() };
+                    let command = compose::compose_remote_command(compose::ComposeAction::Up, name, &location)?;
+                    sshlink::run(session, &command, "compose_start_failed")?;
                 }
             }
         }
@@ -1468,7 +1440,7 @@ impl DockerState {
             EndpointKind::Local => read_local_compose(&location.file),
             EndpointKind::Ssh => {
                 let session = self.ssh_session(endpoint_id)?;
-                read_remote_compose(&session, &location.file).await
+                sshlink::read_text(session, &location.file)
             }
         }
     }
@@ -1477,7 +1449,7 @@ impl DockerState {
         &self,
         endpoint_id: i64,
         name: &str,
-        events: Channel<Value>,
+        events: JsonPort,
     ) -> Result<u64, DockerError> {
         let (endpoint, project, location, _) = self.compose_target(endpoint_id, name).await?;
         match endpoint.kind {
@@ -1493,8 +1465,10 @@ impl DockerState {
                     &project,
                     &location,
                 )?;
-                self.spawn_task(endpoint_id, events, move |events, cancel| async move {
-                    stream_remote_compose_logs(session, command, events, cancel).await;
+                let task = sshlink::stream(session, &command, events.id())?;
+                self.spawn_task(endpoint_id, events, move |_events, mut cancel| async move {
+                    let _ = cancel.wait_for(|stopped| *stopped).await;
+                    sshlink::stop(task);
                 })
             }
         }
@@ -1540,7 +1514,7 @@ impl DockerState {
             EndpointKind::Ssh => {
                 let session = self.ssh_session(endpoint_id)?;
                 let command = compose::compose_remote_command(action, project, location)?;
-                run_remote_compose(&session, command, action.failure_code()).await
+                sshlink::run(session, &command, action.failure_code())
             }
         }
     }
@@ -1552,7 +1526,7 @@ impl DockerState {
     ) -> Result<(), DockerError> {
         let (docker, _) = self.client(endpoint_id)?;
         let inspected = docker
-            .inspect_container(id, None)
+            .inspect_container(id, None::<bollard::query_parameters::InspectContainerOptions>)
             .await
             .map_err(|error| map_bollard(error, false))?;
         let config = inspected.config.unwrap_or_default();
@@ -1618,11 +1592,11 @@ impl DockerState {
     fn spawn_task<F, Fut>(
         &self,
         endpoint_id: i64,
-        events: Channel<Value>,
+        events: JsonPort,
         work: F,
     ) -> Result<u64, DockerError>
     where
-        F: FnOnce(Channel<Value>, watch::Receiver<bool>) -> Fut + Send + 'static,
+        F: FnOnce(JsonPort, watch::Receiver<bool>) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = ()> + Send + 'static,
     {
         if lock(&self.inner.tasks).len() >= 8 {
@@ -1630,7 +1604,7 @@ impl DockerState {
         }
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (cancel, receiver) = watch::channel(false);
-        let task = tauri::async_runtime::spawn(work(events, receiver));
+        let task = crate::runtime::spawn(work(events, receiver));
         lock(&self.inner.tasks).insert(
             id,
             RunningTask {
@@ -1657,19 +1631,17 @@ impl DockerState {
         Ok((slot.docker.clone(), slot.socket.clone()))
     }
 
-    fn ssh_session(
-        &self,
-        endpoint_id: i64,
-    ) -> Result<Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>, DockerError> {
+    fn ssh_session(&self, endpoint_id: i64) -> Result<u64, DockerError> {
         let _ = self.client(endpoint_id)?;
         let clients = lock(&self.inner.clients);
         let slot = clients
             .get(&endpoint_id)
             .ok_or_else(|| DockerError::new("disconnected"))?;
-        slot.proxy
-            .as_ref()
-            .map(|proxy| Arc::clone(&proxy.session))
-            .ok_or_else(|| DockerError::new("disconnected"))
+        slot.tunnel.ok_or_else(|| DockerError::new("disconnected"))
+    }
+
+    pub fn shutdown_runtime(&self) {
+        self.shutdown();
     }
 
     pub async fn renew(&self, endpoint_id: i64) -> Result<(), DockerError> {
@@ -1695,25 +1667,35 @@ impl DockerState {
     }
 
     fn cancel_links(&self, endpoint_id: i64) {
-        let bridges = lock(&self.inner.links)
-            .iter()
-            .filter(|(_, link)| link.endpoint_id == endpoint_id)
-            .map(|(_, link)| Arc::clone(&link.bridge))
-            .collect::<Vec<_>>();
-        for bridge in bridges {
-            let _ = bridge.cancel.send(true);
-            dial::cancel_prompts(&bridge);
+        let sessions = {
+            let links = lock(&self.inner.links);
+            links
+                .iter()
+                .filter(|(_, link)| link.endpoint_id == endpoint_id)
+                .map(|(_, link)| {
+                    let _ = link.cancel.send(true);
+                    *lock(&link.ssh_session)
+                })
+                .collect::<Vec<_>>()
+        };
+        for session in sessions.into_iter().flatten() {
+            sshlink::close(session);
         }
     }
 
     fn shutdown(&self) {
-        let bridges = lock(&self.inner.links)
-            .values()
-            .map(|link| Arc::clone(&link.bridge))
-            .collect::<Vec<_>>();
-        for bridge in bridges {
-            let _ = bridge.cancel.send(true);
-            dial::cancel_prompts(&bridge);
+        let sessions = {
+            let links = lock(&self.inner.links);
+            links
+                .values()
+                .map(|link| {
+                    let _ = link.cancel.send(true);
+                    *lock(&link.ssh_session)
+                })
+                .collect::<Vec<_>>()
+        };
+        for session in sessions.into_iter().flatten() {
+            sshlink::close(session);
         }
         lock(&self.inner.links).clear();
         self.note_links();
@@ -1732,11 +1714,11 @@ impl DockerState {
     }
 
     fn touch_menu(&self) {
-        let _ = self.inner.app.emit("docker://endpoints", ());
+        let _ = crate::host::emit("endpoints", &Value::Null);
     }
 
     fn note_links(&self) {
-        let _ = self.inner.app.emit("docker://links", ());
+        let _ = crate::host::emit("links", &Value::Null);
     }
 
     fn require(&self) -> Result<(), DockerError> {
@@ -1748,36 +1730,28 @@ impl DockerState {
     }
 
     fn ensure_ssh_host(&self, host_id: i64) -> Result<(), DockerError> {
-        let Some(ssh) = self.inner.app.try_state::<SshState>() else {
-            return Err(DockerError::new("ssh_disabled"));
-        };
-        if !ssh.tool_enabled()? {
-            return Err(DockerError::new("ssh_disabled"));
+        sshlink::enabled()?;
+        if sshlink::hosts().iter().any(|(id, _, _, _)| *id == host_id) {
+            Ok(())
+        } else {
+            Err(DockerError::new("ssh_disabled"))
         }
-        ssh.load_host(host_id)?;
-        Ok(())
     }
 
     fn ssh_host_keys(&self) -> Vec<(i64, String, String, u16)> {
-        let Some(ssh) = self.inner.app.try_state::<SshState>() else {
-            return Vec::new();
-        };
-        ssh.list()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|host| (host.id, host.username, host.host, host.port))
-            .collect()
+        sshlink::hosts()
     }
 }
 
 async fn open_and_store(
     inner: &Arc<Inner>,
+    link_id: u64,
     endpoint: &Endpoint,
-    bridge: &Arc<dial::Bridge>,
-    events: &Channel<Value>,
+    cancel: &watch::Receiver<bool>,
+    events: &JsonPort,
 ) -> Result<(), DockerError> {
     emit(events, json!({"type": "state", "state": "connecting"}));
-    let (docker, proxy, socket) = match endpoint.kind {
+    let (docker, tunnel, socket) = match endpoint.kind {
         EndpointKind::Local => {
             let path = resolve_local(endpoint.socket_path.as_deref())?;
             let docker = connect_local(&path)?;
@@ -1785,132 +1759,69 @@ async fn open_and_store(
             (docker, None, Some(path))
         }
         EndpointKind::Ssh => {
-            let (docker, proxy) = open_ssh(inner, endpoint, bridge, events).await?;
-            (docker, Some(proxy), None)
+            let host_id = endpoint.ssh_host_id.ok_or_else(|| DockerError::new("invalid_input"))?;
+            let remote = endpoint.remote_socket.clone().unwrap_or_else(|| "/var/run/docker.sock".to_string());
+            let session = sshlink::open(host_id, &remote, events.id())?;
+            if let Some(link) = lock(&inner.links).get(&link_id) {
+                *lock(&link.ssh_session) = Some(session);
+            }
+            let port = match sshlink::wait_ready(session, cancel).await {
+                Ok(port) => port,
+                Err(error) => {
+                    sshlink::close(session);
+                    return Err(error);
+                }
+            };
+            let docker = Docker::connect_with_http(
+                &format!("http://127.0.0.1:{port}"),
+                API_TIMEOUT,
+                bollard::API_DEFAULT_VERSION,
+            )
+            .map_err(|error| {
+                sshlink::close(session);
+                map_bollard(error, false)
+            })?;
+            let docker = negotiate(docker).await.map_err(|error| {
+                sshlink::close(session);
+                error
+            })?;
+            (docker, Some(session), None)
         }
     };
-    let summary = read_summary(&docker, socket.clone()).await?;
+    let summary = match read_summary(&docker, socket.clone()).await {
+        Ok(summary) => summary,
+        Err(error) => {
+            if let Some(session) = tunnel {
+                sshlink::close(session);
+            }
+            return Err(error);
+        }
+    };
     {
         let mut clients = lock(&inner.clients);
-        if *bridge.cancel.borrow() {
+        if *cancel.borrow() {
+            if let Some(session) = tunnel {
+                sshlink::close(session);
+            }
             return Err(DockerError::new("cancelled"));
         }
         clients.insert(
             endpoint.id,
             ClientSlot {
                 docker,
-                proxy,
+                tunnel,
                 socket,
                 last_used: Instant::now(),
             },
         );
     }
     let summary = serde_json::to_value(&summary).unwrap_or_else(|_| json!({}));
-    if *bridge.cancel.borrow() {
+    if *cancel.borrow() {
         lock(&inner.clients).remove(&endpoint.id);
         return Err(DockerError::new("cancelled"));
     }
     emit(events, json!({"type": "ready", "summary": summary}));
     Ok(())
-}
-
-async fn open_ssh(
-    inner: &Inner,
-    endpoint: &Endpoint,
-    bridge: &Arc<dial::Bridge>,
-    events: &Channel<Value>,
-) -> Result<(Docker, Proxy), DockerError> {
-    let Some(ssh) = inner.app.try_state::<SshState>() else {
-        return Err(DockerError::new("ssh_disabled"));
-    };
-    if !ssh.tool_enabled()? {
-        return Err(DockerError::new("ssh_disabled"));
-    }
-    let host_id = endpoint
-        .ssh_host_id
-        .ok_or_else(|| DockerError::new("invalid_input"))?;
-    let host = ssh.load_host(host_id)?;
-    let jumps = ssh.jump_hosts(&host)?;
-    let remote = endpoint
-        .remote_socket
-        .clone()
-        .unwrap_or_else(|| "/var/run/docker.sock".to_string());
-    let env = ssh.dial_env();
-    let dialed = dial::open(&env, &host, &jumps, bridge, events).await?;
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .map_err(storage_io)?;
-    let port = listener.local_addr().map_err(storage_io)?.port();
-    let proxy = start_proxy(listener, dialed, remote);
-    let docker = Docker::connect_with_http(
-        &format!("http://127.0.0.1:{port}"),
-        API_TIMEOUT,
-        bollard::API_DEFAULT_VERSION,
-    )
-    .map_err(|error| map_bollard(error, false))?;
-    let docker = negotiate(docker).await?;
-    Ok((docker, proxy))
-}
-
-fn start_proxy(listener: TcpListener, dialed: dial::Dialed, remote_socket: String) -> Proxy {
-    let (cancel, cancel_rx) = watch::channel(false);
-    let session = Arc::new(AsyncMutex::new(Some(dialed.target)));
-    let task_session = Arc::clone(&session);
-    let task = tauri::async_runtime::spawn(async move {
-        proxy_loop(listener, task_session, remote_socket, cancel_rx).await;
-    });
-    Proxy {
-        cancel,
-        task,
-        session,
-        jumps: dialed.jumps,
-    }
-}
-
-async fn proxy_loop(
-    listener: TcpListener,
-    session: Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>,
-    remote_socket: String,
-    mut cancel: watch::Receiver<bool>,
-) {
-    if *cancel.borrow() {
-        return;
-    }
-    loop {
-        tokio::select! {
-            changed = cancel.changed() => {
-                if changed.is_err() || *cancel.borrow() {
-                    break;
-                }
-            }
-            accepted = listener.accept() => {
-                let Ok((socket, _)) = accepted else {
-                    continue;
-                };
-                let session = Arc::clone(&session);
-                let remote_socket = remote_socket.clone();
-                let mut stop = cancel.clone();
-                tauri::async_runtime::spawn(async move {
-                    let channel = {
-                        let guard = session.lock().await;
-                        let Some(handle) = guard.as_ref() else {
-                            return;
-                        };
-                        handle.channel_open_direct_streamlocal(&remote_socket).await.ok()
-                    };
-                    let Some(channel) = channel else {
-                        return;
-                    };
-                    let mut remote = channel.into_stream();
-                    let mut local = socket;
-                    tokio::select! {
-                        _ = stop.changed() => {}
-                        _ = tokio::io::copy_bidirectional(&mut local, &mut remote) => {}
-                    }
-                });
-            }
-        }
-    }
 }
 
 fn resolve_local(path: Option<&str>) -> Result<String, DockerError> {
@@ -1980,7 +1891,7 @@ async fn read_summary(
     })
 }
 
-fn emit_log(events: &Channel<Value>, output: &bollard::container::LogOutput) {
+fn emit_log(events: &JsonPort, output: &bollard::container::LogOutput) {
     let (stream, bytes) = match output {
         bollard::container::LogOutput::StdErr { message } => ("stderr", message.as_ref()),
         bollard::container::LogOutput::StdOut { message }
@@ -2000,7 +1911,7 @@ fn emit_log(events: &Channel<Value>, output: &bollard::container::LogOutput) {
     }
 }
 
-fn port_label(port: bollard::models::PortSummary) -> String {
+fn port_label(port: bollard::models::Port) -> String {
     let protocol = port
         .typ
         .map(|kind| kind.to_string())
@@ -2040,9 +1951,9 @@ fn run_mounts(mounts: &[super::model::RunMount]) -> Vec<Mount> {
             target: Some(item.target.clone()),
             source: Some(item.source.clone()),
             typ: Some(if item.bind {
-                MountType::BIND
+                MountTypeEnum::BIND
             } else {
-                MountType::VOLUME
+                MountTypeEnum::VOLUME
             }),
             read_only: Some(item.read_only),
             bind_options: item.bind.then_some(MountBindOptions {
@@ -2095,7 +2006,7 @@ fn port_config(
     ports: &[super::model::PublishedPort],
 ) -> Result<
     (
-        Option<Vec<String>>,
+        Option<HashMap<String, HashMap<(), ()>>>,
         Option<HashMap<String, Option<Vec<PortBinding>>>>,
     ),
     DockerError,
@@ -2103,17 +2014,17 @@ fn port_config(
     if ports.is_empty() {
         return Ok((None, None));
     }
-    let mut exposed = Vec::new();
+    let mut exposed = HashMap::new();
     let mut host_ports = Vec::new();
     let mut bindings = HashMap::new();
     for port in ports {
         let protocol = if port.udp { "udp" } else { "tcp" };
         let key = format!("{}/{}", port.container, protocol);
         let host_key = format!("{}:{protocol}", port.host);
-        if exposed.contains(&key) || host_ports.contains(&host_key) {
+        if exposed.contains_key(&key) || host_ports.contains(&host_key) {
             return Err(DockerError::new("invalid_input"));
         }
-        exposed.push(key.clone());
+        exposed.insert(key.clone(), HashMap::new());
         host_ports.push(host_key);
         bindings.insert(
             key,
@@ -2386,8 +2297,8 @@ async fn run_exec<S, W>(
     size: (u16, u16),
     mut stream: S,
     mut input: W,
-    output: Channel<InvokeResponseBody>,
-    events: Channel<Value>,
+    output: BytePort,
+    events: JsonPort,
     mut input_rx: mpsc::UnboundedReceiver<Vec<u8>>,
     mut resize_rx: mpsc::UnboundedReceiver<(u16, u16)>,
     mut cancel: watch::Receiver<bool>,
@@ -2429,7 +2340,7 @@ async fn run_exec<S, W>(
                 match item {
                     Some(Ok(chunk)) => {
                         let bytes = chunk.as_ref();
-                        if !bytes.is_empty() && output.send(InvokeResponseBody::Raw(bytes.to_vec())).is_err() {
+                        if !bytes.is_empty() && output.send(ByteBody::Raw(bytes.to_vec())).is_err() {
                             break;
                         }
                     }
@@ -2444,7 +2355,7 @@ async fn run_exec<S, W>(
     );
 }
 
-fn emit(events: &Channel<Value>, value: Value) {
+fn emit(events: &JsonPort, value: Value) {
     let _ = events.send(value);
 }
 
@@ -2505,285 +2416,6 @@ fn host_directory_for(endpoint: &Endpoint, value: &str) -> Result<String, Docker
     }
 }
 
-async fn place_remote_compose(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-    directory: &str,
-    text: &str,
-) -> Result<String, DockerError> {
-    let sftp = open_compose_sftp(session).await?;
-    let result = place_remote_compose_file(&sftp, directory, text).await;
-    let _ = sftp.close().await;
-    result
-}
-
-async fn place_remote_compose_file(
-    sftp: &SftpSession,
-    directory: &str,
-    text: &str,
-) -> Result<String, DockerError> {
-    ensure_remote_dir(sftp, directory).await?;
-    for name in compose::compose_filenames() {
-        let path = format!("{directory}/{name}");
-        if !matches!(remote_compose_kind(sftp, &path).await?, RemoteComposeKind::File) {
-            continue;
-        }
-        let current = read_remote_compose_file(sftp, &path).await?;
-        if current != text {
-            write_remote_text(sftp, &path, text).await?;
-        }
-        return Ok(path);
-    }
-    write_remote_compose_file(sftp, directory, text).await
-}
-
-async fn write_remote_compose_file(
-    sftp: &SftpSession,
-    directory: &str,
-    text: &str,
-) -> Result<String, DockerError> {
-    ensure_remote_dir(sftp, directory).await?;
-    let destination = format!("{directory}/docker-compose.yml");
-    match remote_compose_kind(sftp, &destination).await? {
-        RemoteComposeKind::Missing => {}
-        RemoteComposeKind::File | RemoteComposeKind::Dir | RemoteComposeKind::Other => {
-            return Err(DockerError::new("compose_exists"));
-        }
-    }
-    let temporary = format!("{directory}/.docker-compose.yml.pixo.tmp");
-    if let Err(error) = write_remote_text(sftp, &temporary, text).await {
-        let _ = sftp.remove_file(&temporary).await;
-        return Err(error);
-    }
-    if sftp.rename(&temporary, &destination).await.is_err() {
-        let _ = sftp.remove_file(&temporary).await;
-        let exists = matches!(
-            remote_compose_kind(sftp, &destination).await,
-            Ok(RemoteComposeKind::File | RemoteComposeKind::Dir | RemoteComposeKind::Other)
-        );
-        return Err(DockerError::new(if exists {
-            "compose_exists"
-        } else {
-            "unreachable"
-        }));
-    }
-    Ok(destination)
-}
-
-async fn ensure_remote_dir(sftp: &SftpSession, directory: &str) -> Result<(), DockerError> {
-    let mut current = String::new();
-    for part in directory.split('/').filter(|part| !part.is_empty()) {
-        current.push('/');
-        current.push_str(part);
-        match remote_compose_kind(sftp, &current).await? {
-            RemoteComposeKind::Dir => {}
-            RemoteComposeKind::Missing => {
-                sftp.create_dir(&current)
-                    .await
-                    .map_err(|error| map_sftp_docker(&error))?;
-            }
-            RemoteComposeKind::File | RemoteComposeKind::Other => {
-                return Err(DockerError::new("invalid_input"));
-            }
-        }
-    }
-    Ok(())
-}
-
-async fn write_remote_text(sftp: &SftpSession, path: &str, text: &str) -> Result<(), DockerError> {
-    let mut remote = sftp
-        .open_with_flags(
-            path,
-            OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::TRUNCATE,
-        )
-        .await
-        .map_err(|error| map_sftp_docker(&error))?;
-    if let Err(error) = remote.write_all(text.as_bytes()).await {
-        let _ = remote.close().await;
-        return Err(map_remote_io(&error));
-    }
-    remote.close().await.map_err(|error| map_remote_io(&error))
-}
-
-async fn list_remote_host_dirs(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-    raw: &str,
-) -> Result<HostDirListing, DockerError> {
-    let sftp = open_compose_sftp(session).await?;
-    let result = read_remote_dirs(&sftp, raw).await;
-    let _ = sftp.close().await;
-    result
-}
-
-async fn read_remote_dirs(sftp: &SftpSession, raw: &str) -> Result<HostDirListing, DockerError> {
-    let path = remote_browse_start(raw)?;
-    let listed = sftp.read_dir(&path).await.map_err(map_browse_sftp)?;
-    let mut entries = Vec::new();
-    let mut seen = 0;
-    for entry in listed {
-        seen += 1;
-        if seen > 4000 {
-            break;
-        }
-        let name = entry.file_name();
-        if !crate::ssh::remote::valid_component(&name) {
-            continue;
-        }
-        let child = remote_child(&path, &name, &entry.path());
-        let is_dir = match entry.file_type() {
-            FileType::Dir => true,
-            FileType::Symlink => match sftp.metadata(&child).await {
-                Ok(meta) => matches!(meta.file_type(), FileType::Dir),
-                Err(_) => false,
-            },
-            _ => false,
-        };
-        if is_dir {
-            entries.push(HostDirEntry { name, path: child });
-        }
-    }
-    entries.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
-    entries.truncate(500);
-    let parent = crate::ssh::remote::parent_remote(&path);
-    Ok(HostDirListing {
-        path,
-        parent,
-        entries,
-    })
-}
-
-fn remote_browse_start(raw: &str) -> Result<String, DockerError> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return Ok("/".to_string());
-    }
-    crate::ssh::remote::normalize_absolute(raw).ok_or_else(|| DockerError::new("invalid_input"))
-}
-
-fn remote_child(dir: &str, name: &str, given: &str) -> String {
-    if given.starts_with('/') && !given.contains('\0') {
-        return given.to_string();
-    }
-    if dir == "/" {
-        format!("/{name}")
-    } else {
-        format!("{dir}/{name}")
-    }
-}
-
-fn map_browse_sftp(error: russh_sftp::client::error::Error) -> DockerError {
-    use russh_sftp::client::error::Error;
-    match error {
-        Error::Status(status) => match status.status_code {
-            StatusCode::NoSuchFile => DockerError::new("dir_missing"),
-            StatusCode::PermissionDenied => DockerError::new("dir_denied"),
-            StatusCode::NoConnection | StatusCode::ConnectionLost => {
-                DockerError::new("disconnected")
-            }
-            _ => DockerError::new("unreachable"),
-        },
-        Error::Timeout => DockerError::new("timeout"),
-        _ => DockerError::new("unreachable"),
-    }
-}
-
-async fn open_compose_sftp(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-) -> Result<SftpSession, DockerError> {
-    let channel = {
-        let guard = session.lock().await;
-        let handle = guard
-            .as_ref()
-            .ok_or_else(|| DockerError::new("disconnected"))?;
-        match handle.channel_open_session().await {
-            Ok(channel) => channel,
-            Err(_) if handle.is_closed() => return Err(DockerError::new("disconnected")),
-            Err(_) => return Err(DockerError::new("sftp_unavailable")),
-        }
-    };
-    channel
-        .request_subsystem(true, "sftp")
-        .await
-        .map_err(|_| DockerError::new("sftp_unavailable"))?;
-    let config = russh_sftp::client::Config {
-        max_packet_len: 256 * 1024,
-        max_concurrent_reads: 4,
-        max_concurrent_writes: 4,
-        max_write_packet_len: 256 * 1024,
-        request_timeout_secs: 60,
-    };
-    SftpSession::new_with_config(channel.into_stream(), config)
-        .await
-        .map_err(|_| DockerError::new("sftp_unavailable"))
-}
-
-async fn start_remote_compose(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-    project: &str,
-    directory: &str,
-    file: &str,
-) -> Result<(), DockerError> {
-    let location = compose::ComposeLocation {
-        directory: directory.to_string(),
-        file: file.to_string(),
-    };
-    let command = compose::compose_remote_command(compose::ComposeAction::Up, project, &location)?;
-    run_remote_compose(session, command, "compose_start_failed").await
-}
-
-async fn run_remote_compose(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-    command: String,
-    failure: &'static str,
-) -> Result<(), DockerError> {
-    let mut channel = open_remote_command(session, command).await?;
-    let status = wait_remote_status(&mut channel).await;
-    finish_remote_status(status, failure)
-}
-
-async fn remote_shell(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-    script: &str,
-) -> Result<super::mirrors::ShellOutput, DockerError> {
-    let mut channel = open_remote_command(session, script.to_string()).await?;
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    let mut status = None;
-    let mut truncated = false;
-    loop {
-        match channel.wait().await {
-            Some(ChannelMsg::Data { data }) => {
-                if stdout.len() + data.len() > 256 * 1024 {
-                    truncated = true;
-                } else {
-                    stdout.extend_from_slice(&data);
-                }
-            }
-            Some(ChannelMsg::ExtendedData { data, ext: 1 }) => {
-                let room = 8 * 1024usize.saturating_sub(stderr.len());
-                if room > 0 {
-                    let take = room.min(data.len());
-                    stderr.extend_from_slice(&data[..take]);
-                }
-            }
-            Some(message) => {
-                if remote_message_ends(&message, &mut status) {
-                    break;
-                }
-            }
-            None => break,
-        }
-    }
-    if truncated {
-        stdout.clear();
-    }
-    Ok(super::mirrors::ShellOutput {
-        status: status.map(|code| code as i32),
-        stdout: String::from_utf8_lossy(&stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        truncated,
-    })
-}
-
 async fn local_shell(script: String) -> Result<super::mirrors::ShellOutput, DockerError> {
     tokio::task::spawn_blocking(move || run_local_shell(&script))
         .await
@@ -2840,118 +2472,6 @@ fn configured_mirrors(info: &bollard::models::SystemInfo) -> Vec<String> {
         .and_then(|indexes| indexes.get("docker.io"))
         .and_then(|index| index.mirrors.clone())
         .unwrap_or_default()
-}
-
-async fn open_remote_command(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-    command: String,
-) -> Result<russh::Channel<client::Msg>, DockerError> {
-    let channel = {
-        let guard = session.lock().await;
-        let handle = guard
-            .as_ref()
-            .ok_or_else(|| DockerError::new("disconnected"))?;
-        match handle.channel_open_session().await {
-            Ok(channel) => channel,
-            Err(_) if handle.is_closed() => return Err(DockerError::new("disconnected")),
-            Err(_) => return Err(DockerError::new("unreachable")),
-        }
-    };
-    if channel.exec(true, command.into_bytes()).await.is_err() {
-        return Err(DockerError::new("unreachable"));
-    }
-    Ok(channel)
-}
-
-async fn wait_remote_status(channel: &mut russh::Channel<client::Msg>) -> Option<u32> {
-    let mut status = None;
-    loop {
-        match channel.wait().await {
-            Some(message) => {
-                if remote_message_ends(&message, &mut status) {
-                    break;
-                }
-            }
-            None => break,
-        }
-    }
-    status
-}
-
-fn remote_message_ends(message: &ChannelMsg, status: &mut Option<u32>) -> bool {
-    match message {
-        ChannelMsg::ExitStatus { exit_status } => {
-            *status = Some(*exit_status);
-            false
-        }
-        // The server often closes stdout before it sends the exit status.
-        // Stopping at Eof reports a successful `compose up` as a failure.
-        ChannelMsg::Close => true,
-        _ => false,
-    }
-}
-
-fn finish_remote_status(status: Option<u32>, failure: &'static str) -> Result<(), DockerError> {
-    match status {
-        Some(0) => Ok(()),
-        Some(127) => Err(DockerError::new("compose_cli")),
-        _ => Err(DockerError::new(failure)),
-    }
-}
-
-enum RemoteComposeKind {
-    Missing,
-    File,
-    Dir,
-    Other,
-}
-
-async fn remote_compose_kind(
-    sftp: &SftpSession,
-    path: &str,
-) -> Result<RemoteComposeKind, DockerError> {
-    match sftp.metadata(path).await {
-        Ok(meta) => Ok(match meta.file_type() {
-            FileType::Dir => RemoteComposeKind::Dir,
-            FileType::File => RemoteComposeKind::File,
-            _ => RemoteComposeKind::Other,
-        }),
-        Err(error) if sftp_missing(&error) => Ok(RemoteComposeKind::Missing),
-        Err(error) => Err(map_sftp_docker(&error)),
-    }
-}
-
-fn sftp_missing(error: &russh_sftp::client::error::Error) -> bool {
-    matches!(
-        error,
-        russh_sftp::client::error::Error::Status(status) if status.status_code == StatusCode::NoSuchFile
-    )
-}
-
-fn map_sftp_docker(error: &russh_sftp::client::error::Error) -> DockerError {
-    use russh_sftp::client::error::Error;
-    match error {
-        Error::Status(status) => match status.status_code {
-            StatusCode::NoSuchFile => DockerError::new("compose_dir"),
-            StatusCode::PermissionDenied => DockerError::new("permission_denied"),
-            StatusCode::NoConnection | StatusCode::ConnectionLost => {
-                DockerError::new("disconnected")
-            }
-            _ => DockerError::new("unreachable"),
-        },
-        Error::Timeout => DockerError::new("timeout"),
-        _ => DockerError::new("unreachable"),
-    }
-}
-
-fn map_remote_io(error: &std::io::Error) -> DockerError {
-    if error.kind() == std::io::ErrorKind::PermissionDenied {
-        DockerError::new("permission_denied")
-    } else if error.kind() == std::io::ErrorKind::TimedOut {
-        DockerError::new("timeout")
-    } else {
-        DockerError::new("unreachable")
-    }
 }
 
 fn start_compose(endpoint: &Endpoint, project: &str, file: &Path) -> Result<(), DockerError> {
@@ -3050,7 +2570,7 @@ async fn stream_local_compose_logs(
     endpoint: Endpoint,
     project: String,
     location: compose::ComposeLocation,
-    events: Channel<Value>,
+    events: JsonPort,
     mut cancel: watch::Receiver<bool>,
 ) {
     let mut command =
@@ -3152,76 +2672,6 @@ fn pump_compose_output(
     }
 }
 
-async fn stream_remote_compose_logs(
-    session: Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>,
-    command: String,
-    events: Channel<Value>,
-    mut cancel: watch::Receiver<bool>,
-) {
-    let mut channel = match open_remote_command(&session, command).await {
-        Ok(channel) => channel,
-        Err(error) => {
-            emit(
-                &events,
-                json!({"type": "closed", "code": error.code, "params": error.params}),
-            );
-            return;
-        }
-    };
-    let mut status = None;
-    let mut stopped = false;
-    loop {
-        tokio::select! {
-            _ = cancel.wait_for(|stopped| *stopped) => {
-                stopped = true;
-                break;
-            }
-            message = channel.wait() => {
-                match message {
-                    Some(ChannelMsg::Data { data }) => emit_compose_text(&events, "stdout", &data),
-                    Some(ChannelMsg::ExtendedData { data, ext: 1 }) => emit_compose_text(&events, "stderr", &data),
-                    Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
-                    Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
-                    Some(_) => {}
-                }
-            }
-        }
-    }
-    let _ = channel.close().await;
-    if stopped {
-        emit(
-            &events,
-            json!({"type": "closed", "code": "ok", "params": {}}),
-        );
-        return;
-    }
-    match status {
-        Some(0) | None => emit(
-            &events,
-            json!({"type": "closed", "code": "ok", "params": {}}),
-        ),
-        Some(127) => emit(
-            &events,
-            json!({"type": "closed", "code": "compose_cli", "params": {}}),
-        ),
-        Some(_) => emit(
-            &events,
-            json!({"type": "closed", "code": "compose_logs_failed", "params": {}}),
-        ),
-    }
-}
-
-fn emit_compose_text(events: &Channel<Value>, stream: &str, data: &[u8]) {
-    if data.is_empty() {
-        return;
-    }
-    let text = String::from_utf8_lossy(data).into_owned();
-    emit(
-        events,
-        json!({"type": "data", "stream": stream, "text": text}),
-    );
-}
-
 fn read_local_directory_compose(
     directory: &Path,
 ) -> Result<Option<compose::ComposeDirectoryFile>, DockerError> {
@@ -3233,29 +2683,6 @@ fn read_local_directory_compose(
         path: path.to_string_lossy().into_owned(),
         text,
     }))
-}
-
-async fn read_remote_directory_compose(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-    directory: &str,
-) -> Result<Option<compose::ComposeDirectoryFile>, DockerError> {
-    let sftp = open_compose_sftp(session).await?;
-    let mut found = None;
-    for name in compose::compose_filenames() {
-        let path = format!("{directory}/{name}");
-        match remote_compose_kind(&sftp, &path).await? {
-            RemoteComposeKind::File => {
-                found = Some(compose::ComposeDirectoryFile {
-                    text: read_remote_compose_file(&sftp, &path).await?,
-                    path,
-                });
-                break;
-            }
-            RemoteComposeKind::Missing | RemoteComposeKind::Dir | RemoteComposeKind::Other => {}
-        }
-    }
-    let _ = sftp.close().await;
-    Ok(found)
 }
 
 fn read_local_compose(path: &str) -> Result<String, DockerError> {
@@ -3272,40 +2699,6 @@ fn read_local_compose(path: &str) -> Result<String, DockerError> {
         return Err(DockerError::new("compose_file_missing"));
     }
     std::fs::read_to_string(path).map_err(|_| DockerError::new("compose_file_missing"))
-}
-
-async fn read_remote_compose(
-    session: &AsyncMutex<Option<client::Handle<ClientHandler>>>,
-    path: &str,
-) -> Result<String, DockerError> {
-    let sftp = open_compose_sftp(session).await?;
-    let result = read_remote_compose_file(&sftp, path).await;
-    let _ = sftp.close().await;
-    result
-}
-
-async fn read_remote_compose_file(sftp: &SftpSession, path: &str) -> Result<String, DockerError> {
-    let meta = sftp.metadata(path).await.map_err(|error| {
-        if sftp_missing(&error) {
-            DockerError::new("compose_file_missing")
-        } else {
-            map_sftp_docker(&error)
-        }
-    })?;
-    if meta.file_type() != FileType::File || meta.size.unwrap_or(0) > 1024 * 1024 {
-        return Err(DockerError::new("compose_file_missing"));
-    }
-    let bytes = sftp.read(path).await.map_err(|error| {
-        if sftp_missing(&error) {
-            DockerError::new("compose_file_missing")
-        } else {
-            map_sftp_docker(&error)
-        }
-    })?;
-    if bytes.len() > 1024 * 1024 {
-        return Err(DockerError::new("compose_file_missing"));
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn path_style(endpoint: &Endpoint) -> compose::HostPathStyle {
@@ -3342,21 +2735,3 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::remote_message_ends;
-    use russh::ChannelMsg;
-
-    #[test]
-    fn compose_exit_status_arrives_after_stdout_eof() {
-        let mut status = None;
-        assert!(!remote_message_ends(&ChannelMsg::Eof, &mut status));
-        assert!(status.is_none());
-        assert!(!remote_message_ends(
-            &ChannelMsg::ExitStatus { exit_status: 0 },
-            &mut status
-        ));
-        assert_eq!(status, Some(0));
-        assert!(remote_message_ends(&ChannelMsg::Close, &mut status));
-    }
-}

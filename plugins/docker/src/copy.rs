@@ -69,7 +69,7 @@ pub fn parse_listing(dir: &str, text: &str) -> Result<Vec<ListedFile>, &'static 
             .parse::<u64>()
             .unwrap_or(0);
         let name = parts.next().unwrap_or("").trim();
-        if !crate::ssh::remote::valid_component(name) {
+        if !crate::pathutil::valid_component(name) {
             continue;
         }
         let path = if dir == "/" {
@@ -100,14 +100,14 @@ pub fn container_path(raw: &str) -> Option<String> {
     if raw.len() > 4096 {
         return None;
     }
-    crate::ssh::remote::normalize_absolute(raw)
+    crate::pathutil::normalize_absolute(raw)
 }
 
 pub fn pack_local(source: &Path) -> Result<(String, Vec<u8>), &'static str> {
     let name = source
         .file_name()
         .and_then(|name| name.to_str())
-        .filter(|name| crate::ssh::remote::valid_component(name))
+        .filter(|name| crate::pathutil::valid_component(name))
         .ok_or("invalid_input")?
         .to_string();
     let mut builder = Builder::new(Vec::new());
@@ -144,7 +144,7 @@ pub fn unpack_into(archive: &[u8], dest: &Path) -> Result<String, &'static str> 
         let child = child.map_err(map_io)?;
         let name = child.file_name();
         let name = name.to_str().ok_or("invalid_input")?;
-        if !crate::ssh::remote::valid_component(name) {
+        if !crate::pathutil::valid_component(name) {
             return Err("invalid_input");
         }
         if dest.join(name).exists() {
@@ -185,7 +185,7 @@ fn append_tree(
             let child = child.map_err(map_io)?;
             let name = child.file_name();
             let name = name.to_str().ok_or("invalid_input")?;
-            if !crate::ssh::remote::valid_component(name) {
+            if !crate::pathutil::valid_component(name) {
                 return Err("invalid_input");
             }
             append_tree(
@@ -286,7 +286,7 @@ fn safe_relative(path: &Path) -> Option<PathBuf> {
         match component {
             Component::Normal(part) => {
                 let text = part.to_str()?;
-                if !crate::ssh::remote::valid_component(text) {
+                if !crate::pathutil::valid_component(text) {
                     return None;
                 }
                 clean.push(text);

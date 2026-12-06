@@ -206,6 +206,10 @@
       {
         "command": "ssh.import_hosts",
         "title": "import hosts"
+      },
+      {
+        "command": "ssh.socket_op",
+        "title": "socket operation"
       }
     ],
     "events": [

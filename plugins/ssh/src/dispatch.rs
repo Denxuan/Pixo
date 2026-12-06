@@ -165,6 +165,7 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
         }
         "ssh.export_hosts" => export_hosts(state, &text(payload, "title")?),
         "ssh.import_hosts" => import_hosts(state, &text(payload, "title")?),
+        "ssh.socket_op" => socket_op(state, payload),
         _ => Err(SshError::new("unknown_command")),
     }
 }
@@ -252,6 +253,39 @@ fn import_hosts(state: &SshState, title: &str) -> Result<Value, SshError> {
     let body = std::fs::read_to_string(&path).map_err(|_| SshError::new("invalid_input"))?;
     let counts = state.import_bundle(&body)?;
     Ok(json!({ "imported": counts.imported, "skipped": counts.skipped, "unmatched": counts.unmatched, "dropped": counts.dropped }))
+}
+
+fn socket_op(state: &SshState, payload: &Value) -> Result<Value, SshError> {
+    match payload.get("op").and_then(|value| value.as_str()).unwrap_or("") {
+        "open" => {
+            let remote = text(payload, "remote")?;
+            let events = crate::port::JsonPort::new(u64_arg(payload, "events").unwrap_or(0));
+            Ok(json!(state.socket_open(i64_arg(payload, "hostId")?, remote, events)?))
+        }
+        "status" => state.socket_status(u64_arg(payload, "id")?),
+        "close" => {
+            state.socket_close(u64_arg(payload, "id")?);
+            Ok(Value::Null)
+        }
+        "exec" => {
+            let command = text(payload, "command")?;
+            state.socket_exec(u64_arg(payload, "id")?, command)
+        }
+        "stream" => {
+            let command = text(payload, "command")?;
+            let events = crate::port::JsonPort::new(u64_arg(payload, "events")?);
+            Ok(json!(state.socket_stream(u64_arg(payload, "id")?, command, events)?))
+        }
+        "stop" => {
+            state.socket_stop(u64_arg(payload, "taskId")?);
+            Ok(Value::Null)
+        }
+        "sftp" => {
+            let action = text(payload, "action")?;
+            state.socket_sftp(u64_arg(payload, "id")?, &action, payload)
+        }
+        _ => Err(SshError::new("invalid_input")),
+    }
 }
 
 fn ok<T: Serialize>(value: T) -> Result<Value, SshError> {

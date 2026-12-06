@@ -3,7 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use pixo_plugin_abi::HostFns;
@@ -130,19 +130,23 @@ struct LoadedPlugin {
     tray: Vec<String>,
     call: CallFn,
     free: FreeFn,
-    stop: Option<StopFn>,
-    // Kept so the native library and the host function table stay alive.
+    // The library stays loaded until the last in-flight call finishes.
     #[allow(dead_code)]
-    library: libloading::Library,
+    keep: Arc<LibraryKeep>,
     #[allow(dead_code)]
     fns: Box<HostFns>,
     #[allow(dead_code)]
     link: Box<PluginLink>,
 }
 
-impl Drop for LoadedPlugin {
+struct LibraryKeep {
+    stop: Option<StopFn>,
+    library: libloading::Library,
+}
+
+impl Drop for LibraryKeep {
     fn drop(&mut self) {
-        if let Some(stop) = self.stop {
+        if let Some(stop) = self.stop.take() {
             unsafe { stop() }
         }
     }
@@ -505,14 +509,17 @@ fn call_loaded(app: &AppHandle, id: &str, command: &str, payload: &str) -> Resul
     let Some(host) = app.try_state::<PluginHost>() else {
         return Err(error_value("not_loaded"));
     };
-    let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
-    let Some(loaded) = guard.iter().find(|item| item.id == id) else {
-        return Err(error_value("not_loaded"));
+    let (call, free, _keep) = {
+        let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+        let Some(loaded) = guard.iter().find(|item| item.id == id) else {
+            return Err(error_value("not_loaded"));
+        };
+        if !loaded.commands.iter().any(|name| name == command) {
+            return Err(error_value("unknown_command"));
+        }
+        (loaded.call, loaded.free, Arc::clone(&loaded.keep))
     };
-    if !loaded.commands.iter().any(|name| name == command) {
-        return Err(error_value("unknown_command"));
-    }
-    invoke_call(loaded.call, loaded.free, command, payload)
+    invoke_call(call, free, command, payload)
 }
 
 fn invoke_call(call: CallFn, free: FreeFn, command: &str, payload: &str) -> Result<serde_json::Value, serde_json::Value> {
@@ -713,7 +720,16 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
     if code != 0 {
         return Err("load".into());
     }
-    let loaded = LoadedPlugin { id: id.to_string(), commands, tray, call, free, stop, library, fns, link };
+    let loaded = LoadedPlugin {
+        id: id.to_string(),
+        commands,
+        tray,
+        call,
+        free,
+        keep: Arc::new(LibraryKeep { stop, library }),
+        fns,
+        link,
+    };
     let Some(host) = app.try_state::<PluginHost>() else {
         return Err("load".into());
     };
@@ -1063,6 +1079,27 @@ unsafe extern "C" fn host_op(user: *mut c_void, op: *const c_char, payload: *con
     }
     if op == "app:dependents" {
         return write_out(out, &serde_json::json!([]));
+    }
+    if op == "plugin:call" {
+        let id = payload.get("id").and_then(|value| value.as_str()).unwrap_or("");
+        let command = payload.get("command").and_then(|value| value.as_str()).unwrap_or("");
+        if !valid_id(id) || !valid_invocation(id, command) {
+            return 1;
+        }
+        let inner = payload.get("payload").cloned().unwrap_or(serde_json::json!({}));
+        let Ok(body) = serde_json::to_string(&inner) else {
+            return 1;
+        };
+        if body.len() > MAX_BYTES {
+            return 1;
+        }
+        return match call_loaded(&link.app, id, command, &body) {
+            Ok(value) => write_out(out, &value),
+            Err(error) => {
+                let _ = write_out(out, &error);
+                1
+            }
+        };
     }
     let needed = match op {
         "dialog:take-grant" | "dialog:release-grant" => "dialog:allow-open",

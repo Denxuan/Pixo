@@ -85,9 +85,26 @@ struct Inner {
     store: Arc<Mutex<Store>>,
     known: Arc<Mutex<KnownStore>>,
     sessions: Mutex<HashMap<u64, SessionControl>>,
+    sockets: Mutex<HashMap<u64, SocketControl>>,
+    streams: Mutex<HashMap<u64, watch::Sender<bool>>>,
     replays: Mutex<HashMap<u64, Replay>>,
     next_id: AtomicU64,
     next_task: AtomicU64,
+}
+
+struct SocketControl {
+    bridge: Arc<Bridge>,
+    handle: Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>,
+    jumps: Arc<Mutex<Vec<client::Handle<ClientHandler>>>>,
+    status: Arc<Mutex<SocketPhase>>,
+    cancel: watch::Sender<bool>,
+}
+
+struct SocketPhase {
+    state: &'static str,
+    port: u16,
+    code: String,
+    params: Value,
 }
 
 pub struct SshState {
@@ -118,6 +135,8 @@ pub fn initialize(data_dir: PathBuf) -> Result<SshState, SshError> {
             store: Arc::new(Mutex::new(store)),
             known: Arc::new(Mutex::new(known)),
             sessions: Mutex::new(HashMap::new()),
+            sockets: Mutex::new(HashMap::new()),
+            streams: Mutex::new(HashMap::new()),
             replays: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             next_task: AtomicU64::new(1),
@@ -629,8 +648,12 @@ impl SshState {
     }
 
     pub fn decide_host_key(&self, session_id: u64, accept: bool) -> Result<(), SshError> {
-        let control = control(&self.inner, session_id)?;
-        dial::decide_hostkey(&control.bridge, accept)
+        if let Ok(control) = control(&self.inner, session_id) {
+            return dial::decide_hostkey(&control.bridge, accept);
+        }
+        let sockets = lock(&self.inner.sockets);
+        let socket = sockets.get(&session_id).ok_or_else(|| SshError::new("not_found"))?;
+        dial::decide_hostkey(&socket.bridge, accept)
     }
 
     pub fn answer(
@@ -641,8 +664,12 @@ impl SshState {
         remember: bool,
         cancel: bool,
     ) -> Result<(), SshError> {
-        let control = control(&self.inner, session_id)?;
-        dial::answer_prompt(&control.bridge, prompt_id, secret, remember, cancel)
+        if let Ok(control) = control(&self.inner, session_id) {
+            return dial::answer_prompt(&control.bridge, prompt_id, secret, remember, cancel);
+        }
+        let sockets = lock(&self.inner.sockets);
+        let socket = sockets.get(&session_id).ok_or_else(|| SshError::new("not_found"))?;
+        dial::answer_prompt(&socket.bridge, prompt_id, secret, remember, cancel)
     }
 
     pub fn write(&self, session_id: u64, data: Vec<u8>) -> Result<(), SshError> {
@@ -954,6 +981,153 @@ impl SshState {
         for control in controls {
             cancel_session(&control);
         }
+        let ids = lock(&self.inner.sockets).keys().copied().collect::<Vec<_>>();
+        for id in ids {
+            self.socket_close(id);
+        }
+    }
+
+    pub fn socket_open(&self, host_id: i64, remote: String, events: JsonPort) -> Result<u64, SshError> {
+        if !super::tunnel::valid_remote_socket(&remote) {
+            return Err(SshError::new("invalid_input"));
+        }
+        if !lock(&self.inner.store).enabled()? {
+            return Err(SshError::new("disabled"));
+        }
+        let host = lock(&self.inner.store).get(host_id)?;
+        let jumps = self.jump_hosts(&host)?;
+        let bridge = Bridge::new();
+        let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
+        let handle = Arc::new(AsyncMutex::new(None));
+        let kept_jumps = Arc::new(Mutex::new(Vec::new()));
+        let status = Arc::new(Mutex::new(SocketPhase {
+            state: "connecting",
+            port: 0,
+            code: String::new(),
+            params: Value::Null,
+        }));
+        let (cancel, cancel_rx) = watch::channel(false);
+        lock(&self.inner.sockets).insert(
+            id,
+            SocketControl {
+                bridge: Arc::clone(&bridge),
+                handle: Arc::clone(&handle),
+                jumps: Arc::clone(&kept_jumps),
+                status: Arc::clone(&status),
+                cancel,
+            },
+        );
+        let env = self.dial_env();
+        crate::runtime::spawn(async move {
+            let opened = super::tunnel::open_tunnel(&env, &host, &jumps, &bridge, &events).await;
+            match opened {
+                Ok(tunnel) => {
+                    let port = tunnel.port;
+                    *handle.lock().await = Some(tunnel.target);
+                    *lock(&kept_jumps) = tunnel.jumps;
+                    super::tunnel::serve(tunnel.listener, handle, remote, cancel_rx);
+                    let mut phase = lock(&status);
+                    phase.state = "ready";
+                    phase.port = port;
+                }
+                Err(error) => {
+                    let mut phase = lock(&status);
+                    phase.state = "closed";
+                    phase.code = error.code.to_string();
+                    phase.params = error.params;
+                }
+            }
+        });
+        Ok(id)
+    }
+
+    pub fn socket_status(&self, id: u64) -> Result<Value, SshError> {
+        let sockets = lock(&self.inner.sockets);
+        let socket = sockets.get(&id).ok_or_else(|| SshError::new("not_found"))?;
+        let phase = lock(&socket.status);
+        Ok(json!({
+            "state": phase.state,
+            "port": phase.port,
+            "code": phase.code,
+            "params": phase.params,
+        }))
+    }
+
+    pub fn socket_close(&self, id: u64) {
+        let Some(socket) = lock(&self.inner.sockets).remove(&id) else {
+            return;
+        };
+        let _ = socket.cancel.send(true);
+        dial::cancel_prompts(&socket.bridge);
+        let handle = Arc::clone(&socket.handle);
+        let jumps = Arc::clone(&socket.jumps);
+        crate::runtime::spawn(async move {
+            let target = handle.lock().await.take();
+            let jumps = std::mem::take(&mut *lock(&jumps));
+            if let Some(target) = target {
+                super::tunnel::disconnect(target, jumps).await;
+            }
+        });
+    }
+
+    pub fn socket_exec(&self, id: u64, command: String) -> Result<Value, SshError> {
+        let handle = self.socket_handle(id)?;
+        crate::runtime::block(async move {
+            let guard = handle.lock().await;
+            let handle = guard.as_ref().ok_or_else(|| SshError::new("disconnected"))?;
+            super::tunnel::exec_collect(handle, &command).await
+        })
+    }
+
+    pub fn socket_stream(&self, id: u64, command: String, events: JsonPort) -> Result<u64, SshError> {
+        let handle = self.socket_handle(id)?;
+        let task = self.inner.next_task.fetch_add(1, Ordering::Relaxed);
+        let (cancel, cancel_rx) = watch::channel(false);
+        lock(&self.inner.streams).insert(task, cancel);
+        crate::runtime::spawn(async move {
+            let channel = {
+                let guard = handle.lock().await;
+                let Some(handle) = guard.as_ref() else {
+                    events.send(json!({"type": "closed", "code": "disconnected", "params": {}}));
+                    return;
+                };
+                match super::tunnel::open_command(handle, &command).await {
+                    Ok(channel) => channel,
+                    Err(error) => {
+                        events.send(json!({"type": "closed", "code": error.code, "params": error.params}));
+                        return;
+                    }
+                }
+            };
+            super::tunnel::exec_stream(channel, events, cancel_rx).await;
+        });
+        Ok(task)
+    }
+
+    pub fn socket_stop(&self, task: u64) {
+        if let Some(cancel) = lock(&self.inner.streams).remove(&task) {
+            let _ = cancel.send(true);
+        }
+    }
+
+    pub fn socket_sftp(&self, id: u64, action: &str, payload: &Value) -> Result<Value, SshError> {
+        let handle = self.socket_handle(id)?;
+        let action = action.to_string();
+        let payload = payload.clone();
+        crate::runtime::block(async move {
+            let guard = handle.lock().await;
+            let handle = guard.as_ref().ok_or_else(|| SshError::new("disconnected"))?;
+            super::tunnel::sftp(handle, &action, &payload).await
+        })
+    }
+
+    fn socket_handle(&self, id: u64) -> Result<Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>, SshError> {
+        let sockets = lock(&self.inner.sockets);
+        let socket = sockets.get(&id).ok_or_else(|| SshError::new("not_found"))?;
+        if lock(&socket.status).state != "ready" {
+            return Err(SshError::new("disconnected"));
+        }
+        Ok(Arc::clone(&socket.handle))
     }
 }
 

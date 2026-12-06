@@ -1,612 +1,259 @@
-use serde_json::Value;
-use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt;
+use serde_json::{Value, json};
 
-use super::compose::{ComposePreview, ComposeProject, ComposeProjectRequest};
-use super::context::ContextPreview;
 use super::error::DockerError;
-use super::model::{
-    ContainerListing, ContainerRow, DockerStatus, Endpoint, EndpointDraft, EngineSummary,
-    HostDirListing, ImageRow, NetworkRow,
-};
+use super::model::ContainerRunRequest;
+use super::port::{BytePort, JsonPort};
 use super::service::DockerState;
-use super::sockets::SocketCandidate;
+use crate::host;
+use crate::runtime;
 
-#[tauri::command]
-pub fn docker_status(state: State<'_, DockerState>) -> Result<DockerStatus, DockerError> {
-    state.status()
+pub fn dispatch(state: &DockerState, command: &str, payload: &Value) -> Result<Value, DockerError> {
+    match command {
+        "docker.status" => ok(state.status()?),
+        "docker.set_enabled" => ok(state.set_enabled(bool_arg(payload, "enabled")?)?),
+        "docker.set_image_updates" => ok(state.set_image_updates(bool_arg(payload, "enabled")?)?),
+        "docker.endpoints_list" => ok(state.list()?),
+        "docker.endpoint_save" => ok(state.save(json_arg(payload, "endpoint")?)?),
+        "docker.endpoint_delete" => {
+            state.delete(i64_arg(payload, "id")?)?;
+            Ok(Value::Null)
+        }
+        "docker.local_sockets" => ok(state.sockets()?),
+        "docker.contexts_preview" => ok(state.context_preview()?),
+        "docker.contexts_import" => ok(state.context_import(&u32s(payload, "indexes")?)?),
+        "docker.pick_file" => ok(pick(text(payload, "title")?, false)?),
+        "docker.pick_folder" => ok(pick(text(payload, "title")?, true)?),
+        "docker.container_files" => {
+            let endpoint = i64_arg(payload, "endpointId")?;
+            let container = text(payload, "containerId")?;
+            let path = text(payload, "path")?;
+            ok(block(state.list_container_files(endpoint, &container, &path))?)
+        }
+        "docker.container_download" => download(state, payload),
+        "docker.container_upload" => upload(state, payload),
+        "docker.connect" => ok(state.connect(i64_arg(payload, "endpointId")?, JsonPort::new(u64_arg(payload, "events")?))?),
+        "docker.disconnect" => {
+            state.disconnect(i64_arg(payload, "endpointId")?)?;
+            Ok(Value::Null)
+        }
+        "docker.hostkey_decide" => {
+            state.decide_hostkey(u64_arg(payload, "linkId")?, bool_arg(payload, "accept")?)?;
+            Ok(Value::Null)
+        }
+        "docker.answer" => {
+            state.answer(
+                u64_arg(payload, "linkId")?,
+                u64_arg(payload, "promptId")?,
+                payload.get("secret").and_then(|value| value.as_str()).map(str::to_string),
+                bool_arg(payload, "remember").unwrap_or(false),
+                bool_arg(payload, "cancel").unwrap_or(false),
+            )?;
+            Ok(Value::Null)
+        }
+        "docker.summary" => ok(block(state.summary(i64_arg(payload, "endpointId")?))?),
+        "docker.mirrors" => ok(block(state.mirrors(i64_arg(payload, "endpointId")?))?),
+        "docker.set_mirrors" => {
+            let mirrors = strings(payload, "mirrors")?;
+            block(state.set_mirrors(i64_arg(payload, "endpointId")?, mirrors))?;
+            Ok(Value::Null)
+        }
+        "docker.renew" => {
+            block(state.renew(i64_arg(payload, "endpointId")?))?;
+            Ok(Value::Null)
+        }
+        "docker.containers" => ok(block(state.containers(i64_arg(payload, "endpointId")?))?),
+        "docker.container_action" => {
+            block(state.container_action(
+                i64_arg(payload, "endpointId")?,
+                &text(payload, "id")?,
+                &text(payload, "action")?,
+                bool_arg(payload, "force").unwrap_or(false),
+            ))?;
+            Ok(Value::Null)
+        }
+        "docker.container_inspect" => ok(block(state.container_inspect(i64_arg(payload, "endpointId")?, &text(payload, "id")?))?),
+        "docker.container_logs" => ok(state.container_logs(i64_arg(payload, "endpointId")?, &text(payload, "id")?, JsonPort::new(u64_arg(payload, "events")?))?),
+        "docker.task_stop" => {
+            state.stop_task(u64_arg(payload, "taskId")?)?;
+            Ok(Value::Null)
+        }
+        "docker.images" => ok(block(state.images(i64_arg(payload, "endpointId")?))?),
+        "docker.image_inspect" => ok(block(state.image_inspect(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?),
+        "docker.image_remove" => {
+            block(state.image_remove(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?;
+            Ok(Value::Null)
+        }
+        "docker.images_unused" => ok(block(state.unused_image_plan(i64_arg(payload, "endpointId")?))?),
+        "docker.images_prune" => ok(block(state.prune_unused_images(i64_arg(payload, "endpointId")?))?),
+        "docker.exec_open" => ok(block(state.exec_open(
+            i64_arg(payload, "endpointId")?,
+            &text(payload, "containerId")?,
+            u32_arg(payload, "cols")?,
+            u32_arg(payload, "rows")?,
+            &text(payload, "command")?,
+            BytePort::new(u64_arg(payload, "output")?),
+            JsonPort::new(u64_arg(payload, "events")?),
+        ))?),
+        "docker.exec_write" => {
+            let data = payload.get("data").cloned().unwrap_or(Value::Null);
+            let data = serde_json::from_value::<Vec<u8>>(data).map_err(|_| DockerError::new("invalid_input"))?;
+            state.exec_write(u64_arg(payload, "id")?, data)?;
+            Ok(Value::Null)
+        }
+        "docker.exec_resize" => {
+            state.exec_resize(u64_arg(payload, "id")?, u32_arg(payload, "cols")?, u32_arg(payload, "rows")?)?;
+            Ok(Value::Null)
+        }
+        "docker.exec_close" => {
+            state.exec_close(u64_arg(payload, "id")?)?;
+            Ok(Value::Null)
+        }
+        "docker.image_run" => ok(json!(block(state.image_run(i64_arg(payload, "endpointId")?, json_arg::<ContainerRunRequest>(payload, "request")?))?)),
+        "docker.container_stats" => ok(block(state.container_stats(i64_arg(payload, "endpointId")?, &text(payload, "id")?))?),
+        "docker.image_updates" => {
+            block(state.image_updates(i64_arg(payload, "endpointId")?, JsonPort::new(u64_arg(payload, "events")?)))?;
+            Ok(Value::Null)
+        }
+        "docker.image_users" => {
+            let endpoint = i64_arg(payload, "endpointId")?;
+            let reference = text(payload, "reference")?;
+            ok(block(state.image_users(endpoint, &reference))?)
+        }
+        "docker.image_pull" => ok(state.image_pull(
+            i64_arg(payload, "endpointId")?,
+            &text(payload, "reference")?,
+            optional_text(payload, "username"),
+            optional_text(payload, "password"),
+            bool_arg(payload, "remember").unwrap_or(false),
+            JsonPort::new(u64_arg(payload, "events")?),
+        )?),
+        "docker.networks" => ok(block(state.networks(i64_arg(payload, "endpointId")?))?),
+        "docker.network_inspect" => ok(block(state.network_inspect(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?),
+        "docker.network_remove" => {
+            block(state.network_remove(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?;
+            Ok(Value::Null)
+        }
+        "docker.list_dirs" => ok(block(state.list_host_dirs(i64_arg(payload, "endpointId")?, &text(payload, "path")?))?),
+        "docker.compose_projects" => ok(block(state.compose_projects(i64_arg(payload, "endpointId")?))?),
+        "docker.compose_preview" => ok(state.compose_preview(&text(payload, "path")?)?),
+        "docker.compose_directory_file" => ok(block(state.compose_directory_file(i64_arg(payload, "endpointId")?, &text(payload, "directory")?))?),
+        "docker.compose_create" => {
+            block(state.compose_create(i64_arg(payload, "endpointId")?, json_arg(payload, "draft")?))?;
+            Ok(Value::Null)
+        }
+        "docker.compose_import" => {
+            state.compose_import_file(i64_arg(payload, "endpointId")?, &text(payload, "path")?)?;
+            Ok(Value::Null)
+        }
+        "docker.compose_import_engine" => {
+            block(state.compose_import_engine(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?;
+            Ok(Value::Null)
+        }
+        "docker.compose_forget" => {
+            state.compose_forget(i64_arg(payload, "endpointId")?, i64_arg(payload, "id")?)?;
+            Ok(Value::Null)
+        }
+        "docker.compose_action" => {
+            block(state.compose_action(i64_arg(payload, "endpointId")?, &text(payload, "name")?, &text(payload, "action")?))?;
+            Ok(Value::Null)
+        }
+        "docker.compose_remove" => {
+            block(state.compose_remove(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?;
+            Ok(Value::Null)
+        }
+        "docker.compose_file" => ok(json!(block(state.compose_file(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?)),
+        "docker.compose_logs" => ok(block(state.compose_logs(i64_arg(payload, "endpointId")?, &text(payload, "name")?, JsonPort::new(u64_arg(payload, "events")?)))?),
+        _ => Err(DockerError::new("unknown_command")),
+    }
 }
 
-#[tauri::command]
-pub fn docker_set_enabled(
-    state: State<'_, DockerState>,
-    enabled: bool,
-) -> Result<DockerStatus, DockerError> {
-    state.set_enabled(enabled)
+fn download(state: &DockerState, payload: &Value) -> Result<Value, DockerError> {
+    let title = text(payload, "title")?;
+    let paths = strings(payload, "paths")?;
+    let Some(dest) = pick(title, true)? else {
+        return Ok(Value::Null);
+    };
+    let endpoint_id = i64_arg(payload, "endpointId")?;
+    let container_id = text(payload, "containerId")?;
+    let names = block(async move {
+        let mut names = Vec::with_capacity(paths.len());
+        for path in paths {
+            names.push(state.copy_from_container(endpoint_id, &container_id, &path, std::path::Path::new(&dest)).await?);
+        }
+        Ok(names)
+    })?;
+    ok(names)
 }
 
-#[tauri::command]
-pub fn docker_set_image_updates(
-    state: State<'_, DockerState>,
-    enabled: bool,
-) -> Result<DockerStatus, DockerError> {
-    state.set_image_updates(enabled)
+fn upload(state: &DockerState, payload: &Value) -> Result<Value, DockerError> {
+    let title = text(payload, "title")?;
+    let kind = text(payload, "kind")?;
+    if kind != "file" && kind != "folder" {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let Some(source) = pick(title, kind == "folder")? else {
+        return Ok(Value::Null);
+    };
+    let endpoint_id = i64_arg(payload, "endpointId")?;
+    let container_id = text(payload, "containerId")?;
+    let path = text(payload, "path")?;
+    let copied = block(state.copy_to_container(endpoint_id, &container_id, std::path::Path::new(&source), &path))?;
+    ok(copied)
 }
 
-#[tauri::command]
-pub fn docker_endpoints_list(state: State<'_, DockerState>) -> Result<Vec<Endpoint>, DockerError> {
-    state.list()
-}
-
-#[tauri::command]
-pub fn docker_endpoint_save(
-    state: State<'_, DockerState>,
-    endpoint: EndpointDraft,
-) -> Result<Endpoint, DockerError> {
-    state.save(endpoint)
-}
-
-#[tauri::command]
-pub fn docker_endpoint_delete(state: State<'_, DockerState>, id: i64) -> Result<(), DockerError> {
-    state.delete(id)
-}
-
-#[tauri::command]
-pub fn docker_local_sockets(
-    state: State<'_, DockerState>,
-) -> Result<Vec<SocketCandidate>, DockerError> {
-    state.sockets()
-}
-
-#[tauri::command]
-pub fn docker_contexts_preview(
-    state: State<'_, DockerState>,
-) -> Result<Vec<ContextPreview>, DockerError> {
-    state.context_preview()
-}
-
-#[tauri::command]
-pub fn docker_contexts_import(
-    state: State<'_, DockerState>,
-    indexes: Vec<u32>,
-) -> Result<Vec<Endpoint>, DockerError> {
-    state.context_import(&indexes)
-}
-
-#[tauri::command]
-pub async fn docker_pick_file(
-    app: AppHandle,
-    title: String,
-) -> Result<Option<String>, DockerError> {
+fn pick(title: String, directory: bool) -> Result<Option<String>, DockerError> {
     if title.chars().count() > 80 {
         return Err(DockerError::new("invalid_input"));
     }
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog().file().set_title(title).blocking_pick_file()
-    })
-    .await
-    .map_err(|_| DockerError::new("storage"))?;
-    match picked {
-        Some(path) => {
-            let path = path
-                .into_path()
-                .map_err(|_| DockerError::new("invalid_input"))?;
-            Ok(Some(path.to_string_lossy().into_owned()))
-        }
-        None => Ok(None),
-    }
+    let picked = host::pick(&title, directory, false).map_err(|_| DockerError::new("storage"))?;
+    Ok(picked.and_then(|paths| paths.into_iter().next()))
 }
 
-#[tauri::command]
-pub async fn docker_pick_folder(
-    app: AppHandle,
-    title: String,
-) -> Result<Option<String>, DockerError> {
-    if title.chars().count() > 80 {
-        return Err(DockerError::new("invalid_input"));
-    }
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog().file().set_title(title).blocking_pick_folder()
-    })
-    .await
-    .map_err(|_| DockerError::new("storage"))?;
-    match picked {
-        Some(path) => {
-            let path = path
-                .into_path()
-                .map_err(|_| DockerError::new("invalid_input"))?;
-            Ok(Some(path.to_string_lossy().into_owned()))
-        }
-        None => Ok(None),
-    }
+fn block<T>(future: impl std::future::Future<Output = Result<T, DockerError>>) -> Result<T, DockerError> {
+    runtime::block(future)
 }
 
-#[tauri::command]
-pub async fn docker_container_files(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    container_id: String,
-    path: String,
-) -> Result<ContainerListing, DockerError> {
-    if container_id.len() > 128 || path.len() > 4096 {
-        return Err(DockerError::new("invalid_input"));
-    }
-    state
-        .list_container_files(endpoint_id, &container_id, &path)
-        .await
+fn ok<T: serde::Serialize>(value: T) -> Result<Value, DockerError> {
+    serde_json::to_value(value).map_err(|_| DockerError::new("storage"))
 }
 
-#[tauri::command]
-pub async fn docker_container_download(
-    app: AppHandle,
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    container_id: String,
-    paths: Vec<String>,
-    title: String,
-) -> Result<Option<Vec<String>>, DockerError> {
-    if title.chars().count() > 80
-        || container_id.len() > 128
-        || paths.is_empty()
-        || paths.len() > 20
-        || paths.iter().any(|path| path.len() > 4096)
-    {
-        return Err(DockerError::new("invalid_input"));
-    }
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog().file().set_title(title).blocking_pick_folder()
-    })
-    .await
-    .map_err(|_| DockerError::new("storage"))?;
-    let Some(picked) = picked else {
-        return Ok(None);
-    };
-    let dest = picked
-        .into_path()
-        .map_err(|_| DockerError::new("invalid_input"))?;
-    let mut names = Vec::with_capacity(paths.len());
-    for path in paths {
-        names.push(
-            state
-                .copy_from_container(endpoint_id, &container_id, &path, &dest)
-                .await?,
-        );
-    }
-    Ok(Some(names))
+fn text(payload: &Value, key: &str) -> Result<String, DockerError> {
+    payload.get(key).and_then(|value| value.as_str()).map(str::to_string).ok_or_else(|| DockerError::new("invalid_input"))
 }
 
-#[tauri::command]
-pub async fn docker_container_upload(
-    app: AppHandle,
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    container_id: String,
-    path: String,
-    kind: String,
-    title: String,
-) -> Result<Option<String>, DockerError> {
-    if title.chars().count() > 80
-        || container_id.len() > 128
-        || path.len() > 4096
-        || (kind != "file" && kind != "folder")
-    {
-        return Err(DockerError::new("invalid_input"));
-    }
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        let dialog = app.dialog().file().set_title(title);
-        if kind == "folder" {
-            dialog.blocking_pick_folder()
-        } else {
-            dialog.blocking_pick_file()
-        }
-    })
-    .await
-    .map_err(|_| DockerError::new("storage"))?;
-    let Some(picked) = picked else {
-        return Ok(None);
-    };
-    let source = picked
-        .into_path()
-        .map_err(|_| DockerError::new("invalid_input"))?;
-    state
-        .copy_to_container(endpoint_id, &container_id, &source, &path)
-        .await
-        .map(Some)
+fn optional_text(payload: &Value, key: &str) -> Option<String> {
+    payload.get(key).and_then(|value| value.as_str()).filter(|value| !value.is_empty()).map(str::to_string)
 }
 
-#[tauri::command]
-pub fn docker_connect(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    events: Channel<Value>,
-) -> Result<u64, DockerError> {
-    state.connect(endpoint_id, events)
+fn bool_arg(payload: &Value, key: &str) -> Result<bool, DockerError> {
+    payload.get(key).and_then(|value| value.as_bool()).ok_or_else(|| DockerError::new("invalid_input"))
 }
 
-#[tauri::command]
-pub fn docker_disconnect(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<(), DockerError> {
-    state.disconnect(endpoint_id)
+fn i64_arg(payload: &Value, key: &str) -> Result<i64, DockerError> {
+    payload.get(key).and_then(|value| value.as_i64()).ok_or_else(|| DockerError::new("invalid_input"))
 }
 
-#[tauri::command]
-pub fn docker_hostkey_decide(
-    state: State<'_, DockerState>,
-    link_id: u64,
-    accept: bool,
-) -> Result<(), DockerError> {
-    state.decide_hostkey(link_id, accept)
+fn u64_arg(payload: &Value, key: &str) -> Result<u64, DockerError> {
+    payload.get(key).and_then(|value| value.as_u64()).ok_or_else(|| DockerError::new("invalid_input"))
 }
 
-#[tauri::command]
-pub fn docker_answer(
-    state: State<'_, DockerState>,
-    link_id: u64,
-    prompt_id: u64,
-    secret: Option<String>,
-    remember: bool,
-    cancel: bool,
-) -> Result<(), DockerError> {
-    state.answer(link_id, prompt_id, secret, remember, cancel)
+fn u32_arg(payload: &Value, key: &str) -> Result<u32, DockerError> {
+    u64_arg(payload, key).and_then(|value| u32::try_from(value).map_err(|_| DockerError::new("invalid_input")))
 }
 
-#[tauri::command]
-pub async fn docker_summary(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<EngineSummary, DockerError> {
-    state.summary(endpoint_id).await
+fn strings(payload: &Value, key: &str) -> Result<Vec<String>, DockerError> {
+    payload
+        .get(key)
+        .and_then(|value| value.as_array())
+        .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect())
+        .ok_or_else(|| DockerError::new("invalid_input"))
 }
 
-#[tauri::command]
-pub async fn docker_mirrors(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<Vec<String>, DockerError> {
-    state.mirrors(endpoint_id).await
+fn u32s(payload: &Value, key: &str) -> Result<Vec<u32>, DockerError> {
+    let items = payload.get(key).and_then(|value| value.as_array()).ok_or_else(|| DockerError::new("invalid_input"))?;
+    items.iter().map(|item| item.as_u64().and_then(|value| u32::try_from(value).ok()).ok_or_else(|| DockerError::new("invalid_input"))).collect()
 }
 
-#[tauri::command]
-pub async fn docker_set_mirrors(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    mirrors: Vec<String>,
-) -> Result<(), DockerError> {
-    state.set_mirrors(endpoint_id, mirrors).await
-}
-
-#[tauri::command]
-pub async fn docker_renew(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<(), DockerError> {
-    state.renew(endpoint_id).await
-}
-
-#[tauri::command]
-pub async fn docker_containers(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<Vec<ContainerRow>, DockerError> {
-    state.containers(endpoint_id).await
-}
-
-#[tauri::command]
-pub async fn docker_container_action(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    id: String,
-    action: String,
-    force: Option<bool>,
-) -> Result<(), DockerError> {
-    state
-        .container_action(endpoint_id, &id, &action, force.unwrap_or(false))
-        .await
-}
-
-#[tauri::command]
-pub async fn docker_container_inspect(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    id: String,
-) -> Result<Value, DockerError> {
-    state.container_inspect(endpoint_id, &id).await
-}
-
-#[tauri::command]
-pub fn docker_container_logs(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    id: String,
-    events: Channel<Value>,
-) -> Result<u64, DockerError> {
-    state.container_logs(endpoint_id, &id, events)
-}
-
-#[tauri::command]
-pub fn docker_task_stop(state: State<'_, DockerState>, task_id: u64) -> Result<(), DockerError> {
-    state.stop_task(task_id)
-}
-
-#[tauri::command]
-pub async fn docker_images(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<Vec<ImageRow>, DockerError> {
-    state.images(endpoint_id).await
-}
-
-#[tauri::command]
-pub async fn docker_image_inspect(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-) -> Result<Value, DockerError> {
-    state.image_inspect(endpoint_id, &name).await
-}
-
-#[tauri::command]
-pub async fn docker_image_remove(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-) -> Result<(), DockerError> {
-    state.image_remove(endpoint_id, &name).await
-}
-
-#[tauri::command]
-pub async fn docker_images_unused(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<super::model::UnusedImagePlan, DockerError> {
-    state.unused_image_plan(endpoint_id).await
-}
-
-#[tauri::command]
-pub async fn docker_images_prune(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<super::model::ImagePrune, DockerError> {
-    state.prune_unused_images(endpoint_id).await
-}
-
-#[tauri::command]
-pub async fn docker_exec_open(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    container_id: String,
-    cols: u32,
-    rows: u32,
-    command: String,
-    output: Channel<InvokeResponseBody>,
-    events: Channel<Value>,
-) -> Result<u64, DockerError> {
-    state
-        .exec_open(
-            endpoint_id,
-            &container_id,
-            cols,
-            rows,
-            &command,
-            output,
-            events,
-        )
-        .await
-}
-
-#[tauri::command]
-pub fn docker_exec_write(
-    state: State<'_, DockerState>,
-    id: u64,
-    data: Vec<u8>,
-) -> Result<(), DockerError> {
-    state.exec_write(id, data)
-}
-
-#[tauri::command]
-pub fn docker_exec_resize(
-    state: State<'_, DockerState>,
-    id: u64,
-    cols: u32,
-    rows: u32,
-) -> Result<(), DockerError> {
-    state.exec_resize(id, cols, rows)
-}
-
-#[tauri::command]
-pub fn docker_exec_close(state: State<'_, DockerState>, id: u64) -> Result<(), DockerError> {
-    state.exec_close(id)
-}
-
-#[tauri::command]
-pub async fn docker_image_run(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    request: super::model::ContainerRunRequest,
-) -> Result<String, DockerError> {
-    state.image_run(endpoint_id, request).await
-}
-
-#[tauri::command]
-pub async fn docker_container_stats(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    id: String,
-) -> Result<super::model::ContainerUsage, DockerError> {
-    state.container_stats(endpoint_id, &id).await
-}
-
-#[tauri::command]
-pub async fn docker_image_updates(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    events: Channel<Value>,
-) -> Result<(), DockerError> {
-    state.image_updates(endpoint_id, events).await
-}
-
-#[tauri::command]
-pub async fn docker_image_users(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    reference: String,
-) -> Result<Vec<String>, DockerError> {
-    state.image_users(endpoint_id, &reference).await
-}
-
-#[tauri::command]
-pub fn docker_image_pull(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    reference: String,
-    username: Option<String>,
-    password: Option<String>,
-    remember: bool,
-    events: Channel<Value>,
-) -> Result<u64, DockerError> {
-    state.image_pull(
-        endpoint_id,
-        &reference,
-        username,
-        password,
-        remember,
-        events,
-    )
-}
-
-#[tauri::command]
-pub async fn docker_networks(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<Vec<NetworkRow>, DockerError> {
-    state.networks(endpoint_id).await
-}
-
-#[tauri::command]
-pub async fn docker_network_inspect(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-) -> Result<Value, DockerError> {
-    state.network_inspect(endpoint_id, &name).await
-}
-
-#[tauri::command]
-pub async fn docker_network_remove(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-) -> Result<(), DockerError> {
-    state.network_remove(endpoint_id, &name).await
-}
-
-#[tauri::command]
-pub async fn docker_list_dirs(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    path: String,
-) -> Result<HostDirListing, DockerError> {
-    state.list_host_dirs(endpoint_id, &path).await
-}
-
-#[tauri::command]
-pub async fn docker_compose_projects(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-) -> Result<Vec<ComposeProject>, DockerError> {
-    state.compose_projects(endpoint_id).await
-}
-
-#[tauri::command]
-pub fn docker_compose_preview(
-    state: State<'_, DockerState>,
-    path: String,
-) -> Result<ComposePreview, DockerError> {
-    state.compose_preview(&path)
-}
-
-#[tauri::command]
-pub async fn docker_compose_directory_file(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    directory: String,
-) -> Result<Option<super::compose::ComposeDirectoryFile>, DockerError> {
-    state.compose_directory_file(endpoint_id, &directory).await
-}
-
-#[tauri::command]
-pub async fn docker_compose_create(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    draft: ComposeProjectRequest,
-) -> Result<(), DockerError> {
-    state.compose_create(endpoint_id, draft).await
-}
-
-#[tauri::command]
-pub fn docker_compose_import(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    path: String,
-) -> Result<(), DockerError> {
-    state.compose_import_file(endpoint_id, &path)
-}
-
-#[tauri::command]
-pub async fn docker_compose_import_engine(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-) -> Result<(), DockerError> {
-    state.compose_import_engine(endpoint_id, &name).await
-}
-
-#[tauri::command]
-pub fn docker_compose_forget(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    id: i64,
-) -> Result<(), DockerError> {
-    state.compose_forget(endpoint_id, id)
-}
-
-#[tauri::command]
-pub async fn docker_compose_action(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-    action: String,
-) -> Result<(), DockerError> {
-    state.compose_action(endpoint_id, &name, &action).await
-}
-
-#[tauri::command]
-pub async fn docker_compose_remove(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-) -> Result<(), DockerError> {
-    state.compose_remove(endpoint_id, &name).await
-}
-
-#[tauri::command]
-pub async fn docker_compose_file(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-) -> Result<String, DockerError> {
-    state.compose_file(endpoint_id, &name).await
-}
-
-#[tauri::command]
-pub async fn docker_compose_logs(
-    state: State<'_, DockerState>,
-    endpoint_id: i64,
-    name: String,
-    events: Channel<Value>,
-) -> Result<u64, DockerError> {
-    state.compose_logs(endpoint_id, &name, events).await
+fn json_arg<T: serde::de::DeserializeOwned>(payload: &Value, key: &str) -> Result<T, DockerError> {
+    serde_json::from_value(payload.get(key).cloned().unwrap_or(Value::Null)).map_err(|_| DockerError::new("invalid_input"))
 }

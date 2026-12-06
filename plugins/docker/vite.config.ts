@@ -99,7 +99,6 @@ export default defineConfig({
       { find: /^@ant-design\/icons$/, replacement: shim("icons.ts") },
       { find: /^react-i18next$/, replacement: shim("i18n.ts") },
       { find: /^react-router$/, replacement: shim("router.ts") },
-      { find: /^@tauri-apps\/api\/core$/, replacement: shim("channel.ts") },
       { find: /^@tauri-apps\/api\/event$/, replacement: shim("event.ts") },
       { find: /^@tauri-apps\/plugin-opener$/, replacement: shim("opener.ts") },
       { find: /^@\/components\/Page$/, replacement: shim("page.tsx") },

@@ -36,12 +36,3 @@ impl Serialize for DockerError {
         state.end()
     }
 }
-
-impl From<crate::ssh::SshError> for DockerError {
-    fn from(error: crate::ssh::SshError) -> Self {
-        Self {
-            code: error.code,
-            params: error.params,
-        }
-    }
-}

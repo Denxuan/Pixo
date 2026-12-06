@@ -17,6 +17,7 @@ mod shell;
 mod socks;
 mod store;
 mod transfer;
+mod tunnel;
 
 pub(crate) use error::SshError;
 pub(crate) use grant::{issue as issue_grant, release as grant_release};

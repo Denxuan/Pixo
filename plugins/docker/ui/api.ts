@@ -1,4 +1,4 @@
-import type { Channel } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 import type {
   ContainerRow,
@@ -64,6 +64,14 @@ export function toDockerError(error: unknown): DockerRequestError {
   return new DockerRequestError("unknown");
 }
 
+async function openRaw(channel: Channel<unknown>) {
+  return invoke<number>("plugin_open_stream", { channel });
+}
+
+async function openJson<T>(channel: Channel<T>) {
+  return invoke<number>("plugin_open_json", { channel });
+}
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (!caller) throw new DockerRequestError("desktop_only");
   try {
@@ -126,16 +134,19 @@ export const dockerComposeRemove = (endpointId: number, name: string) => call<vo
 export const dockerComposeFile = (endpointId: number, name: string) => call<string>("docker_compose_file", { endpointId, name });
 export const dockerTaskStop = (taskId: number) => call<void>("docker_task_stop", { taskId });
 
-export function dockerConnect(endpointId: number, events: Channel<DockerConnectEvent>) {
-  return call<number>("docker_connect", { endpointId, events });
+export async function dockerConnect(endpointId: number, events: Channel<DockerConnectEvent>) {
+  const eventsId = await openJson(events);
+  return call<number>("docker_connect", { endpointId, events: eventsId });
 }
 
-export function dockerContainerLogs(endpointId: number, id: string, events: Channel<DockerLogEvent>) {
-  return call<number>("docker_container_logs", { endpointId, id, events });
+export async function dockerContainerLogs(endpointId: number, id: string, events: Channel<DockerLogEvent>) {
+  const eventsId = await openJson(events);
+  return call<number>("docker_container_logs", { endpointId, id, events: eventsId });
 }
 
-export function dockerComposeLogs(endpointId: number, name: string, events: Channel<DockerLogEvent>) {
-  return call<number>("docker_compose_logs", { endpointId, name, events });
+export async function dockerComposeLogs(endpointId: number, name: string, events: Channel<DockerLogEvent>) {
+  const eventsId = await openJson(events);
+  return call<number>("docker_compose_logs", { endpointId, name, events: eventsId });
 }
 
 export type DockerImageUpdateEvent = {
@@ -144,22 +155,24 @@ export type DockerImageUpdateEvent = {
   state: "update" | "current" | "unknown";
 };
 
-export function dockerImageUpdates(endpointId: number, events: Channel<DockerImageUpdateEvent>) {
-  return call<void>("docker_image_updates", { endpointId, events });
+export async function dockerImageUpdates(endpointId: number, events: Channel<DockerImageUpdateEvent>) {
+  const eventsId = await openJson(events);
+  return call<void>("docker_image_updates", { endpointId, events: eventsId });
 }
 export const dockerImageUsers = (endpointId: number, reference: string) =>
   call<string[]>("docker_image_users", { endpointId, reference });
 
-export function dockerImagePull(
+export async function dockerImagePull(
   endpointId: number,
   reference: string,
   events: Channel<DockerPullEvent>,
   auth?: { username: string; password: string; remember: boolean },
 ) {
+  const eventsId = await openJson(events);
   return call<number>("docker_image_pull", {
     endpointId,
     reference,
-    events,
+    events: eventsId,
     username: auth?.username ?? null,
     password: auth?.password ?? null,
     remember: auth?.remember ?? false,
@@ -182,8 +195,10 @@ export function dockerContainerStats(endpointId: number, id: string) {
   return call<ContainerUsage>("docker_container_stats", { endpointId, id });
 }
 
-export function dockerExecOpen(endpointId: number, containerId: string, cols: number, rows: number, command: string, output: Channel<unknown>, events: Channel<DockerExecEvent>) {
-  return call<number>("docker_exec_open", { endpointId, containerId, cols, rows, command, output, events });
+export async function dockerExecOpen(endpointId: number, containerId: string, cols: number, rows: number, command: string, output: Channel<unknown>, events: Channel<DockerExecEvent>) {
+  const outputId = await openRaw(output);
+  const eventsId = await openJson(events);
+  return call<number>("docker_exec_open", { endpointId, containerId, cols, rows, command, output: outputId, events: eventsId });
 }
 
 export const dockerExecWrite = (id: number, data: number[]) => call<void>("docker_exec_write", { id, data });
