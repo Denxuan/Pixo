@@ -14,6 +14,7 @@ export const Empty = pick("Empty");
 export const Flex = pick("Flex");
 export const Form = pick("Form");
 export const Input = pick("Input");
+export const InputNumber = pick("InputNumber");
 export const Modal = pick("Modal");
 export const Progress = pick("Progress");
 export const Radio = pick("Radio");
