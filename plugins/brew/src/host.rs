@@ -30,6 +30,18 @@ pub fn emit(event: &str, payload: &impl serde::Serialize) {
     }
 }
 
+pub fn show() -> Result<(), ()> {
+    let Some(ptr) = table() else { return Err(()) };
+    let name = CString::new("app:show").map_err(|_| ())?;
+    let body = CString::new("{}").map_err(|_| ())?;
+    let mut out = std::ptr::null_mut();
+    let code = unsafe { ((*ptr).op)((*ptr).user, name.as_ptr(), body.as_ptr(), &mut out) };
+    if !out.is_null() {
+        unsafe { ((*ptr).free)(out) };
+    }
+    if code == 0 { Ok(()) } else { Err(()) }
+}
+
 pub fn data_dir() -> Result<PathBuf, BrewError> {
     let Some(ptr) = table() else { return Err(BrewError::new("storage")) };
     let mut buf = vec![0u8; 1024];

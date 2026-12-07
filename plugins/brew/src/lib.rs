@@ -48,9 +48,16 @@ pub unsafe extern "C" fn pixo_plugin_call(command: *const c_char, payload: *cons
     let Some(command) = c_text(command) else { return 1 };
     let payload_text = c_text(payload).unwrap_or_else(|| "null".to_string());
     let payload: serde_json::Value = serde_json::from_str(&payload_text).unwrap_or(serde_json::Value::Null);
-    let (code, value) = match commands::dispatch(&command, &payload) {
-        Ok(value) => (0, value),
-        Err(error) => (1, serde_json::to_value(&error).unwrap_or(serde_json::Value::Null)),
+    let (code, value) = if command == "brew.tray" {
+        match tray::handle(&payload) {
+            Ok(value) => (0, value),
+            Err(()) => (1, serde_json::json!({ "code": "host_command" })),
+        }
+    } else {
+        match commands::dispatch(&command, &payload) {
+            Ok(value) => (0, value),
+            Err(error) => (1, serde_json::to_value(&error).unwrap_or(serde_json::Value::Null)),
+        }
     };
     let Ok(body) = serde_json::to_string(&value) else { return 1 };
     let Ok(text) = CString::new(body) else { return 1 };

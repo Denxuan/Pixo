@@ -26,8 +26,10 @@
       { "command": "brew.upgrade_all", "title": "Upgrade all" },
       { "command": "brew.uninstall", "title": "Uninstall" },
       { "command": "brew.pin", "title": "Pin" },
-      { "command": "brew.open", "title": "Open" }
+      { "command": "brew.open", "title": "Open" },
+      { "command": "brew.tray", "title": "Tray" }
     ],
+    "menus": { "tray": [{ "command": "brew.tray" }] },
     "events": ["brew.enabled", "brew.snapshot"]
   }
 }

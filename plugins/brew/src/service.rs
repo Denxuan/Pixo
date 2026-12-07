@@ -578,19 +578,12 @@ pub fn warm() {
     });
 }
 
-#[allow(dead_code)]
-pub(crate) fn menu_count() -> Option<u32> {
-    state().and_then(|state| state.updatable_count())
-}
-
-#[allow(dead_code)]
 pub(crate) fn menu_busy() -> bool {
     state().is_some_and(|state| state.is_busy())
 }
 
 /// Starts `brew upgrade` off the menu thread. The menu stays responsive, and a
 /// password dialog can still appear through the existing askpass helper.
-#[allow(dead_code)]
 pub(crate) fn menu_upgrade(prompt: &str) {
     let prompt = prompt.to_string();
     std::thread::spawn(move || {
