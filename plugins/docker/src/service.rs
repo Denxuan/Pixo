@@ -135,17 +135,10 @@ impl DockerState {
         lock(&self.inner.links).len()
     }
 
-    pub fn stored(&self) -> Result<Vec<Endpoint>, DockerError> {
-        lock(&self.inner.store).list()
-    }
-
     pub fn endpoint_names_for_host(&self, host_id: i64) -> Vec<String> {
-        self.stored()
+        lock(&self.inner.store)
+            .names_for_ssh_host(host_id)
             .unwrap_or_default()
-            .into_iter()
-            .filter(|endpoint| endpoint.ssh_host_id == Some(host_id))
-            .map(|endpoint| endpoint.name)
-            .collect()
     }
 
     pub fn set_enabled(&self, enabled: bool) -> Result<DockerStatus, DockerError> {

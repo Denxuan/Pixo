@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { readSurface } from "@/plugins/surface";
+import { pluginListenName, readSurface } from "@/plugins/surface";
 
 test("a plugin surface keeps the settings pieces it returns", () => {
   function Page() {
@@ -20,4 +20,12 @@ test("a plugin surface keeps the settings pieces it returns", () => {
   expect(surface.activity).toBe(activity);
   expect(surface.export).toBeUndefined();
   expect(surface.session).toBeUndefined();
+});
+
+test("a plugin event keeps the id written in the name", () => {
+  expect(pluginListenName("docker", "brew://snapshot")).toBe("brew://snapshot");
+  expect(pluginListenName("docker", "enabled")).toBe("docker://enabled");
+  expect(pluginListenName("brew", "window://drag")).toBe("window://drag");
+  expect(pluginListenName("docker", "Not Valid")).toBeNull();
+  expect(pluginListenName("../ssh", "enabled")).toBeNull();
 });

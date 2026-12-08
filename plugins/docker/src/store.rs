@@ -116,6 +116,15 @@ impl Store {
         self.set_bool("image_updates", enabled)
     }
 
+    pub fn names_for_ssh_host(&self, host_id: i64) -> Result<Vec<String>, DockerError> {
+        Ok(self
+            .list()?
+            .into_iter()
+            .filter(|endpoint| endpoint.ssh_host_id == Some(host_id))
+            .map(|endpoint| endpoint.name)
+            .collect())
+    }
+
     pub fn list(&self) -> Result<Vec<Endpoint>, DockerError> {
         let mut statement = self
             .conn
@@ -488,4 +497,37 @@ fn row_to_endpoint(row: &rusqlite::Row<'_>) -> rusqlite::Result<Endpoint> {
 fn storage(error: impl std::fmt::Display) -> DockerError {
     eprintln!("docker storage: {error}");
     DockerError::new("storage")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Store;
+    use crate::model::{EndpointKind, NormalizedEndpoint};
+
+    fn endpoint(name: &str, kind: EndpointKind, host: Option<i64>) -> NormalizedEndpoint {
+        NormalizedEndpoint {
+            id: None,
+            name: name.to_string(),
+            kind,
+            socket_path: (kind == EndpointKind::Local).then(|| "/var/run/docker.sock".to_string()),
+            ssh_host_id: host,
+            remote_socket: (kind == EndpointKind::Ssh).then(|| "/var/run/docker.sock".to_string()),
+            host: None,
+            port: None,
+        }
+    }
+
+    #[test]
+    fn ssh_endpoint_names_follow_the_host_id() {
+        let dir = std::env::temp_dir().join(format!("pixo-docker-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("endpoints.db")).unwrap();
+        store.save(&endpoint("build", EndpointKind::Ssh, Some(4)), "manual", 1).unwrap();
+        store.save(&endpoint("other", EndpointKind::Ssh, Some(9)), "manual", 1).unwrap();
+        store.save(&endpoint("local", EndpointKind::Local, None), "manual", 1).unwrap();
+        assert_eq!(store.names_for_ssh_host(4).unwrap(), vec!["build".to_string()]);
+        assert!(store.names_for_ssh_host(3).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -18,6 +18,13 @@ pub fn dispatch(state: &DockerState, command: &str, payload: &Value) -> Result<V
             state.delete(i64_arg(payload, "id")?)?;
             Ok(Value::Null)
         }
+        "docker.dependents" => {
+            let host_id = i64_arg(payload, "hostId")?;
+            if host_id < 0 {
+                return Err(DockerError::new("invalid_input"));
+            }
+            ok(state.endpoint_names_for_host(host_id))
+        }
         "docker.local_sockets" => ok(state.sockets()?),
         "docker.contexts_preview" => ok(state.context_preview()?),
         "docker.contexts_import" => ok(state.context_import(&u32s(payload, "indexes")?)?),

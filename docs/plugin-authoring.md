@@ -113,7 +113,7 @@ plugins/<id>/
 
 没有对应权限时，宿主返回错误码 2。不认识的操作返回 3。
 
-`app:show` 和 `app:dependents` 不在权限表里。任何已加载插件都可以调用。`app:show` 打开 `/<id>`，可选非负整数 `hostId`。`app:dependents` 目前固定返回 `[]`，留给以后的插件报告“这个主机还被谁使用”，宿主不为此保存 SSH 或 Docker 的类型。
+`app:show` 和 `app:dependents` 不在权限表里。任何已加载插件都可以调用。`app:show` 打开 `/<id>`，可选非负整数 `hostId`。`app:dependents` 的载荷是 `{ "hostId" }`，宿主去问其他已加载插件的 `<id>.dependents` 命令，把返回的名称数组合并成一个数组。没有这个命令的插件会被跳过。某个插件回答失败时，这次查询失败，调用方不要把它当成“没有人使用”。宿主不保存 SSH 或 Docker 的类型。
 
 ## 原生库
 
@@ -128,7 +128,7 @@ plugins/<id>/
 
 `HostFns` 在 `plugins/abi`。字段按顺序是 `size`、`api`、`user`、`emit`、`data_dir`、`op`、`free`、`stream`。末尾加字段时，主版本仍可以是 1，但宿主和所有插件必须一起重新构建。插件用 `size < size_of::<HostFns>()` 拒绝更旧的宿主。
 
-`pixo_plugin_call` 在宿主的阻塞线程里执行，并且全程占着已加载插件的锁。不要在这次调用里再进入宿主的插件锁。长时间工作放到插件自己的运行时；从阻塞线程 `block_on`，不要在那个运行时内部再 `block_on`。
+`pixo_plugin_call` 在宿主的阻塞线程里执行。宿主在进入插件前放开已加载插件的锁，所以这次调用里可以用 `plugin:call` 调另一个插件。不要在持有自己的状态锁时再调回自己。长时间工作放到插件自己的运行时；从阻塞线程 `block_on`，不要在那个运行时内部再 `block_on`。
 
 数据目录由 `data_dir` 给出，两次调用：先用空缓冲问长度，再写入。路径已经是 `应用数据目录/<id>`。插件不要再拼一次自己的 id。没有 `path:appdata` 时这个调用失败。
 
@@ -163,7 +163,7 @@ plugins/<id>/
 `host` 提供：
 
 - `call(command, payload)`，转到 `plugin_call`。`command` 是清单里的 `<name>.<local>`。
-- `listen(event, handler)`，`event` 只写 `local`。宿主收 `<id>://<local>`。
+- `listen(event, handler)`。`event` 可以只写 `local`，宿主补成 `<id>://<local>`。也可以直接传 `<id>://<local>`，宿主保留这个名字，避免后加载的插件把订阅改到自己的前缀上。
 - `t`、`navigate`、`i18n.addResourceBundle`。
 - 主程序公开的页面骨架：`Page`、`ToolState`、`StatusDot`、`SettingGroup`、`SettingRow`。
 
@@ -218,7 +218,7 @@ plugins/<id>/
 
 已经安装并加载的另一个插件，用 `plugin_call` 调用它清单里的命令，id 是它的 `name`。界面走宿主的 `plugin_call` 命令。原生库走 `op("plugin:call", { "id", "command", "payload" })`，这项操作不需要额外权限。对方没有安装、没有加载，或命令不在它的清单里时，调用失败。调用会暂时放开宿主的插件锁，所以一个插件可以在自己的命令里调用另一个插件。
 
-不要在自己的原生库里链接对方的 crate，也不要让宿主保存对方的类型。`app:dependents` 现在返回空列表；删除共享对象前如果需要占用提示，以后由那个插件实现这项通用查询。
+不要在自己的原生库里链接对方的 crate，也不要让宿主保存对方的类型。需要告诉别人“这个主机还被我使用”时，提供 `<name>.dependents`。载荷是 `{ "hostId": <非负整数> }`，成功时返回名称字符串数组，例如 `["build"]`。没有占用时返回 `[]`。SSH 删除主机前会问这个查询；Docker 用它返回仍指向该主机的连接名。
 
 ## 打包
 
@@ -241,7 +241,7 @@ GitHub 会把发布文件转到 `release-assets.githubusercontent.com` 或 `obje
 ## 设计一个新插件
 
 1. 选 id，确认它还没有被占用，并选定 `order`、`common` 或 `more`、侧栏图标名和分类。
-2. 列出它要保存的数据。数据库放在 `data_dir()` 下面，不要放进插件安装目录。移除只删除安装目录。
+2. 列出它要保存的数据。数据库放在 `data_dir()` 下面，不要放进插件安装目录。移除会删除安装目录，也会删除 `data_dir()` 里的数据。
 3. 列出权限和 `process`。现有四项权限不够时，先给宿主加通用操作。
 4. 列出命令、事件和托盘项。命令用小写加下划线，例如 `notes.set_enabled`。
 5. 定工具开关。关闭只停用入口，不删数据。

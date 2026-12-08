@@ -47,6 +47,22 @@ export function invalidatePluginSurfaces() {
   loaded.clear();
 }
 
+const QUALIFIED_EVENT = /^[a-z][a-z0-9-]{0,31}:\/\/[a-z][a-z0-9_]{0,63}$/;
+const LOCAL_EVENT = /^[a-z][a-z0-9_]{0,63}$/;
+const PLUGIN_ID = /^[a-z][a-z0-9-]{0,31}$/;
+
+export function pluginListenName(pluginId: string, event: string): string | null {
+  if (QUALIFIED_EVENT.test(event)) return event;
+  if (!PLUGIN_ID.test(pluginId) || !LOCAL_EVENT.test(event)) return null;
+  return `${pluginId}://${event}`;
+}
+
+function hostListen(pluginId: string, event: string, handler: (payload: unknown) => void) {
+  const name = pluginListenName(pluginId, event);
+  if (!name) return Promise.reject(new Error("invalid event"));
+  return listen(name, (message) => handler(message.payload));
+}
+
 export function installPluginExternals(plugin: InstalledPlugin) {
   // Older packages refer to these two as free globals.
   const compat = globalThis as { RightOutlined?: unknown; Navigate?: unknown };
@@ -69,7 +85,7 @@ export function installPluginExternals(plugin: InstalledPlugin) {
     useSettingsStore,
     isDarkTheme,
     inkFrameStyle,
-    listen: (event: string, handler: (payload: unknown) => void) => listen(`${plugin.id}://${event}`, (message) => handler(message.payload)),
+    listen: (event: string, handler: (payload: unknown) => void) => hostListen(plugin.id, event, handler),
     openUrl: (target: string) => openUrl(target),
     revealItemInDir: (target: string) => revealItemInDir(target),
   };
@@ -119,7 +135,7 @@ async function loadFresh(
       const host: PluginUiHost = {
         React,
         call: (command, payload) => pluginCall(plugin.id, command, payload),
-        listen: async (event, handler) => listen(`${plugin.id}://${event}`, (message) => handler(message.payload)),
+        listen: (event, handler) => hostListen(plugin.id, event, handler),
         t: env.t,
         navigate: env.navigate,
         i18n: env.i18n,

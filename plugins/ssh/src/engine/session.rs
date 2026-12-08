@@ -275,7 +275,7 @@ impl SshState {
 
     pub fn delete(&self, id: i64, detach: bool) -> Result<(), SshError> {
         let host = lock(&self.inner.store).get(id)?;
-        let endpoints = crate::host::dependents(id);
+        let endpoints = crate::host::dependents(id).map_err(|_| SshError::new("unknown"))?;
         if !endpoints.is_empty() {
             return Err(SshError::with_params(
                 "endpoint_in_use",

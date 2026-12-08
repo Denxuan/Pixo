@@ -21,13 +21,19 @@ pub unsafe extern "C" fn pixo_plugin_start(table: *const HostFns) -> i32 {
         return 1;
     }
     host::set_host(table);
-    let Ok(dir) = host::data_dir() else { return 1 };
+    let Ok(dir) = host::data_dir() else {
+        host::set_host(std::ptr::null());
+        return 1;
+    };
     match engine::initialize(dir) {
         Ok(ssh) => {
             state::install(ssh);
             0
         }
-        Err(_) => 1,
+        Err(_) => {
+            host::set_host(std::ptr::null());
+            1
+        }
     }
 }
 

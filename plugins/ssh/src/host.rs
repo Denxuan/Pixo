@@ -75,19 +75,13 @@ pub fn data_dir() -> Result<std::path::PathBuf, ()> {
     Ok(std::path::PathBuf::from(text))
 }
 
-pub fn dependents(id: i64) -> Vec<String> {
-    let Ok(value) = op("app:dependents", &serde_json::json!({ "hostId": id })) else {
-        return Vec::new();
-    };
-    value
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+pub fn dependents(id: i64) -> Result<Vec<String>, ()> {
+    let value = op("app:dependents", &serde_json::json!({ "hostId": id }))?;
+    let items = value.as_array().ok_or(())?;
+    Ok(items
+        .iter()
+        .filter_map(|item| item.as_str().map(str::to_string))
+        .collect())
 }
 
 pub fn pick(title: &str, directory: bool, multiple: bool) -> Result<Option<Vec<String>>, ()> {

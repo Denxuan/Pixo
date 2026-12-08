@@ -1,6 +1,7 @@
+use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -128,20 +129,19 @@ struct LoadedPlugin {
     id: String,
     commands: Vec<String>,
     tray: Vec<String>,
+    events: Vec<String>,
     call: CallFn,
     free: FreeFn,
-    // The library stays loaded until the last in-flight call finishes.
-    #[allow(dead_code)]
+    // Keeps the library, host table, and link alive until the last in-flight call finishes.
     keep: Arc<LibraryKeep>,
-    #[allow(dead_code)]
-    fns: Box<HostFns>,
-    #[allow(dead_code)]
-    link: Box<PluginLink>,
 }
 
 struct LibraryKeep {
     stop: Option<StopFn>,
+    // Unloaded while `fns` and `link` are still alive, so a library destructor can still call the host.
     library: libloading::Library,
+    fns: Box<HostFns>,
+    link: Box<PluginLink>,
 }
 
 impl Drop for LibraryKeep {
@@ -149,6 +149,8 @@ impl Drop for LibraryKeep {
         if let Some(stop) = self.stop.take() {
             unsafe { stop() }
         }
+        // Keep the mapped library until stop() returns. It is unloaded after this function.
+        let _library = &self.library;
     }
 }
 
@@ -336,29 +338,70 @@ pub async fn plugin_install(app: AppHandle, id: String, language: String) -> Res
         .await
         .map_err(|_| "download".to_string())??;
     accept_archive(&entry.url, &raw, &expected)?;
-    unload(&app, &entry.id);
     let root = plugins_root(&app)?;
+    let staging = root.join(format!(".{}.staging", entry.id));
+    let backup = root.join(format!(".{}.backup", entry.id));
     let dest = root.join(&entry.id);
-    if dest.exists() {
-        fs::remove_dir_all(&dest).map_err(|_| "storage".to_string())?;
-    }
-    fs::create_dir_all(&dest).map_err(|_| "storage".to_string())?;
-    extract_tar_gz(&raw, &dest)?;
-    let manifest = fs::read_to_string(dest.join("plugin.json")).map_err(|_| "invalid_archive".to_string())?;
-    let manifest: serde_json::Value = serde_json::from_str(&manifest).map_err(|_| "invalid_archive".to_string())?;
-    let package = match read_package(&manifest, std::env::consts::OS) {
-        Ok(package) => package,
-        Err(_) => {
-            let _ = fs::remove_dir_all(&dest);
-            return Err("invalid_archive".into());
+    discard_tree(&staging);
+    fs::create_dir_all(&staging).map_err(|_| "storage".to_string())?;
+    let staged = stage_plugin(&staging, &raw, &entry);
+    let mut record = match staged {
+        Ok(record) => record,
+        Err(error) => {
+            discard_tree(&staging);
+            return Err(error);
         }
     };
+    let previous = match read_records(&root) {
+        Ok(records) => records.into_iter().find(|item| item.id == entry.id),
+        Err(error) => {
+            discard_tree(&staging);
+            return Err(error);
+        }
+    };
+    // Stop the running copy before replacing its files. A failed swap or load puts that copy back.
+    ensure_host(&app);
+    unload(&app, &entry.id);
+    if let Err(error) = swap_in(&dest, &staging, &backup) {
+        discard_tree(&staging);
+        if let Some(previous) = &previous {
+            reactivate(&app, &root, previous);
+        }
+        return Err(error);
+    }
+    let ready = activate(&app, &dest, &record.id, &record.permissions).is_ok();
+    if !ready {
+        unload(&app, &entry.id);
+        restore_backup(&dest, &backup);
+        if let Some(previous) = &previous {
+            reactivate(&app, &root, previous);
+        }
+        return Err("load".into());
+    }
+    record.ready = true;
+    if let Err(error) = save_record(&root, &record) {
+        unload(&app, &entry.id);
+        restore_backup(&dest, &backup);
+        if let Some(previous) = &previous {
+            reactivate(&app, &root, previous);
+        }
+        return Err(error);
+    }
+    discard_tree(&backup);
+    let _ = app.emit("plugin://changed", ());
+    Ok(view_record(&root, &record, &language, true))
+}
+
+fn stage_plugin(staging: &Path, raw: &[u8], entry: &CatalogEntry) -> Result<InstalledRecord, String> {
+    extract_tar_gz(raw, staging)?;
+    let manifest = fs::read_to_string(staging.join("plugin.json")).map_err(|_| "invalid_archive".to_string())?;
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).map_err(|_| "invalid_archive".to_string())?;
+    let package = read_package(&manifest, std::env::consts::OS).map_err(|_| "invalid_archive".to_string())?;
     if package.name != entry.id
         || package.version != entry.version
         || !subset(&package.permissions, &entry.permissions)
         || !same_members(&package.process, &entry.process)
     {
-        let _ = fs::remove_dir_all(&dest);
         return Err("invalid_archive".into());
     }
     let record = InstalledRecord {
@@ -382,15 +425,46 @@ pub async fn plugin_install(app: AppHandle, id: String, language: String) -> Res
         browser: package.browser,
     };
     if record.route != format!("/{}", record.id) {
-        let _ = fs::remove_dir_all(&dest);
         return Err("invalid_archive".into());
     }
-    let mut record = record;
-    let ready = activate(&app, &dest, &record.id, &record.permissions).is_ok();
-    record.ready = ready;
-    save_record(&root, &record)?;
-    let _ = app.emit("plugin://changed", ());
-    Ok(view_record(&root, &record, &language, ready))
+    Ok(record)
+}
+
+fn discard_tree(path: &Path) {
+    let _ = fs::remove_dir_all(path);
+}
+
+fn swap_in(dest: &Path, staging: &Path, backup: &Path) -> Result<(), String> {
+    if backup.exists() {
+        discard_tree(backup);
+        if backup.exists() {
+            return Err("storage".into());
+        }
+    }
+    if dest.exists() && fs::rename(dest, backup).is_err() {
+        return Err("storage".into());
+    }
+    if fs::rename(staging, dest).is_err() {
+        if backup.exists() {
+            let _ = fs::rename(backup, dest);
+        }
+        return Err("storage".into());
+    }
+    Ok(())
+}
+
+fn restore_backup(dest: &Path, backup: &Path) {
+    discard_tree(dest);
+    if backup.exists() {
+        let _ = fs::rename(backup, dest);
+    }
+}
+
+fn reactivate(app: &AppHandle, root: &Path, record: &InstalledRecord) {
+    let dest = root.join(&record.id);
+    if dest.is_dir() {
+        let _ = activate(app, &dest, &record.id, &record.permissions);
+    }
 }
 
 #[tauri::command]
@@ -521,9 +595,7 @@ pub fn load_installed(app: &AppHandle) {
     let Ok(records) = read_records(&root) else {
         return;
     };
-    if app.try_state::<PluginHost>().is_none() {
-        app.manage(PluginHost::new());
-    }
+    ensure_host(app);
     let mut changed = false;
     let mut next = Vec::new();
     for mut record in records {
@@ -664,7 +736,7 @@ pub(crate) fn tray_events(app: &AppHandle) -> Vec<String> {
     let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
     let mut names = Vec::new();
     for plugin in guard.iter().filter(|plugin| !plugin.tray.is_empty()) {
-        for event in &plugin.link.events {
+        for event in &plugin.events {
             names.push(format!("{}://{event}", plugin.id));
         }
     }
@@ -740,6 +812,12 @@ fn show_plugin(app: &AppHandle, id: &str, payload: &serde_json::Value) -> Result
     Ok(serde_json::json!({}))
 }
 
+fn ensure_host(app: &AppHandle) {
+    if app.try_state::<PluginHost>().is_none() {
+        app.manage(PluginHost::new());
+    }
+}
+
 fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Result<(), String> {
     let manifest = read_manifest(dir)?;
     let package = read_package(&manifest, std::env::consts::OS)?;
@@ -747,8 +825,9 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
         return Err("invalid_archive".into());
     }
     let commands = package.commands;
-    let events = package.events;
+    let events = package.events.clone();
     let tray = package.tray;
+    ensure_host(app);
     unload(app, id);
     let library = unsafe { libloading::Library::new(dir.join(&package.main)) }.map_err(|_| "load".to_string())?;
     let (start, call, free, stop) = unsafe {
@@ -774,19 +853,22 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
         free: host_free,
         stream: host_stream,
     });
-    let code = unsafe { start(fns.as_ref()) };
+    // The boxed table stays put when this value moves into the Arc below.
+    let mut keep = LibraryKeep { stop: None, library, fns, link };
+    let code = unsafe { start(keep.fns.as_ref()) };
     if code != 0 {
         return Err("load".into());
     }
+    keep.stop = stop;
+    let events = keep.link.events.clone();
     let loaded = LoadedPlugin {
         id: id.to_string(),
         commands,
+        events,
         tray,
         call,
         free,
-        keep: Arc::new(LibraryKeep { stop, library }),
-        fns,
-        link,
+        keep: Arc::new(keep),
     };
     let Some(host) = app.try_state::<PluginHost>() else {
         return Err("load".into());
@@ -1136,7 +1218,13 @@ unsafe extern "C" fn host_op(user: *mut c_void, op: *const c_char, payload: *con
         };
     }
     if op == "app:dependents" {
-        return write_out(out, &serde_json::json!([]));
+        let Some(host_id) = payload.get("hostId").and_then(|value| value.as_i64()).filter(|id| *id >= 0) else {
+            return 1;
+        };
+        return match dependent_names(&link.app, &link.id, host_id) {
+            Ok(names) => write_out(out, &serde_json::Value::Array(names.into_iter().map(serde_json::Value::String).collect())),
+            Err(()) => 1,
+        };
     }
     if op == "plugin:call" {
         let id = payload.get("id").and_then(|value| value.as_str()).unwrap_or("");
@@ -1203,9 +1291,79 @@ fn write_out(out: *mut *mut c_char, value: &serde_json::Value) -> i32 {
     0
 }
 
+thread_local! {
+    static DEPENDENT_DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+fn dependent_names(app: &AppHandle, caller: &str, host_id: i64) -> Result<Vec<String>, ()> {
+    let nested = DEPENDENT_DEPTH.with(|depth| {
+        if depth.get() > 0 {
+            true
+        } else {
+            depth.set(1);
+            false
+        }
+    });
+    if nested {
+        return Ok(Vec::new());
+    }
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            DEPENDENT_DEPTH.with(|depth| depth.set(0));
+        }
+    }
+    let _reset = Reset;
+    let Some(host) = app.try_state::<PluginHost>() else {
+        return Ok(Vec::new());
+    };
+    let probes = {
+        let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+        let mut probes = Vec::new();
+        for plugin in guard.iter() {
+            if plugin.id == caller {
+                continue;
+            }
+            let command = format!("{}.dependents", plugin.id);
+            if !plugin.commands.iter().any(|name| name == &command) {
+                continue;
+            }
+            probes.push((command, plugin.call, plugin.free, Arc::clone(&plugin.keep)));
+        }
+        probes
+    };
+    let body = serde_json::to_string(&serde_json::json!({ "hostId": host_id })).map_err(|_| ())?;
+    let mut names = Vec::new();
+    for (command, call, free, keep) in probes {
+        let _keep = keep;
+        let value = invoke_call(call, free, &command, &body).map_err(|_| ())?;
+        if !value.is_array() {
+            return Err(());
+        }
+        push_names(&mut names, &value);
+    }
+    Ok(names)
+}
+
+fn push_names(names: &mut Vec<String>, value: &serde_json::Value) {
+    let Some(items) = value.as_array() else { return };
+    for item in items {
+        let Some(name) = item.as_str().map(str::trim).filter(|name| !name.is_empty() && name.chars().count() <= 80) else {
+            continue;
+        };
+        if names.iter().any(|existing| existing == name) {
+            continue;
+        }
+        names.push(name.to_string());
+        if names.len() == 12 {
+            break;
+        }
+    }
+}
+
 unsafe extern "C" fn host_stream(user: *mut c_void, id: u64, kind: u8, data: *const u8, len: usize) -> i32 {
     let _ = user;
-    if data.is_null() && len > 0 {
+    if len > MAX_BYTES || (data.is_null() && len > 0) {
         return 1;
     }
     let bytes = if len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(data, len) } };
@@ -1494,15 +1652,82 @@ fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<(), String> {
     fs::write(dest.join("package.tar.gz"), bytes).map_err(|_| "storage".to_string())?;
     let decoder = flate2::read::GzDecoder::new(bytes);
     let mut archive = tar::Archive::new(decoder);
+    archive.set_preserve_permissions(false);
+    archive.set_preserve_mtime(false);
+    archive.set_unpack_xattrs(false);
+    let mut total = 0u64;
+    let mut count = 0u32;
     for entry in archive.entries().map_err(|_| "invalid_archive".to_string())? {
         let mut entry = entry.map_err(|_| "invalid_archive".to_string())?;
-        let path = entry.path().map_err(|_| "invalid_archive".to_string())?.into_owned();
-        if !safe_relative(&path) {
+        count += 1;
+        if count > 256 {
             return Err("invalid_archive".into());
         }
-        entry.unpack(dest.join(path)).map_err(|_| "invalid_archive".to_string())?;
+        let path = entry.path().map_err(|_| "invalid_archive".to_string())?.into_owned();
+        if path.as_os_str().len() > 4096 || !safe_relative(&path) {
+            return Err("invalid_archive".into());
+        }
+        let kind = entry.header().entry_type();
+        if kind == tar::EntryType::Directory {
+            place_entry(dest, &path, true)?;
+            continue;
+        }
+        // Links and special files can point outside dest. Plugin packages are regular files only.
+        if !matches!(kind, tar::EntryType::Regular | tar::EntryType::Continuous) {
+            return Err("invalid_archive".into());
+        }
+        let target = place_entry(dest, &path, false)?;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|_| "invalid_archive".to_string())?;
+        let remaining = (MAX_BYTES as u64).saturating_sub(total);
+        let mut limited = (&mut entry).take(remaining.saturating_add(1));
+        let copied = io::copy(&mut limited, &mut file).map_err(|_| "invalid_archive".to_string())?;
+        if copied > remaining {
+            return Err("invalid_archive".into());
+        }
+        total += copied;
     }
     Ok(())
+}
+
+fn place_entry(dest: &Path, rel: &Path, directory: bool) -> Result<PathBuf, String> {
+    let mut names = Vec::new();
+    for component in rel.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(name) => {
+                let name = name.to_str().filter(|item| !item.is_empty() && item.len() <= 255 && *item != "package.tar.gz").ok_or("invalid_archive")?;
+                names.push(name.to_string());
+            }
+            _ => return Err("invalid_archive".into()),
+        }
+    }
+    if names.is_empty() {
+        return Err("invalid_archive".into());
+    }
+    let mut cursor = dest.to_path_buf();
+    if !real_dir(&cursor) {
+        return Err("invalid_archive".into());
+    }
+    let last = names.len() - 1;
+    for (index, name) in names.iter().enumerate() {
+        cursor.push(name);
+        let is_dir = directory || index != last;
+        match fs::symlink_metadata(&cursor) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err("invalid_archive".into()),
+            Ok(meta) if is_dir && meta.is_dir() => {}
+            Ok(_) => return Err("invalid_archive".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && is_dir => {
+                fs::create_dir(&cursor).map_err(|_| "invalid_archive".to_string())?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err("invalid_archive".into()),
+        }
+    }
+    Ok(cursor)
+}
+
+fn real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir())
 }
 
 fn allowed_final_url(url: &str) -> bool {
@@ -1743,6 +1968,9 @@ mod tests {
         let ssh = std::fs::read_to_string(root.join("ssh/plugin.json")).unwrap();
         let ssh: serde_json::Value = serde_json::from_str(&ssh).unwrap();
         assert_eq!(super::read_package(&ssh, "macos").unwrap().tray, ["ssh.tray"]);
+        let docker = std::fs::read_to_string(root.join("docker/plugin.json")).unwrap();
+        let docker: serde_json::Value = serde_json::from_str(&docker).unwrap();
+        assert!(super::read_package(&docker, "macos").unwrap().commands.iter().any(|command| command == "docker.dependents"));
     }
 
     #[test]
@@ -1850,5 +2078,126 @@ mod tests {
         assert!(super::revealable(&root, outside.to_str().unwrap()).is_none());
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_file(&outside);
+    }
+
+    fn gzip_tar(build: impl FnOnce(&mut tar::Builder<Vec<u8>>)) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        build(&mut builder);
+        let raw = builder.into_inner().unwrap();
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut encoder, &raw).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn archive_entries_stay_inside_the_plugin_directory() {
+        let root = std::env::temp_dir().join(format!("pixo-tar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("plugin");
+        std::fs::create_dir_all(&dest).unwrap();
+        let plain = gzip_tar(|builder| {
+            let mut header = tar::Header::new_gnu();
+            let body = b"ui";
+            header.set_size(body.len() as u64);
+            header.set_cksum();
+            builder.append_data(&mut header, "ui.js", &body[..]).unwrap();
+        });
+        super::extract_tar_gz(&plain, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("ui.js")).unwrap(), b"ui");
+        assert!(dest.join("package.tar.gz").is_file());
+
+        let slipped = gzip_tar(|builder| {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_size(0);
+            builder.append_link(&mut header, "escape", "../outside").unwrap();
+        });
+        let linked = dest.join("again");
+        std::fs::create_dir_all(&linked).unwrap();
+        assert!(super::extract_tar_gz(&slipped, &linked).is_err());
+        assert!(std::fs::symlink_metadata(linked.join("escape")).is_err());
+
+        let escaped = gzip_bytes(&finished_tar("../evil.txt", b"no"));
+        let nested = dest.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        assert!(super::extract_tar_gz(&escaped, &nested).is_err());
+        assert!(!dest.join("evil.txt").exists());
+        assert!(!root.join("evil.txt").exists());
+
+        let replaced = dest.join("checksum");
+        std::fs::create_dir_all(&replaced).unwrap();
+        let spoof = gzip_bytes(&finished_tar("package.tar.gz", b"replaced"));
+        assert!(super::extract_tar_gz(&spoof, &replaced).is_err());
+        assert_eq!(std::fs::read(replaced.join("package.tar.gz")).unwrap(), spoof);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn finished_tar(name: &str, body: &[u8]) -> Vec<u8> {
+        let mut raw = tar_entry(name, body);
+        raw.extend_from_slice(&[0u8; 1024]);
+        raw
+    }
+
+    fn tar_entry(name: &str, body: &[u8]) -> Vec<u8> {
+        let mut header = [0u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        write_octal(&mut header[100..108], 0o644);
+        write_octal(&mut header[108..116], 0);
+        write_octal(&mut header[116..124], 0);
+        write_octal(&mut header[124..136], body.len() as u64);
+        write_octal(&mut header[136..148], 0);
+        header[148..156].fill(b' ');
+        header[156] = b'0';
+        header[257..262].copy_from_slice(b"ustar");
+        header[263..265].copy_from_slice(b"00");
+        let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
+        let checksum = format!("{sum:06o}\0 ");
+        header[148..156].copy_from_slice(checksum.as_bytes());
+        let mut entry = header.to_vec();
+        entry.extend_from_slice(body);
+        let pad = (512 - (body.len() % 512)) % 512;
+        entry.extend(std::iter::repeat_n(0, pad));
+        entry
+    }
+
+    fn write_octal(slot: &mut [u8], value: u64) {
+        let text = format!("{:0width$o}", value, width = slot.len() - 1);
+        slot[..text.len()].copy_from_slice(text.as_bytes());
+    }
+
+    fn gzip_bytes(raw: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut encoder, raw).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn replacing_a_plugin_tree_keeps_the_previous_copy_until_the_new_one_is_in_place() {
+        let root = std::env::temp_dir().join(format!("pixo-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("ssh");
+        let staging = root.join(".ssh.staging");
+        let backup = root.join(".ssh.backup");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join("old"), b"old").unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("new"), b"new").unwrap();
+        super::swap_in(&dest, &staging, &backup).unwrap();
+        assert_eq!(std::fs::read(dest.join("new")).unwrap(), b"new");
+        assert_eq!(std::fs::read(backup.join("old")).unwrap(), b"old");
+        assert!(!staging.exists());
+        super::restore_backup(&dest, &backup);
+        assert_eq!(std::fs::read(dest.join("old")).unwrap(), b"old");
+        assert!(!dest.join("new").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dependent_replies_keep_short_unique_names() {
+        let mut names = Vec::new();
+        super::push_names(&mut names, &serde_json::json!([" build ", "build", "", "x".repeat(81), "lab"]));
+        assert_eq!(names, ["build", "lab"]);
+        super::push_names(&mut names, &serde_json::json!({ "name": "nope" }));
+        assert_eq!(names, ["build", "lab"]);
     }
 }

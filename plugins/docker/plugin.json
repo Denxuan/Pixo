@@ -25,6 +25,7 @@
       { "command": "docker.endpoints_list", "title": "List endpoints" },
       { "command": "docker.endpoint_save", "title": "Save endpoint" },
       { "command": "docker.endpoint_delete", "title": "Delete endpoint" },
+      { "command": "docker.dependents", "title": "Dependents" },
       { "command": "docker.local_sockets", "title": "Local sockets" },
       { "command": "docker.contexts_preview", "title": "Preview contexts" },
       { "command": "docker.contexts_import", "title": "Import contexts" },
