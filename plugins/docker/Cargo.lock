@@ -880,6 +880,7 @@ dependencies = [
  "bollard",
  "futures-util",
  "keyring",
+ "pixo-hosts",
  "pixo-plugin-abi",
  "rusqlite",
  "serde",
@@ -889,6 +890,15 @@ dependencies = [
  "tokio",
  "windows",
  "zeroize",
+]
+
+[[package]]
+name = "pixo-hosts"
+version = "1.0.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1217,6 +1217,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
+name = "pixo-hosts"
+version = "1.0.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pixo-plugin-abi"
 version = "1.0.0"
 
@@ -1226,6 +1235,7 @@ version = "1.0.0"
 dependencies = [
  "hmac 0.12.1",
  "keyring",
+ "pixo-hosts",
  "pixo-plugin-abi",
  "rusqlite",
  "russh",

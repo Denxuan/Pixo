@@ -6,6 +6,8 @@ import type {
   DockerContextPreview,
   DockerEndpoint,
   DockerEndpointDraft,
+  DockerHost,
+  DockerHostDraft,
   DockerLogEvent,
   DockerPullEvent,
   DockerSocket,
@@ -84,6 +86,9 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 export const dockerStatus = () => call<DockerStatus>("docker_status");
 export const dockerSetEnabled = (enabled: boolean) => call<DockerStatus>("docker_set_enabled", { enabled });
 export const dockerSetImageUpdates = (enabled: boolean) => call<DockerStatus>("docker_set_image_updates", { enabled });
+export const dockerHosts = () => call<DockerHost[]>("docker_hosts");
+export const dockerSaveHost = (host: DockerHostDraft) => call<DockerHost>("docker_host_save", { host });
+export const dockerDeleteHost = (id: number) => call<void>("docker_host_delete", { id });
 export const dockerEndpoints = () => call<DockerEndpoint[]>("docker_endpoints_list");
 export const dockerSaveEndpoint = (endpoint: DockerEndpointDraft) => call<DockerEndpoint>("docker_endpoint_save", { endpoint });
 export const dockerDeleteEndpoint = (id: number) => call<void>("docker_endpoint_delete", { id });

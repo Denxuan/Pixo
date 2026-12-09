@@ -1,6 +1,40 @@
-import type { SshSessionEvent } from "@/types/ssh";
-
 export type DockerKind = "local" | "ssh";
+
+export type DockerHostAuth = "password" | "key" | "agent";
+
+export type DockerHost = {
+  id: number;
+  name: string;
+  groupName: string | null;
+  host: string;
+  port: number;
+  username: string;
+  auth: DockerHostAuth;
+  keyPath: string | null;
+  remember: boolean;
+  startDir: string | null;
+  term: string;
+  sortOrder: number;
+  jumps: number[];
+  agentForward: boolean;
+  lastUsedAt: number;
+};
+
+export type DockerHostDraft = {
+  id?: number;
+  name: string;
+  groupName?: string | null;
+  host: string;
+  port: number;
+  username: string;
+  auth: DockerHostAuth;
+  keyPath?: string | null;
+  remember?: boolean;
+  startDir?: string | null;
+  term?: string | null;
+  jumps?: number[];
+  agentForward?: boolean;
+};
 
 export type DockerStatus = {
   enabled: boolean;
@@ -163,8 +197,34 @@ export type ContainerListing = {
   entries: ContainerFile[];
 };
 
+export type DockerHostKeyEvent = {
+  type: "hostkey";
+  status: "unknown" | "changed";
+  algorithm: string;
+  fingerprint: string;
+  previous?: string;
+  source?: string;
+  revoked?: boolean;
+};
+
+export type DockerPromptEvent = {
+  type: "prompt";
+  promptId: number;
+  kind: "password" | "passphrase" | "keyboard";
+  canRemember?: boolean;
+  remember?: boolean;
+  hostName?: string;
+  title?: string;
+  instructions?: string;
+  label?: string;
+  echo?: boolean;
+};
+
 export type DockerConnectEvent =
-  | Exclude<SshSessionEvent, { type: "ready" | "cwd" }>
+  | { type: "state"; state: "connecting" | "verifying" | "authenticating" | "ready" }
+  | DockerHostKeyEvent
+  | DockerPromptEvent
+  | { type: "notice"; code: string; params?: Record<string, unknown> }
   | { type: "ready"; summary: EngineSummary }
   | { type: "closed"; code: string; params?: Record<string, unknown> };
 

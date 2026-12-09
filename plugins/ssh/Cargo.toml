@@ -10,6 +10,7 @@ name = "pixo_ssh"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+pixo-hosts = { path = "../hosts" }
 pixo-plugin-abi = { path = "../abi" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

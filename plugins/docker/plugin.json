@@ -22,6 +22,9 @@
       { "command": "docker.status", "title": "Status" },
       { "command": "docker.set_enabled", "title": "Set enabled" },
       { "command": "docker.set_image_updates", "title": "Set image updates" },
+      { "command": "docker.hosts", "title": "List hosts" },
+      { "command": "docker.host_save", "title": "Save host" },
+      { "command": "docker.host_delete", "title": "Delete host" },
       { "command": "docker.endpoints_list", "title": "List endpoints" },
       { "command": "docker.endpoint_save", "title": "Save endpoint" },
       { "command": "docker.endpoint_delete", "title": "Delete endpoint" },
@@ -80,6 +83,6 @@
       { "command": "docker.tray", "title": "Tray" }
     ],
     "menus": { "tray": [{ "command": "docker.tray" }] },
-    "events": ["docker.enabled", "docker.endpoints", "docker.links"]
+    "events": ["docker.enabled", "docker.endpoints", "docker.hosts", "docker.links"]
   }
 }

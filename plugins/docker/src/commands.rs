@@ -12,6 +12,12 @@ pub fn dispatch(state: &DockerState, command: &str, payload: &Value) -> Result<V
         "docker.status" => ok(state.status()?),
         "docker.set_enabled" => ok(state.set_enabled(bool_arg(payload, "enabled")?)?),
         "docker.set_image_updates" => ok(state.set_image_updates(bool_arg(payload, "enabled")?)?),
+        "docker.hosts" => ok(state.shared_hosts()?),
+        "docker.host_save" => ok(state.save_shared_host(json_arg(payload, "host")?)?),
+        "docker.host_delete" => {
+            state.delete_shared_host(i64_arg(payload, "id")?)?;
+            Ok(Value::Null)
+        }
         "docker.endpoints_list" => ok(state.list()?),
         "docker.endpoint_save" => ok(state.save(json_arg(payload, "endpoint")?)?),
         "docker.endpoint_delete" => {

@@ -10,22 +10,13 @@ export type PixoExternals = {
   ToolState: typeof import("@/components/ToolState").default;
   SettingGroup: typeof import("@/components/SettingGroup").SettingGroup;
   SettingRow: typeof import("@/components/SettingGroup").SettingRow;
-  HostSplit: typeof import("@/components/ssh/HostSplit").default;
-  HostForm: typeof import("@/components/ssh/HostForm").default;
-  SessionPrompt: typeof import("@/components/ssh/SessionPrompt").default;
-  SshRequestError: typeof import("@/api/ssh").SshRequestError;
   invoke: <T>(command: string, payload?: Record<string, unknown>) => Promise<T>;
   listen: (event: string, handler: (payload: unknown) => void) => Promise<() => void>;
   openUrl: (url: string) => Promise<void>;
   revealItemInDir: (path: string) => Promise<void>;
   useSettingsStore: typeof import("@/stores/settings").useSettingsStore;
-  useSshAppearanceStore: typeof import("@/stores/sshAppearance").useSshAppearanceStore;
   isDarkTheme: typeof import("@/utils/theme").isDarkTheme;
   inkFrameStyle: typeof import("@/utils/theme").inkFrameStyle;
-  resolvePalette: typeof import("@/utils/sshAppearance").resolvePalette;
-  toTerminalTheme: typeof import("@/utils/sshAppearance").toTerminalTheme;
-  terminalFontFamily: typeof import("@/utils/sshAppearance").terminalFontFamily;
-  terminalBytes: typeof import("@/utils/sshMessage").terminalBytes;
 };
 
 export function externals(): PixoExternals {

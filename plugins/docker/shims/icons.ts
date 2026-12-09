@@ -19,7 +19,6 @@ export const FolderOpenOutlined = icon("FolderOpenOutlined");
 export const FolderOutlined = icon("FolderOutlined");
 export const ImportOutlined = icon("ImportOutlined");
 export const InfoCircleOutlined = icon("InfoCircleOutlined");
-export const KeyOutlined = icon("KeyOutlined");
 export const LinkOutlined = icon("LinkOutlined");
 export const PlayCircleOutlined = icon("PlayCircleOutlined");
 export const PlusOutlined = icon("PlusOutlined");

@@ -1,22 +1,21 @@
 import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerRenew, dockerSetEnabled, dockerStatus, dockerSummary } from "@plugins/docker/ui/api";
-import { SshRequestError, sshHosts, sshStatus } from "@/api/ssh";
+import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerHosts, dockerRenew, dockerSetEnabled, dockerStatus, dockerSummary } from "@plugins/docker/ui/api";
+import { sshStatus } from "@plugins/docker/shims/ssh";
 import Page from "@/components/Page";
 import ToolState from "@/components/ToolState";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import ConnectPrompt, { type DockerDecision } from "@plugins/docker/ui/components/ConnectPrompt";
 import EndpointForm from "@plugins/docker/ui/components/EndpointForm";
 import EndpointList from "@plugins/docker/ui/components/EndpointList";
+import EndpointSplit from "@plugins/docker/ui/components/EndpointSplit";
 import ImportContexts from "@plugins/docker/ui/components/ImportContexts";
 import ResourcePanel from "@plugins/docker/ui/components/ResourcePanel";
-import HostSplit from "@/components/ssh/HostSplit";
 import DockerSettingsPage from "@plugins/docker/ui/pages/DockerSettings";
 import { confirmToolChange } from "@/utils/toolToggle";
 import { dockerToggle } from "@plugins/docker/ui/toggle";
-import SessionPrompt, { type SshDecision } from "@/components/ssh/SessionPrompt";
-import type { DockerConnectEvent, DockerEndpoint, EngineSummary } from "@plugins/docker/ui/types";
-import type { SshHost, SshSessionEvent } from "@/types/ssh";
+import type { DockerConnectEvent, DockerEndpoint, DockerHost, EngineSummary } from "@plugins/docker/ui/types";
 import { isDesktop } from "@/utils/desktop";
 import { dockerErrorText } from "@plugins/docker/ui/message";
 
@@ -25,7 +24,7 @@ export default function DockerPage() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [imageUpdates, setImageUpdates] = useState(false);
   const [endpoints, setEndpoints] = useState<DockerEndpoint[]>([]);
-  const [hosts, setHosts] = useState<SshHost[]>([]);
+  const [hosts, setHosts] = useState<DockerHost[]>([]);
   const [sshEnabled, setSshEnabled] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [connectedId, setConnectedId] = useState<number | null>(null);
@@ -33,7 +32,7 @@ export default function DockerPage() {
   const [phase, setPhase] = useState("");
   const [summary, setSummary] = useState<EngineSummary | null>(null);
   const [error, setError] = useState("");
-  const [decision, setDecision] = useState<SshDecision | null>(null);
+  const [decision, setDecision] = useState<DockerDecision | null>(null);
   const [editing, setEditing] = useState<DockerEndpoint | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -60,18 +59,17 @@ export default function DockerPage() {
   phaseRef.current = phase;
 
   const reload = useCallback(async () => {
-    const [status, listed, ssh] = await Promise.all([
+    const [status, listed, hosts, sshEnabled] = await Promise.all([
       dockerStatus(),
       dockerEndpoints(),
-      sshStatus()
-        .then(async (current) => ({ enabled: current.enabled, hosts: current.enabled ? await sshHosts() : [] }))
-        .catch(() => ({ enabled: false, hosts: [] as SshHost[] })),
+      dockerHosts().catch(() => [] as DockerHost[]),
+      sshStatus().then((current) => current.enabled).catch(() => false),
     ]);
     setEnabled(status.enabled);
     setImageUpdates(status.imageUpdates);
     setEndpoints(listed);
-    setSshEnabled(ssh.enabled);
-    setHosts(ssh.hosts);
+    setSshEnabled(sshEnabled);
+    setHosts(hosts);
   }, []);
 
   useEffect(() => {
@@ -84,6 +82,24 @@ export default function DockerPage() {
       if (caught instanceof DockerRequestError) setError(dockerErrorText(t, caught));
     });
   }, [reload, t]);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let disposed = false;
+    const stops: Array<() => void> = [];
+    for (const name of ["docker://hosts", "ssh://hosts"]) {
+      void listen(name, () => {
+        void reload();
+      }).then((unlisten) => {
+        if (disposed) unlisten();
+        else stops.push(unlisten);
+      });
+    }
+    return () => {
+      disposed = true;
+      stops.forEach((stop) => stop());
+    };
+  }, [reload]);
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -206,7 +222,7 @@ export default function DockerPage() {
       if (event.type === "hostkey" || event.type === "prompt") {
         prompting.current = true;
         const host = hosts.find((item) => item.id === endpoint.sshHostId);
-        setDecision({ sessionId: gate.id, hostName: host?.name || endpoint.name, event: event as Extract<SshSessionEvent, { type: "hostkey" | "prompt" }> });
+        setDecision({ sessionId: gate.id, hostName: host?.name || endpoint.name, event });
       }
     };
     events.onmessage = (event) => {
@@ -327,7 +343,7 @@ export default function DockerPage() {
   return (
     <div className="flex h-full min-h-0 w-full flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
-      <HostSplit
+      <EndpointSplit
         storageKey="pixo-docker-endpoint-pane"
         labelKey="zdx.label.docker.resizeEndpoints"
         start={(
@@ -399,7 +415,7 @@ export default function DockerPage() {
         sshEnabled={sshEnabled}
         onClose={() => setFormOpen(false)}
         onSaved={() => { setFormOpen(false); void reload(); }}
-        onHostSaved={(host) => setHosts((rows) => [...rows.filter((item) => item.id !== host.id), host])}
+        onHostsChanged={() => { void reload(); }}
       />
       <ImportContexts open={importOpen} onClose={() => setImportOpen(false)} onImported={() => { setImportOpen(false); void reload(); }} />
       <Drawer title={t("zdx.label.system.docker")} open={settingsOpen} onClose={() => setSettingsOpen(false)} width={480} destroyOnHidden>
@@ -414,31 +430,17 @@ export default function DockerPage() {
           <DockerSettingsPage onImageUpdates={setImageUpdates} />
         </Flex>
       </Drawer>
-      <SessionPrompt
+      <ConnectPrompt
         decision={decision}
         onDone={() => { prompting.current = false; setDecision(null); }}
-        onHostKey={async (sessionId, accept) => {
-          try {
-            await dockerHostKeyDecide(sessionId, accept);
-          } catch (caught) {
-            if (caught instanceof DockerRequestError) throw new SshRequestError(caught.code, caught.params);
-            throw caught;
-          }
-        }}
-        onAnswer={async (sessionId, promptId, secret, remember, cancel) => {
-          try {
-            await dockerAnswer(sessionId, promptId, secret, remember, cancel);
-          } catch (caught) {
-            if (caught instanceof DockerRequestError) throw new SshRequestError(caught.code, caught.params);
-            throw caught;
-          }
-        }}
+        onHostKey={dockerHostKeyDecide}
+        onAnswer={dockerAnswer}
       />
     </div>
   );
 }
 
-function containerHost(endpoint: DockerEndpoint, hosts: SshHost[]): string {
+function containerHost(endpoint: DockerEndpoint, hosts: DockerHost[]): string {
   if (endpoint.kind === "ssh") return hosts.find((item) => item.id === endpoint.sshHostId)?.host ?? "";
   return "127.0.0.1";
 }

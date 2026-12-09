@@ -1,3 +1,5 @@
+import { listen } from "@tauri-apps/api/event";
+
 import { SshRequestError, sshAnswer, sshDeleteHost, sshDisconnect, sshHostKeyDecide, sshHosts, sshSetEnabled, sshStatus } from "@/api/ssh";
 import Page from "@/components/Page";
 import ToolState from "@/components/ToolState";
@@ -73,6 +75,22 @@ export default function SshPage() {
       if (caught instanceof SshRequestError) setError(sshErrorText(t, caught));
     }
   }, [t]);
+
+  useEffect(() => {
+    if (!desktop || !enabled) return;
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void listen("docker://hosts", () => {
+      void loadHosts();
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, [desktop, enabled, loadHosts]);
 
   useEffect(() => {
     if (!desktop) return;

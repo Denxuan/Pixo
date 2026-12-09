@@ -1,8 +1,6 @@
 import { DockerRequestError, dockerSaveEndpoint, dockerSockets } from "@plugins/docker/ui/api";
-import { sshStatus } from "@/api/ssh";
-import HostForm from "@/components/ssh/HostForm";
-import type { SshHost } from "@/types/ssh";
-import type { DockerEndpoint, DockerEndpointDraft, DockerKind, DockerSocket } from "@plugins/docker/ui/types";
+import DockerHostForm from "@plugins/docker/ui/components/DockerHostForm";
+import type { DockerEndpoint, DockerEndpointDraft, DockerHost, DockerKind, DockerSocket } from "@plugins/docker/ui/types";
 import { dockerErrorText } from "@plugins/docker/ui/message";
 
 const REMOTE_SOCKETS = ["/var/run/docker.sock", "/run/podman/podman.sock", "/run/user/1000/podman/podman.sock"];
@@ -22,15 +20,15 @@ export default function EndpointForm({
   sshEnabled,
   onClose,
   onSaved,
-  onHostSaved,
+  onHostsChanged,
 }: {
   open: boolean;
   endpoint: DockerEndpoint | null;
-  sshHosts: SshHost[];
+  sshHosts: DockerHost[];
   sshEnabled: boolean;
   onClose: () => void;
   onSaved: () => void;
-  onHostSaved: (host: SshHost) => void;
+  onHostsChanged: () => void;
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
@@ -39,15 +37,9 @@ export default function EndpointForm({
   const [error, setError] = useState("");
   const [sockets, setSockets] = useState<DockerSocket[]>([]);
   const [hostOpen, setHostOpen] = useState(false);
-  const [hostMenu, setHostMenu] = useState(false);
-  const [keyringAvailable, setKeyringAvailable] = useState(false);
-  const [agentAvailable, setAgentAvailable] = useState(false);
+  const [editingHost, setEditingHost] = useState<DockerHost | null>(null);
   const kind = Form.useWatch("kind", form) ?? "local";
-
-  useEffect(() => {
-    if (open) return;
-    setHostOpen(false);
-  }, [open]);
+  const sshHostId = Form.useWatch("sshHostId", form);
 
   useEffect(() => {
     if (!open) return;
@@ -85,14 +77,6 @@ export default function EndpointForm({
     } finally {
       setBusy(false);
     }
-  }
-
-  function openHostForm() {
-    void sshStatus().then((status) => {
-      setKeyringAvailable(status.keyringAvailable);
-      setAgentAvailable(status.agentAvailable);
-    }).catch(() => undefined);
-    setHostOpen(true);
   }
 
   return (
@@ -139,49 +123,52 @@ export default function EndpointForm({
           <>
             {!sshEnabled && <Alert type="warning" showIcon message={t("zdx.text.docker.sshOff")} />}
             {sshHosts.length === 0 && <Alert type="info" showIcon message={t("zdx.text.docker.sshRequired")} />}
-            <Form.Item label={t("zdx.label.docker.sshHost")} required>
-              <Space.Compact block>
-                <Form.Item name="sshHostId" noStyle rules={[{ required: true, message: t("zdx.text.ssh.required") }]}>
-                  <Select
-                    className="min-w-0 flex-1"
-                    showSearch
-                    optionFilterProp="label"
-                    placeholder={t("zdx.placeholder.docker.sshHost")}
-                    disabled={!sshEnabled}
-                    open={hostMenu}
-                    options={sshHosts.map((host) => ({ value: host.id, label: `${host.name} (${host.username}@${host.host})` }))}
-                    onOpenChange={setHostMenu}
-                    popupRender={(menu) => (
-                      <>
-                        {menu}
-                        <Button
-                          htmlType="button"
-                          type="text"
-                          block
-                          className="mt-1 justify-start"
-                          icon={<PlusOutlined />}
-                          disabled={!sshEnabled}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => {
-                            setHostMenu(false);
-                            openHostForm();
-                          }}
-                        >
-                          {t("zdx.label.ssh.newHost")}
-                        </Button>
-                      </>
-                    )}
-                  />
-                </Form.Item>
-                <Button
-                  htmlType="button"
-                  aria-label={t("zdx.label.ssh.newHost")}
-                  icon={<PlusOutlined />}
-                  disabled={!sshEnabled}
-                  onClick={openHostForm}
-                />
-              </Space.Compact>
+            <Form.Item name="sshHostId" label={t("zdx.label.docker.sshHost")} rules={[{ required: true, message: t("zdx.text.docker.chooseSshHost") }]}>
+              <Select
+                showSearch
+                optionFilterProp="label"
+                placeholder={t("zdx.placeholder.docker.sshHost")}
+                disabled={sshHosts.length === 0}
+                options={sshHosts.map((item) => ({ value: item.id, label: `${item.name} (${item.username}@${item.host})` }))}
+              />
             </Form.Item>
+            <Space>
+              <Button
+                htmlType="button"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditingHost(null);
+                  setHostOpen(true);
+                }}
+              >
+                {t("zdx.label.docker.newHost")}
+              </Button>
+              <Button
+                htmlType="button"
+                disabled={sshHostId == null}
+                onClick={() => {
+                  setEditingHost(sshHosts.find((item) => item.id === sshHostId) ?? null);
+                  setHostOpen(true);
+                }}
+              >
+                {t("zdx.label.docker.editHost")}
+              </Button>
+            </Space>
+            <DockerHostForm
+              open={hostOpen}
+              host={editingHost}
+              onClose={() => setHostOpen(false)}
+              onSaved={(saved) => {
+                setHostOpen(false);
+                form.setFieldValue("sshHostId", saved.id);
+                onHostsChanged();
+              }}
+              onDeleted={() => {
+                setHostOpen(false);
+                form.setFieldValue("sshHostId", undefined);
+                onHostsChanged();
+              }}
+            />
             <Form.Item name="remoteSocket" label={t("zdx.label.docker.remoteSocket")} extra={t("zdx.text.docker.remoteSocketHelp")}>
               <AutoComplete options={REMOTE_SOCKETS.map((value) => ({ value }))} placeholder={t("zdx.placeholder.docker.remoteSocket")} />
             </Form.Item>
@@ -189,19 +176,6 @@ export default function EndpointForm({
         )}
         {error && <Alert type="error" showIcon message={error} />}
       </Form>
-      <HostForm
-        host={null}
-        hosts={sshHosts}
-        open={hostOpen}
-        zIndex={1200}
-        keyringAvailable={keyringAvailable}
-        agentAvailable={agentAvailable}
-        onClose={() => setHostOpen(false)}
-        onSaved={(host) => {
-          onHostSaved(host);
-          form.setFieldValue("sshHostId", host.id);
-        }}
-      />
     </Modal>
   );
 }

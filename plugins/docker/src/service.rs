@@ -78,6 +78,7 @@ impl Drop for RunningTask {
 
 struct Inner {
     store: Mutex<Store>,
+    hosts: Mutex<pixo_hosts::Catalog>,
     links: Mutex<HashMap<u64, LinkControl>>,
     clients: Mutex<HashMap<i64, ClientSlot>>,
     tasks: Mutex<HashMap<u64, RunningTask>>,
@@ -113,6 +114,7 @@ pub fn initialize(dir: std::path::PathBuf) -> Result<DockerState, DockerError> {
     Ok(DockerState {
         inner: Arc::new(Inner {
             store: Mutex::new(store),
+            hosts: Mutex::new(shared_hosts(&dir)?),
             links: Mutex::new(HashMap::new()),
             clients: Mutex::new(HashMap::new()),
             tasks: Mutex::new(HashMap::new()),
@@ -133,6 +135,30 @@ impl DockerState {
 
     pub fn link_count(&self) -> usize {
         lock(&self.inner.links).len()
+    }
+
+    pub fn shared_hosts(&self) -> Result<Vec<pixo_hosts::Host>, DockerError> {
+        lock(&self.inner.hosts).list().map_err(host_err)
+    }
+
+    pub fn save_shared_host(&self, draft: pixo_hosts::HostDraft) -> Result<pixo_hosts::Host, DockerError> {
+        let host = pixo_hosts::prepare(draft).map_err(DockerError::new)?;
+        let saved = lock(&self.inner.hosts).save(&host, now_ms()).map_err(host_err)?;
+        crate::host::emit("hosts", &json!(null));
+        Ok(saved)
+    }
+
+    pub fn delete_shared_host(&self, id: i64) -> Result<(), DockerError> {
+        let names = self.endpoint_names_for_host(id);
+        if !names.is_empty() {
+            return Err(DockerError::with_params(
+                "endpoint_in_use",
+                json!({ "endpoints": names.join("、") }),
+            ));
+        }
+        lock(&self.inner.hosts).delete(id, false).map_err(host_err)?;
+        crate::host::emit("hosts", &json!(null));
+        Ok(())
     }
 
     pub fn endpoint_names_for_host(&self, host_id: i64) -> Vec<String> {
@@ -1741,7 +1767,7 @@ impl DockerState {
 
     fn ensure_ssh_host(&self, host_id: i64) -> Result<(), DockerError> {
         sshlink::enabled()?;
-        if sshlink::hosts().iter().any(|(id, _, _, _)| *id == host_id) {
+        if self.ssh_host_keys().iter().any(|(id, _, _, _)| *id == host_id) {
             Ok(())
         } else {
             Err(DockerError::new("ssh_disabled"))
@@ -1749,8 +1775,31 @@ impl DockerState {
     }
 
     fn ssh_host_keys(&self) -> Vec<(i64, String, String, u16)> {
-        sshlink::hosts()
+        self.shared_hosts()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|host| (host.id, host.username, host.host, host.port))
+            .collect()
     }
+}
+
+fn shared_hosts(dir: &Path) -> Result<pixo_hosts::Catalog, DockerError> {
+    pixo_hosts::open_shared(dir).map_err(host_err)
+}
+
+fn host_err(error: pixo_hosts::Error) -> DockerError {
+    if error.params.as_object().is_some_and(|params| !params.is_empty()) {
+        DockerError::with_params(error.code, error.params)
+    } else {
+        DockerError::new(error.code)
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 async fn open_and_store(

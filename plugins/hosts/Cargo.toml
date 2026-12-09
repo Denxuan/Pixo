@@ -1,0 +1,11 @@
+[package]
+name = "pixo-hosts"
+version = "1.0.0"
+edition = "2024"
+description = "Shared host catalog for Pixo plugins"
+publish = false
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

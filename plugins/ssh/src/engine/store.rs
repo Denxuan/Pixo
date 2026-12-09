@@ -1,10 +1,9 @@
-use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::error::SshError;
-use super::model::{Host, NormalizedHost, auth_from_db, auth_to_db};
+use super::model::{Host, NormalizedHost};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS ssh_hosts (
@@ -50,7 +49,7 @@ CREATE TABLE IF NOT EXISTS ssh_snippets (
 const FORWARDS: &str = "
 CREATE TABLE IF NOT EXISTS ssh_forwards (
   id INTEGER PRIMARY KEY,
-  host_id INTEGER NOT NULL REFERENCES ssh_hosts(id) ON DELETE CASCADE,
+  host_id INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('local', 'remote', 'dynamic')),
   listen_port INTEGER NOT NULL,
   target_host TEXT NOT NULL,
@@ -61,6 +60,7 @@ CREATE TABLE IF NOT EXISTS ssh_forwards (
 
 pub struct Store {
     conn: Connection,
+    hosts: pixo_hosts::Catalog,
 }
 
 impl Store {
@@ -104,7 +104,10 @@ impl Store {
         conn.execute_batch(FORWARDS).map_err(storage)?;
         conn.pragma_update(None, "user_version", 6)
             .map_err(storage)?;
-        Ok(Self { conn })
+        drop_forward_foreign_key(&conn).map_err(storage)?;
+        let hosts = pixo_hosts::Catalog::open(&catalog_path(path)).map_err(host_err)?;
+        hosts.adopt_connection(&conn).map_err(host_err)?;
+        Ok(Self { conn, hosts })
     }
 
     pub fn enabled(&self) -> Result<bool, SshError> {
@@ -123,272 +126,35 @@ impl Store {
     }
 
     pub fn list(&self) -> Result<Vec<Host>, SshError> {
-        let mut statement = self
-            .conn
-            .prepare(
-                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, last_used_at
-                 FROM ssh_hosts
-                 ORDER BY group_name IS NOT NULL, group_name, sort_order, id",
-            )
-            .map_err(storage)?;
-        let rows = statement.query_map([], row_to_host).map_err(storage)?;
-        let hosts = rows.collect::<Result<Vec<_>, _>>().map_err(storage)?;
-        self.attach_jumps(hosts)
+        self.hosts.list().map_err(host_err)
     }
 
     pub fn get(&self, id: i64) -> Result<Host, SshError> {
-        self.conn
-            .query_row(
-                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, last_used_at
-                 FROM ssh_hosts WHERE id = ?1",
-                params![id],
-                row_to_host,
-            )
-            .optional()
-            .map_err(storage)?
-            .ok_or_else(|| SshError::new("not_found"))
-            .and_then(|host| self.attach_jumps(vec![host]).map(|mut hosts| hosts.remove(0)))
+        self.hosts.get(id).map_err(host_err)
     }
 
     pub fn touch_used(&self, id: i64, now: i64) -> Result<(), SshError> {
-        let changed = self
-            .conn
-            .execute(
-                "UPDATE ssh_hosts SET last_used_at = ?1 WHERE id = ?2",
-                params![now, id],
-            )
-            .map_err(storage)?;
-        if changed == 0 {
-            return Err(SshError::new("not_found"));
-        }
-        Ok(())
+        self.hosts.touch_used(id, now).map_err(host_err)
     }
 
     pub fn save(&self, host: &NormalizedHost, now: i64) -> Result<Host, SshError> {
-        self.conn
-            .execute_batch("BEGIN IMMEDIATE")
-            .map_err(storage)?;
-        let saved = self.save_in_transaction(host, now);
-        if saved.is_ok() {
-            self.conn.execute_batch("COMMIT").map_err(storage)?;
-        } else {
-            let _ = self.conn.execute_batch("ROLLBACK");
-        }
-        saved
-    }
-
-    fn save_in_transaction(&self, host: &NormalizedHost, now: i64) -> Result<Host, SshError> {
-        let auth = auth_to_db(host.auth);
-        if let Some(id) = host.id {
-            let changed = self
-                .conn
-                .execute(
-                    "UPDATE ssh_hosts
-                     SET name = ?1, group_name = ?2, host = ?3, port = ?4, username = ?5,
-                         auth = ?6, key_path = ?7, remember = ?8, start_dir = ?9, term = ?10,
-                         agent_forward = ?11, updated_at = ?12
-                     WHERE id = ?13",
-                    params![
-                        host.name,
-                        host.group_name,
-                        host.host,
-                        host.port,
-                        host.username,
-                        auth,
-                        host.key_path,
-                        host.remember,
-                        host.start_dir,
-                        host.term,
-                        host.agent_forward,
-                        now,
-                        id,
-                    ],
-                )
-                .map_err(storage)?;
-            if changed == 0 {
-                return Err(SshError::new("not_found"));
-            }
-            self.replace_jumps(id, &host.jumps)?;
-            return self.get(id);
-        }
-        let sort_order: i64 = self
-            .conn
-            .query_row(
-                "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM ssh_hosts",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(storage)?;
-        self.conn
-            .execute(
-                "INSERT INTO ssh_hosts
-                 (name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
-                params![
-                    host.name,
-                    host.group_name,
-                    host.host,
-                    host.port,
-                    host.username,
-                    auth,
-                    host.key_path,
-                    host.remember,
-                    host.start_dir,
-                    host.term,
-                    sort_order,
-                    host.agent_forward,
-                    now,
-                ],
-            )
-            .map_err(storage)?;
-        let id = self.conn.last_insert_rowid();
-        self.replace_jumps(id, &host.jumps)?;
-        self.get(id)
+        self.hosts.save(host, now).map_err(host_err)
     }
 
     pub fn delete(&self, id: i64, detach: bool) -> Result<(), SshError> {
-        let names = self.dependent_names(id)?;
-        if !names.is_empty() && !detach {
-            return Err(SshError::with_params(
-                "jump_in_use",
-                serde_json::json!({ "hosts": names.join("、") }),
-            ));
-        }
+        self.hosts.delete(id, detach).map_err(host_err)?;
         self.conn
-            .execute_batch("BEGIN IMMEDIATE")
+            .execute("DELETE FROM ssh_forwards WHERE host_id = ?1", params![id])
             .map_err(storage)?;
-        let deleted = (|| {
-            self.conn
-                .execute(
-                    "DELETE FROM ssh_jumps WHERE host_id = ?1 OR jump_id = ?1",
-                    params![id],
-                )
-                .map_err(storage)?;
-            let changed = self
-                .conn
-                .execute("DELETE FROM ssh_hosts WHERE id = ?1", params![id])
-                .map_err(storage)?;
-            if changed == 0 {
-                return Err(SshError::new("not_found"));
-            }
-            Ok(())
-        })();
-        if deleted.is_ok() {
-            self.conn.execute_batch("COMMIT").map_err(storage)?;
-        } else {
-            let _ = self.conn.execute_batch("ROLLBACK");
-        }
-        deleted
+        Ok(())
     }
 
     pub fn set_remember(&self, id: i64, remember: bool, now: i64) -> Result<(), SshError> {
-        let changed = self
-            .conn
-            .execute(
-                "UPDATE ssh_hosts SET remember = ?1, updated_at = ?2 WHERE id = ?3",
-                params![remember, now, id],
-            )
-            .map_err(storage)?;
-        if changed == 0 {
-            return Err(SshError::new("not_found"));
-        }
-        Ok(())
-    }
-
-    fn attach_jumps(&self, mut hosts: Vec<Host>) -> Result<Vec<Host>, SshError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT host_id, jump_id FROM ssh_jumps ORDER BY host_id, position")
-            .map_err(storage)?;
-        let rows = statement
-            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))
-            .map_err(storage)?;
-        let mut jumps = HashMap::<i64, Vec<i64>>::new();
-        for row in rows {
-            let (host_id, jump_id) = row.map_err(storage)?;
-            jumps.entry(host_id).or_default().push(jump_id);
-        }
-        for host in &mut hosts {
-            host.jumps = jumps.remove(&host.id).unwrap_or_default();
-        }
-        Ok(hosts)
-    }
-
-    fn replace_jumps(&self, host_id: i64, jumps: &[i64]) -> Result<(), SshError> {
-        self.ensure_jumps(host_id, jumps)?;
-        self.conn
-            .execute("DELETE FROM ssh_jumps WHERE host_id = ?1", params![host_id])
-            .map_err(storage)?;
-        for (position, jump_id) in jumps.iter().enumerate() {
-            self.conn
-                .execute(
-                    "INSERT INTO ssh_jumps (host_id, position, jump_id) VALUES (?1, ?2, ?3)",
-                    params![host_id, position as i64, jump_id],
-                )
-                .map_err(storage)?;
-        }
-        Ok(())
-    }
-
-    fn ensure_jumps(&self, host_id: i64, jumps: &[i64]) -> Result<(), SshError> {
-        for jump_id in jumps {
-            let exists: i64 = self
-                .conn
-                .query_row(
-                    "SELECT COUNT(*) FROM ssh_hosts WHERE id = ?1",
-                    params![jump_id],
-                    |row| row.get(0),
-                )
-                .map_err(storage)?;
-            if exists == 0 {
-                return Err(SshError::new("invalid_input"));
-            }
-        }
-        if jumps.is_empty() {
-            return Ok(());
-        }
-        let mut edges = HashMap::<i64, Vec<i64>>::new();
-        let mut statement = self
-            .conn
-            .prepare("SELECT host_id, jump_id FROM ssh_jumps ORDER BY position")
-            .map_err(storage)?;
-        let rows = statement
-            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))
-            .map_err(storage)?;
-        for row in rows {
-            let (from, to) = row.map_err(storage)?;
-            if from != host_id {
-                edges.entry(from).or_default().push(to);
-            }
-        }
-        edges.insert(host_id, jumps.to_vec());
-        let mut pending = jumps.to_vec();
-        let mut seen = HashSet::new();
-        while let Some(current) = pending.pop() {
-            if current == host_id {
-                return Err(SshError::new("jump_cycle"));
-            }
-            if !seen.insert(current) {
-                continue;
-            }
-            if let Some(next) = edges.get(&current) {
-                pending.extend(next.iter().copied());
-            }
-        }
-        Ok(())
+        self.hosts.set_remember(id, remember, now).map_err(host_err)
     }
 
     pub fn dependent_names(&self, id: i64) -> Result<Vec<String>, SshError> {
-        let mut statement = self
-            .conn
-            .prepare(
-                "SELECT h.name FROM ssh_jumps j JOIN ssh_hosts h ON h.id = j.host_id WHERE j.jump_id = ?1 ORDER BY h.name",
-            )
-            .map_err(storage)?;
-        let rows = statement
-            .query_map(params![id], |row| row.get(0))
-            .map_err(storage)?;
-        rows.collect::<Result<Vec<String>, _>>().map_err(storage)
+        self.hosts.dependent_names(id).map_err(host_err)
     }
 
     fn bool_setting(&self, key: &str, default: bool) -> Result<bool, SshError> {
@@ -589,29 +355,6 @@ pub struct SavedForward {
     pub target_port: u16,
 }
 
-fn row_to_host(row: &rusqlite::Row<'_>) -> rusqlite::Result<Host> {
-    let auth: String = row.get(6)?;
-    Ok(Host {
-        id: row.get(0)?,
-        name: row.get(1)?,
-        group_name: row.get(2)?,
-        host: row.get(3)?,
-        port: row.get(4)?,
-        username: row.get(5)?,
-        auth: auth_from_db(&auth).map_err(|_| {
-            rusqlite::Error::InvalidColumnType(6, "auth".into(), rusqlite::types::Type::Text)
-        })?,
-        key_path: row.get(7)?,
-        remember: row.get::<_, i64>(8)? != 0,
-        start_dir: row.get(9)?,
-        term: row.get(10)?,
-        sort_order: row.get(11)?,
-        jumps: Vec::new(),
-        agent_forward: row.get::<_, i64>(12)? != 0,
-        last_used_at: row.get(13)?,
-    })
-}
-
 const MIGRATE_V3: &str = "
 CREATE TABLE ssh_hosts_next (
   id INTEGER PRIMARY KEY,
@@ -647,6 +390,49 @@ CREATE TABLE IF NOT EXISTS ssh_jumps (
 fn storage(error: impl std::fmt::Display) -> SshError {
     eprintln!("ssh storage: {error}");
     SshError::new("storage")
+}
+
+fn host_err(error: pixo_hosts::Error) -> SshError {
+    if error.params.as_object().is_some_and(|params| !params.is_empty()) {
+        SshError::with_params(error.code, error.params)
+    } else {
+        SshError::new(error.code)
+    }
+}
+
+fn catalog_path(database: &Path) -> std::path::PathBuf {
+    let in_ssh_plugin = database.file_name().and_then(|name| name.to_str()) == Some("hosts.db")
+        && database.parent().and_then(|dir| dir.file_name()).and_then(|name| name.to_str()) == Some("ssh");
+    if in_ssh_plugin {
+        return pixo_hosts::shared_database(database.parent().unwrap_or(database));
+    }
+    database.with_extension("shared.db")
+}
+
+fn drop_forward_foreign_key(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let has_key: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_foreign_key_list('ssh_forwards')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_key == 0 {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "CREATE TABLE ssh_forwards_next (
+           id INTEGER PRIMARY KEY,
+           host_id INTEGER NOT NULL,
+           kind TEXT NOT NULL CHECK (kind IN ('local', 'remote', 'dynamic')),
+           listen_port INTEGER NOT NULL,
+           target_host TEXT NOT NULL,
+           target_port INTEGER NOT NULL,
+           UNIQUE (host_id, kind, listen_port)
+         );
+         INSERT INTO ssh_forwards_next (id, host_id, kind, listen_port, target_host, target_port)
+         SELECT id, host_id, kind, listen_port, target_host, target_port FROM ssh_forwards;
+         DROP TABLE ssh_forwards;
+         ALTER TABLE ssh_forwards_next RENAME TO ssh_forwards;",
+    )
 }
 
 #[cfg(test)]

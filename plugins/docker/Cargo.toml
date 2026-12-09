@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 bollard = "0.19"
 futures-util = "0.3"
+pixo-hosts = { path = "../hosts" }
 pixo-plugin-abi = { path = "../abi" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

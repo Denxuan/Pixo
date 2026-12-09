@@ -20,28 +20,6 @@ pub fn enabled() -> Result<(), DockerError> {
     }
 }
 
-pub fn hosts() -> Vec<(i64, String, String, u16)> {
-    let Ok(value) = host::plugin_call("ssh", "ssh.hosts", &json!({})) else {
-        return Vec::new();
-    };
-    value
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| {
-                    Some((
-                        item.get("id")?.as_i64()?,
-                        item.get("username")?.as_str()?.to_string(),
-                        item.get("host")?.as_str()?.to_string(),
-                        u16::try_from(item.get("port")?.as_u64()?).ok()?,
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 pub fn open(host_id: i64, remote: &str, events: u64) -> Result<u64, DockerError> {
     enabled()?;
     let value = call(

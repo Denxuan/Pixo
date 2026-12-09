@@ -4,12 +4,10 @@ import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 import { Channel } from "@tauri-apps/api/core";
 
 import { DockerRequestError, dockerExecClose, dockerExecOpen, dockerExecResize, dockerExecWrite, type DockerExecEvent } from "@plugins/docker/ui/api";
-import { useSshAppearanceStore } from "@/stores/sshAppearance";
 import { useSettingsStore } from "@/stores/settings";
 import { isDarkTheme } from "@/utils/theme";
 import { dockerErrorText } from "@plugins/docker/ui/message";
-import { resolvePalette, toTerminalTheme, terminalFontFamily } from "@/utils/sshAppearance";
-import { terminalBytes } from "@/utils/sshMessage";
+import { TERMINAL_FONT, terminalBytes, terminalTheme } from "@plugins/docker/ui/terminal";
 
 const SHELLS = [
   { command: "/bin/sh", label: "sh" },
@@ -43,11 +41,6 @@ export default function DockerShell({
   const mode = useSettingsStore((state) => state.mode);
   const systemDark = useSyncExternalStore(subscribeScheme, () => colorScheme.matches);
   const dark = isDarkTheme(mode, systemDark);
-  const themeId = useSshAppearanceStore((state) => state.themeId);
-  const customPalette = useSshAppearanceStore((state) => state.custom);
-  const fontId = useSshAppearanceStore((state) => state.fontId);
-  const customFont = useSshAppearanceStore((state) => state.customFont);
-  const fontSize = useSshAppearanceStore((state) => state.fontSize);
   const [error, setError] = useState("");
   const [shown, setShown] = useState(false);
   const [command, setCommand] = useState<(typeof SHELLS)[number]["command"]>("/bin/sh");
@@ -64,9 +57,9 @@ export default function DockerShell({
     if (!shown || !container || !node) return;
     const term = new Terminal({
       cursorBlink: true,
-      fontSize,
-      fontFamily: terminalFontFamily(fontId, customFont),
-      theme: toTerminalTheme(resolvePalette(themeId, customPalette, dark)),
+      fontSize: 14,
+      fontFamily: TERMINAL_FONT,
+      theme: terminalTheme(dark),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -116,7 +109,7 @@ export default function DockerShell({
       if (id) void dockerExecClose(id).catch(() => undefined);
       term.dispose();
     };
-  }, [command, container, customFont, customPalette, dark, endpointId, fontId, fontSize, shown, t, themeId]);
+  }, [command, container, dark, endpointId, shown, t]);
 
   return (
     <Modal
