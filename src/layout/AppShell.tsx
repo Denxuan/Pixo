@@ -67,7 +67,7 @@ export default function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = antdTheme.useToken();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [launcherYield, setLauncherYield] = useState(false);
   const [clipboardOn, setClipboardOn] = useState<boolean | null>(null);

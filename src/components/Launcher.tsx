@@ -1,6 +1,8 @@
 import type { InputRef } from "antd";
 import type { ReactNode } from "react";
 
+import { listen } from "@tauri-apps/api/event";
+
 import { clipboardCopy, clipboardGetSettings, clipboardList, clipboardSetPaused, clipboardShowPanel, clipboardStatus } from "@/api/clipboard";
 import { screenshotLibrary, screenshotLibraryCopy, screenshotLibraryPin, screenshotPinClipboard, screenshotStart, screenshotStartMode } from "@/api/screenshot";
 import { arrangeLauncherHits, matchCommands, rankLauncherObjects, type CommandId } from "@/commands/registry";
@@ -36,6 +38,8 @@ export default function Launcher({
   screenshotOn,
   plugins,
   yieldPaste = false,
+  detached = false,
+  openMain,
   onClose,
 }: {
   open: boolean;
@@ -43,17 +47,43 @@ export default function Launcher({
   screenshotOn: boolean | null;
   plugins: LauncherPlugin[];
   yieldPaste?: boolean;
+  detached?: boolean;
+  openMain?: (path: string, state?: object) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
-  const navigate = useNavigate();
+  const routed = useNavigate();
+  const navigate = (path: string, state?: object) => {
+    if (openMain) openMain(path, state);
+    else routed(path, { state });
+  };
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
   const [active, setActive] = useState(0);
   const [error, setError] = useState("");
   const input = useRef<InputRef>(null);
   const ticket = useRef(0);
+
+  useEffect(() => {
+    if (!detached || !isDesktop()) return;
+    let stop: (() => void) | undefined;
+    let disposed = false;
+    void listen("launcher://shown", () => {
+      setQuery("");
+      setHits([]);
+      setActive(0);
+      setError("");
+      input.current?.focus();
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, [detached]);
 
   useEffect(() => {
     if (!open) {
@@ -216,17 +246,17 @@ export default function Launcher({
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-[1000] flex items-start justify-center px-4 pt-[12vh]" style={{ background: "rgba(20, 16, 12, 0.28)" }} onMouseDown={onClose}>
+  const card = (
       <div
         role="dialog"
         aria-modal="true"
         aria-label={t("zdx.label.launcher.title")}
-        className="flex max-h-[min(560px,70vh)] w-full max-w-[560px] flex-col overflow-hidden"
+        className={detached ? "flex h-full min-h-0 w-full flex-col overflow-hidden" : "flex max-h-[min(560px,70vh)] w-full max-w-[560px] flex-col overflow-hidden"}
         style={{ background: token.colorBgElevated, border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadiusLG, boxShadow: "0 16px 40px rgba(20, 16, 12, 0.18)" }}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <Input
+          id="launcher-search"
           ref={input}
           autoFocus
           variant="borderless"
@@ -294,6 +324,19 @@ export default function Launcher({
           })}
         </div>
       </div>
+  );
+
+  if (detached) {
+    return (
+      <div className="box-border flex h-full w-full p-3" style={{ background: "transparent" }} onMouseDown={onClose}>
+        {card}
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-[1000] flex items-start justify-center px-4 pt-[12vh]" style={{ background: "rgba(20, 16, 12, 0.28)" }} onMouseDown={onClose}>
+      {card}
     </div>
   );
 }

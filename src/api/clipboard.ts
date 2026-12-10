@@ -182,6 +182,11 @@ export function launcherOpen(path: string, hostId?: number) {
   return call<void>("launcher_open", { path, hostId });
 }
 
+export function dismissLauncher() {
+  if (!isDesktop()) return;
+  return invoke("launcher_dismiss");
+}
+
 export function dismissClipboardPanel() {
   if (!isDesktop()) return;
   return invoke("clipboard_dismiss_panel");

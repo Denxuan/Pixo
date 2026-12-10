@@ -86,6 +86,7 @@ fn schedule_inner(app: &AppHandle, yield_focus: bool) -> Result<(), &'static str
             let dismissed = app.clone();
             let _ = app.run_on_main_thread(move || {
                 crate::shortcut::dismiss_panel(&dismissed);
+                crate::shortcut::hide_launcher(&dismissed);
                 if yield_focus {
                     crate::shortcut::deactivate_for_paste();
                     #[cfg(target_os = "linux")]

@@ -52,6 +52,9 @@ pub fn run() {
             if let Err(error) = shortcut::prepare_panel(app.handle()) {
                 eprintln!("clipboard panel: {error}");
             }
+            if let Err(error) = shortcut::prepare_launcher(app.handle()) {
+                eprintln!("launcher: {error}");
+            }
             if let Err(error) = tray::install(app.handle()) {
                 eprintln!("clipboard tray: {error}");
             }

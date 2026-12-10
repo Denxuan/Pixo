@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setBackground, setLauncherShortcut, setTrayIcon } from "@/api/system";
 
 import BootScreen from "@/components/BootScreen";
+import LauncherWindow from "@/pages/LauncherWindow";
 import { useSharedSettings } from "@/hooks/useSharedSettings";
 import { useSettingsStore } from "@/stores/settings";
 import { isTrayIcon } from "@/components/icons/TrayMark";
@@ -22,10 +23,16 @@ const subscribe = (onChange: () => void) => {
   return () => colorScheme.removeEventListener("change", onChange);
 };
 
-function useSurface(): "app" | "panel" | "overlay" | "pin" | "recorder" | "camera" | "scroll" {
-  if (!isDesktop()) return new URLSearchParams(window.location.search).get("view") === "panel" ? "panel" : "app";
+function useSurface(): "app" | "panel" | "launcher" | "overlay" | "pin" | "recorder" | "camera" | "scroll" {
+  if (!isDesktop()) {
+    const view = new URLSearchParams(window.location.search).get("view");
+    if (view === "panel") return "panel";
+    if (view === "launcher") return "launcher";
+    return "app";
+  }
   try {
     const label = getCurrentWindow().label;
+    if (label === "launcher") return "launcher";
     if (label === "clipboard-panel") return "panel";
     if (label === "screenshot-recorder") return "recorder";
     if (label === "screenshot-camera") return "camera";
@@ -124,7 +131,7 @@ export default function App() {
     void current.setBackgroundColor(dark ? SHELL_BACKGROUND.dark : SHELL_BACKGROUND.light).catch(() => undefined);
   }, [appWindow, dark, hydrated, mode]);
 
-  const illustrated = appWindow || surface === "panel";
+  const illustrated = appWindow || surface === "panel" || surface === "launcher";
   const provider = themeProps(illustrated, dark);
 
   useEffect(() => {
@@ -139,10 +146,12 @@ export default function App() {
     <ConfigProvider {...provider}>
       <IllustrationVars active={illustrated} canvas={appWindow} dark={dark} />
       <ScrollbarTone />
-      <div className={dark ? "dark h-full overflow-hidden" : "h-full overflow-hidden"} style={{ colorScheme: dark ? "dark" : "light", background: surface === "panel" || surface === "recorder" || surface === "camera" || surface === "overlay" ? "transparent" : surface === "scroll" ? "#1c1c1c" : appWindow ? undefined : "#000" }}>
-        <Suspense fallback={appWindow ? <BootScreen /> : null}>
-          {surface === "recorder" ? <ScreenshotRecorder /> : surface === "camera" ? <ScreenshotCamera /> : surface === "scroll" ? <ScreenshotScrollHud /> : surface === "overlay" ? <ScreenshotOverlay /> : surface === "pin" ? <ScreenshotPin /> : surface === "panel" ? <ClipboardPanel /> : <AppRouter />}
-        </Suspense>
+      <div className={dark ? "dark h-full overflow-hidden" : "h-full overflow-hidden"} style={{ colorScheme: dark ? "dark" : "light", background: surface === "panel" || surface === "launcher" || surface === "recorder" || surface === "camera" || surface === "overlay" ? "transparent" : surface === "scroll" ? "#1c1c1c" : appWindow ? undefined : "#000" }}>
+        {surface === "launcher" ? <LauncherWindow /> : (
+          <Suspense fallback={appWindow ? <BootScreen /> : null}>
+            {surface === "recorder" ? <ScreenshotRecorder /> : surface === "camera" ? <ScreenshotCamera /> : surface === "scroll" ? <ScreenshotScrollHud /> : surface === "overlay" ? <ScreenshotOverlay /> : surface === "pin" ? <ScreenshotPin /> : surface === "panel" ? <ClipboardPanel /> : <AppRouter />}
+          </Suspense>
+        )}
       </div>
     </ConfigProvider>
   );
