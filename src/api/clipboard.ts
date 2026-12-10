@@ -112,17 +112,16 @@ export async function clipboardSourceIcon(source: string): Promise<{ name: strin
   return { name: value.name, iconPng: toBytes(value.iconPng ?? []) };
 }
 
-export function clipboardCopy(id: number, options?: { plain?: boolean; paste?: boolean; yieldFocus?: boolean }): Promise<CopyResult> {
+export function clipboardCopy(id: number, options?: { plain?: boolean; paste?: boolean }): Promise<CopyResult> {
   return call("clipboard_copy", {
     id,
     plain: options?.plain ?? false,
     paste: options?.paste ?? false,
-    yieldFocus: options?.yieldFocus ?? false,
   });
 }
 
-export function clipboardPasteText(text: string, options?: { yieldFocus?: boolean }) {
-  return call<void>("clipboard_paste_text", { text, yieldFocus: options?.yieldFocus ?? false });
+export function clipboardPasteText(text: string) {
+  return call<void>("clipboard_paste_text", { text });
 }
 
 export function clipboardSetPinned(id: number, pinned: boolean): Promise<void> {
@@ -176,15 +175,6 @@ export function clipboardSaveText(title: string, body: string): Promise<ClipSumm
 
 export function clipboardShowPanel() {
   return call<void>("clipboard_show_panel");
-}
-
-export function launcherOpen(path: string, hostId?: number) {
-  return call<void>("launcher_open", { path, hostId });
-}
-
-export function dismissLauncher() {
-  if (!isDesktop()) return;
-  return invoke("launcher_dismiss");
 }
 
 export function dismissClipboardPanel() {

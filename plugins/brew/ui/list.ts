@@ -9,9 +9,3 @@ export function installedMatches(item: BrewPackage, query: string): boolean {
   if (!needle) return true;
   return item.name.toLowerCase().includes(needle) || item.displayName.toLowerCase().includes(needle);
 }
-
-export function launcherPackages(items: BrewPackage[], query: string): BrewPackage[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [];
-  return items.filter((item) => installedMatches(item, needle)).slice(0, 6);
-}

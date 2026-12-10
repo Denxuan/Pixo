@@ -43,15 +43,9 @@
         "tool": {
           "brew": "Homebrew"
         }
-      },
-      "launcher": {
-        "brew": "打开 Homebrew"
       }
     },
     "text": {
-      "launcher": {
-        "brew": "打开已安装的 Homebrew 软件"
-      },
       "system": {
         "brewFeature": "查看这台 Mac 上 Homebrew 已安装的软件，并标出可以更新的。关闭后从左侧工具栏收起。"
       },

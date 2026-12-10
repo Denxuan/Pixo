@@ -3,20 +3,16 @@ import { listen } from "@tauri-apps/api/event";
 import { clipboardStatus, takeClipboardMainRequest } from "@/api/clipboard";
 import { screenshotGetSettings } from "@/api/screenshot";
 import FirstRun from "@/components/FirstRun";
-import Launcher from "@/components/Launcher";
 import PermissionPrompt from "@/components/PermissionPrompt";
 import UpdatePrompt from "@/components/UpdatePrompt";
 import type { ClipboardStatus } from "@/types/clipboard";
-import Kbd from "@/components/Kbd";
 import PluginBoundary from "@/components/PluginBoundary";
 import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
 import PluginNavIcon from "@/plugins/navIcon";
 import { plugins, pluginsFor } from "@/plugins/registry";
-import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
 import { arrangeSidebar } from "@/utils/navPlace";
 import { useHostOs } from "@/hooks/useHostOs";
-import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
 const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const subscribeMotion = (onChange: () => void) => {
@@ -37,39 +33,12 @@ function mainWindowTarget(path: string) {
   return { path: "/clipboard", openSettings: false };
 }
 
-function SearchLaunch({ collapsed, onOpen }: { collapsed: boolean; onOpen: () => void }) {
-  const { t } = useTranslation();
-  const shortcut = useSettingsStore((state) => state.launcherShortcut);
-  const label = t("zdx.label.launcher.open");
-  const keys = formatShortcut(shortcut, isApplePlatform());
-
-  if (collapsed) {
-    return (
-      <div className="flex justify-center px-2 pb-2">
-        <Tooltip title={`${label} ${keys}`} placement="right">
-          <Button type="text" aria-label={label} icon={<SearchOutlined />} onClick={onOpen} />
-        </Tooltip>
-      </div>
-    );
-  }
-
-  return (
-    <button type="button" className="pixo-search mx-3 mb-2 flex h-8 cursor-pointer items-center gap-2 rounded-lg border-0 px-2.5 text-left" onClick={onOpen} aria-label={label}>
-      <SearchOutlined aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate text-[13px]">{label}</span>
-      <Kbd label={keys}>{keys}</Kbd>
-    </button>
-  );
-}
-
 export default function AppShell() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = antdTheme.useToken();
   const [collapsed, setCollapsed] = useState(true);
-  const [launcherOpen, setLauncherOpen] = useState(false);
-  const [launcherYield, setLauncherYield] = useState(false);
   const [clipboardOn, setClipboardOn] = useState<boolean | null>(null);
   const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
   const [pluginOn, setPluginOn] = useState<Record<string, boolean | null>>({});
@@ -88,15 +57,10 @@ export default function AppShell() {
   const screenshotItem = { key: "screenshot", icon: <ScissorOutlined />, label: t("zdx.label.nav.screenshot") };
   const pluginsItem = { key: "plugins", icon: <AppstoreOutlined />, label: t("zdx.label.nav.plugins") };
   const availablePlugins = pluginsFor(hostOs);
-  const launcherPlugins = useMemo(
-    () => pluginsFor(hostOs).map((plugin) => ({ plugin, enabled: pluginOn[plugin.id] ?? null })),
-    [hostOs, pluginOn],
-  );
 
   useEffect(() => {
     if (!isDesktop()) return;
     let stop: (() => void) | undefined;
-    let stopLauncher: (() => void) | undefined;
     let disposed = false;
     const open = (request: { path: string; enable: boolean; hostId?: number | null }) => {
       const hostId = typeof request.hostId === "number" ? request.hostId : null;
@@ -104,16 +68,6 @@ export default function AppShell() {
       const state = request.enable || hostId || target.openSettings ? { enable: request.enable, hostId, openSettings: target.openSettings } : null;
       navigate(target.path, { state });
     };
-    void listen<boolean>("launcher://toggle", (event) => {
-      setLauncherOpen((open) => {
-        const next = !open;
-        setLauncherYield(next && event.payload === true);
-        return next;
-      });
-    }).then((unlisten) => {
-      if (disposed) unlisten();
-      else stopLauncher = unlisten;
-    });
     void listen<{ path: string; enable: boolean; hostId?: number | null }>("clipboard://open-main", (event) => {
       open(event.payload);
       void takeClipboardMainRequest();
@@ -127,7 +81,6 @@ export default function AppShell() {
     return () => {
       disposed = true;
       stop?.();
-      stopLauncher?.();
     };
   }, [navigate]);
 
@@ -225,7 +178,6 @@ export default function AppShell() {
               </div>
             )}
           </div>
-          <SearchLaunch collapsed={collapsed} onOpen={() => { setLauncherYield(false); setLauncherOpen(true); }} />
           <Menu
             mode="inline"
             inlineCollapsed={collapsed}
@@ -283,14 +235,6 @@ export default function AppShell() {
           </PluginBoundary>
         </main>
       </Layout.Content>
-      <Launcher
-        open={launcherOpen}
-        clipboardOn={clipboardOn}
-        screenshotOn={screenshotOn}
-        plugins={launcherPlugins}
-        yieldPaste={launcherYield}
-        onClose={() => { setLauncherYield(false); setLauncherOpen(false); }}
-      />
       <PermissionPrompt />
       <UpdatePrompt />
       <FirstRun />

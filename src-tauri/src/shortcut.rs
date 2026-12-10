@@ -34,7 +34,6 @@ use std::ptr::NonNull;
 use crate::clipboard::ClipboardError;
 
 const PANEL_LABEL: &str = "clipboard-panel";
-const LAUNCHER_LABEL: &str = "launcher";
 
 enum Placement {
     Input,
@@ -82,46 +81,6 @@ pub fn present_tool(app: &AppHandle, path: &str, host_id: Option<i64>) {
             serde_json::json!({ "path": path, "enable": false, "hostId": host_id }),
         );
     });
-}
-
-#[tauri::command]
-pub fn launcher_open(app: AppHandle, path: String, host_id: Option<i64>) {
-    let plugin = plugin_route(&app, &path);
-    if !launcher_destination(&path, plugin, host_id) {
-        return;
-    }
-    present_tool(&app, &path, host_id);
-}
-
-fn launcher_destination(path: &str, plugin: bool, host_id: Option<i64>) -> bool {
-    if host_id.is_some() && !plugin {
-        return false;
-    }
-    plugin
-        || matches!(
-            path,
-            "/clipboard"
-                | "/screenshot"
-                | "/plugins"
-                | "/settings"
-                | "/settings/data"
-                | "/settings/clipboard"
-                | "/settings/screenshot"
-                | "/settings/plugins"
-        )
-        || path.strip_prefix("/settings/").is_some_and(|id| {
-            !id.is_empty()
-                && !id.contains('/')
-                && id.chars()
-                    .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
-        })
-}
-
-fn plugin_route(app: &AppHandle, path: &str) -> bool {
-    let Some(id) = path.strip_prefix('/') else {
-        return false;
-    };
-    !id.is_empty() && !id.contains('/') && crate::plugin_host::has_installed(app, id)
 }
 
 pub fn present_main(app: &AppHandle, path: &str, enable: bool) {
@@ -210,217 +169,6 @@ fn present(app: &AppHandle, toggle: bool, placement: Placement) {
     }
     if let Err(error) = open_panel(app, placement) {
         eprintln!("clipboard panel: {error}");
-    }
-}
-
-static LAUNCHER_SHORTCUT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-#[tauri::command]
-pub fn launcher_set_shortcut(app: AppHandle, shortcut: String) -> Result<(), ClipboardError> {
-    let shortcut = shortcut.trim().to_string();
-    let mut registered = LAUNCHER_SHORTCUT
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if shortcut.is_empty() {
-        if let Some(current) = registered.take() {
-            let _ = app.global_shortcut().unregister(current.as_str());
-        }
-        return Ok(());
-    }
-    if registered.as_deref() == Some(shortcut.as_str()) {
-        return Ok(());
-    }
-    parse_shortcut(&shortcut)?;
-    let previous = registered.clone();
-    if let Some(previous) = previous.as_deref() {
-        let _ = app.global_shortcut().unregister(previous);
-    }
-    let app_handle = app.clone();
-    match app
-        .global_shortcut()
-        .on_shortcut(shortcut.as_str(), move |_app, _shortcut, event| {
-            if event.state == ShortcutState::Pressed {
-                open_launcher(&app_handle);
-            }
-        }) {
-        Ok(()) => {
-            *registered = Some(shortcut);
-            Ok(())
-        }
-        Err(error) => {
-            eprintln!("launcher shortcut: {error}");
-            *registered = None;
-            if let Some(previous) = previous {
-                let app_handle = app.clone();
-                if app
-                    .global_shortcut()
-                    .on_shortcut(previous.as_str(), move |_app, _shortcut, event| {
-                        if event.state == ShortcutState::Pressed {
-                            open_launcher(&app_handle);
-                        }
-                    })
-                    .is_ok()
-                {
-                    *registered = Some(previous);
-                }
-            }
-            Err(ClipboardError::new("shortcut_conflict"))
-        }
-    }
-}
-
-fn open_launcher(app: &AppHandle) {
-    let app = app.clone();
-    let _ = app.clone().run_on_main_thread(move || {
-        crate::clipboard::paste::remember_launcher_target();
-        dismiss(&app);
-        if let Some(window) = app.get_webview_window(LAUNCHER_LABEL) {
-            if window.is_visible().unwrap_or(false) {
-                hide_launcher(&app);
-            } else {
-                reveal_launcher(&app, &window);
-            }
-            return;
-        }
-        if let Err(error) = create_launcher(&app) {
-            eprintln!("launcher: {error}");
-        }
-    });
-}
-
-#[tauri::command]
-pub fn launcher_dismiss(app: AppHandle) {
-    let app = app.clone();
-    let _ = app.clone().run_on_main_thread(move || hide_launcher(&app));
-}
-
-pub(crate) fn hide_launcher(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(LAUNCHER_LABEL) else {
-        return;
-    };
-    if !window.is_visible().unwrap_or(false) {
-        return;
-    }
-    #[cfg(target_os = "macos")]
-    if app.webview_windows().iter().any(|(label, other)| {
-        label != LAUNCHER_LABEL && other.is_visible().unwrap_or(false)
-    }) {
-        MADE_ACTIVE.store(false, Ordering::SeqCst);
-    } else {
-        resign_keyboard();
-    }
-    stop_outside_click();
-    #[cfg(target_os = "macos")]
-    stop_key_capture();
-    let _ = window.hide();
-}
-
-pub fn prepare_launcher(app: &AppHandle) -> tauri::Result<()> {
-    if app.get_webview_window(LAUNCHER_LABEL).is_some() {
-        return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _overlay = OverlayPolicy::acquire(false);
-        let window = build_launcher(app)?;
-        raise_overlay(&window);
-        return Ok(());
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        build_launcher(app)?;
-        Ok(())
-    }
-}
-
-fn create_launcher(app: &AppHandle) -> tauri::Result<()> {
-    let window = {
-        #[cfg(target_os = "macos")]
-        let _overlay = OverlayPolicy::acquire(true);
-        build_launcher(app)?
-    };
-    reveal_launcher(app, &window);
-    Ok(())
-}
-
-fn build_launcher(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(app, LAUNCHER_LABEL, WebviewUrl::App("index.html".into()))
-        .title("Pixo")
-        .inner_size(560.0, 480.0)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(cfg!(not(target_os = "macos")))
-        .skip_taskbar(true)
-        .visible_on_all_workspaces(cfg!(not(target_os = "macos")))
-        .resizable(false)
-        .visible(false)
-        .focused(false)
-        .center()
-        .build()
-        .map(|window| {
-            #[cfg(target_os = "macos")]
-            mark_nonactivating(&window);
-            window
-        })
-}
-
-fn reveal_launcher(app: &AppHandle, window: &WebviewWindow) {
-    #[cfg(target_os = "macos")]
-    {
-        raise_overlay(window);
-        center_launcher(window);
-        if let Some(ns_window) = retained_window(window) {
-            take_keyboard(app, window, &ns_window);
-            start_outside_click(app);
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = window.center();
-        let _ = window.show();
-        let _ = window.set_focus();
-        let _ = app;
-    }
-    let _ = window.emit("launcher://shown", ());
-}
-
-#[cfg(target_os = "macos")]
-fn center_launcher(window: &WebviewWindow) {
-    let Some(ns_window) = retained_window(window) else {
-        return;
-    };
-    let frame = ns_window.frame();
-    let width = if frame.size.width < 50.0 {
-        560.0
-    } else {
-        frame.size.width
-    };
-    let height = if frame.size.height < 50.0 {
-        480.0
-    } else {
-        frame.size.height
-    };
-    let pointer = crate::panel_anchor::pointer();
-    let area = crate::panel_anchor::work_area(pointer);
-    let x = area.x + (area.width - width) / 2.0;
-    let y = area.y + (area.height - height) / 2.0;
-    ns_window.setFrame_display(
-        NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)),
-        false,
-    );
-}
-
-pub(crate) fn deactivate_for_paste() {
-    #[cfg(target_os = "macos")]
-    {
-        let Some(marker) = MainThreadMarker::new() else {
-            return;
-        };
-        let application = NSApplication::sharedApplication(marker);
-        if responds(&application, sel!(setIsActive:)) {
-            let _: () = unsafe { msg_send![&*application, setIsActive: false] };
-        }
     }
 }
 
@@ -579,7 +327,7 @@ fn note_outside_click(app: &AppHandle) {
     // The monitor can be running inside the mouse-down that it may remove, so the
     // hit test and hide happen on the next turn of the main queue.
     let _ = DispatchQueue::main().exec_async(move || {
-        let Some((label, window)) = front_overlay(&app) else {
+        let Some(window) = front_overlay(&app) else {
             return;
         };
         let Some(ns_window) = retained_window(&window) else {
@@ -604,11 +352,7 @@ fn note_outside_click(app: &AppHandle) {
             clear_panel_surface(&ns_window);
         }
         if outside_click_dismisses(panel, status, x, y) {
-            if label == LAUNCHER_LABEL {
-                hide_launcher(&app);
-            } else {
-                dismiss(&app);
-            }
+            dismiss(&app);
             return;
         }
         for delay in [50_u64, 200] {
@@ -616,7 +360,7 @@ fn note_outside_click(app: &AppHandle) {
             let when =
                 DispatchTime::try_from(Duration::from_millis(delay)).unwrap_or(DispatchTime::NOW);
             let _ = DispatchQueue::main().after(when, move || {
-                let Some((_, window)) = front_overlay(&later) else {
+                let Some(window) = front_overlay(&later) else {
                     return;
                 };
                 let Some(ns_window) = retained_window(&window) else {
@@ -704,23 +448,17 @@ fn reveal(app: &AppHandle, window: &WebviewWindow, placement: Placement) {
 
 fn focus_search(window: &WebviewWindow, reset: bool) {
     let script = if reset {
-        "(() => { window.dispatchEvent(new Event('clipboard-panel-shown')); window.focus(); const field = document.getElementById('launcher-search') || document.getElementById('clipboard-panel-search'); const input = field instanceof HTMLInputElement ? field : field && field.querySelector('input'); if (!(input instanceof HTMLInputElement)) return; input.focus(); })()"
+        "(() => { window.dispatchEvent(new Event('clipboard-panel-shown')); window.focus(); const field = document.getElementById('clipboard-panel-search'); const input = field instanceof HTMLInputElement ? field : field && field.querySelector('input'); if (!(input instanceof HTMLInputElement)) return; input.focus(); })()"
     } else {
-        "(() => { window.focus(); const field = document.getElementById('launcher-search') || document.getElementById('clipboard-panel-search'); const input = field instanceof HTMLInputElement ? field : field && field.querySelector('input'); if (!(input instanceof HTMLInputElement)) return; input.focus(); })()"
+        "(() => { window.focus(); const field = document.getElementById('clipboard-panel-search'); const input = field instanceof HTMLInputElement ? field : field && field.querySelector('input'); if (!(input instanceof HTMLInputElement)) return; input.focus(); })()"
     };
     let _ = window.eval(script);
 }
 
 #[cfg(target_os = "macos")]
-fn front_overlay(app: &AppHandle) -> Option<(&'static str, WebviewWindow)> {
-    for label in [LAUNCHER_LABEL, PANEL_LABEL] {
-        if let Some(window) = app.get_webview_window(label) {
-            if window.is_visible().unwrap_or(false) {
-                return Some((label, window));
-            }
-        }
-    }
-    None
+fn front_overlay(app: &AppHandle) -> Option<WebviewWindow> {
+    let window = app.get_webview_window(PANEL_LABEL)?;
+    window.is_visible().unwrap_or(false).then_some(window)
 }
 
 fn panel_is_showing(window: &WebviewWindow) -> bool {
@@ -1075,7 +813,7 @@ fn deliver_key(event: CopiedEvent) {
         return;
     }
     let delivered = key_tap_app().and_then(|app| {
-        let (_, window) = front_overlay(&app)?;
+        let window = front_overlay(&app)?;
         let ns_window = retained_window(&window)?;
         let class = AnyClass::get(c"NSEvent")?;
         let cg_event = cg_event.cast::<objc2::runtime::AnyObject>();
@@ -1599,17 +1337,6 @@ mod tests {
         assert!(!super::hotkey_matches(hotkey, 0, true, true, false, false));
         let custom = super::parse_panel_hotkey("Alt+Shift+P").unwrap();
         assert!(super::hotkey_matches(custom, 35, false, true, true, false));
-    }
-
-    #[test]
-    fn launcher_opens_tools_and_settings_without_a_foreign_host() {
-        assert!(super::launcher_destination("/clipboard", false, None));
-        assert!(super::launcher_destination("/settings", false, None));
-        assert!(super::launcher_destination("/settings/data", false, None));
-        assert!(super::launcher_destination("/docker", true, Some(4)));
-        assert!(!super::launcher_destination("/clipboard", false, Some(4)));
-        assert!(!super::launcher_destination("/settings/../ssh", false, None));
-        assert!(!super::launcher_destination("https://example.com", false, None));
     }
 
     #[test]

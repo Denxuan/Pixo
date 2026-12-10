@@ -1610,14 +1610,6 @@ fn valid_icon(icon: &str) -> bool {
         && icon.chars().all(|ch| ch.is_ascii_alphanumeric())
 }
 
-pub(crate) fn has_installed(app: &AppHandle, id: &str) -> bool {
-    app.path()
-        .app_data_dir()
-        .ok()
-        .and_then(|dir| read_records(&dir.join("plugins")).ok())
-        .is_some_and(|records| records.iter().any(|record| record.id == id))
-}
-
 fn plugins_root(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|_| "storage".to_string())?.join("plugins");
     fs::create_dir_all(&dir).map_err(|_| "storage".to_string())?;

@@ -14,26 +14,6 @@ export type PluginProfile = {
   tools: ToolData[];
 } | null;
 
-export type LauncherNavigate = (path: string, state?: object) => void;
-
-export type PluginLauncherHit = {
-  key: string;
-  mark: string;
-  group: string;
-  title: string;
-  detail: string;
-  usedAt: number;
-  icon: ReactNode;
-  run: () => void;
-};
-
-export type PluginCommand = {
-  id: string;
-  titleKey: string;
-  detailKey: string;
-  run: () => void;
-};
-
 export type PixoPlugin = {
   id: string;
   platforms: PluginPlatform[];
@@ -46,8 +26,6 @@ export type PixoPlugin = {
   enabledEvent: string;
   toggle: ToolToggleCopy;
   firstRun: { group: "daily" | "more"; titleKey: string; bodyKey: string };
-  launcherCommands: (query: string, enabled: boolean, navigate: LauncherNavigate) => PluginCommand[];
-  search: (query: string, navigate: LauncherNavigate, t: (key: string) => string) => Promise<PluginLauncherHit[]>;
   messages: { "zh-CN": Record<string, unknown>; en: Record<string, unknown> };
   trayLabels: (t: (key: string) => string) => Record<string, string>;
   DataSection?: (props: {

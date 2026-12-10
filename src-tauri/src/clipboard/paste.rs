@@ -2,47 +2,16 @@ use std::thread;
 use std::time::Duration;
 
 use tauri::AppHandle;
-#[cfg(target_os = "linux")]
-use tauri::Manager;
 
-#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[cfg(target_os = "windows")]
 use std::sync::Mutex;
 
 #[cfg(target_os = "windows")]
 static PREVIOUS_WINDOW: Mutex<isize> = Mutex::new(0);
 
-#[cfg(target_os = "windows")]
-static LAUNCHER_WINDOW: Mutex<isize> = Mutex::new(0);
-
-#[cfg(target_os = "linux")]
-static LAUNCHER_WINDOW: Mutex<String> = Mutex::new(String::new());
-
 pub fn remember_target() {
     #[cfg(target_os = "windows")]
     remember_windows(&PREVIOUS_WINDOW);
-}
-
-/// The search shortcut is about to focus Pixo. Keep the window that was in
-/// front so a later paste can return there without disturbing the clipboard panel.
-pub fn remember_launcher_target() {
-    #[cfg(target_os = "windows")]
-    remember_windows(&LAUNCHER_WINDOW);
-    #[cfg(target_os = "linux")]
-    {
-        let id = std::process::Command::new("xdotool")
-            .args(["getactivewindow"])
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty() && value.chars().all(|ch| ch.is_ascii_digit()));
-        if let Some(id) = id {
-            if let Ok(mut slot) = LAUNCHER_WINDOW.lock() {
-                *slot = id;
-            }
-        }
-    }
 }
 
 #[cfg(target_os = "windows")]
@@ -57,26 +26,7 @@ fn remember_windows(slot: &Mutex<isize>) {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) fn launcher_window_id() -> Option<String> {
-    let slot = LAUNCHER_WINDOW.lock().ok()?;
-    let id = slot.trim();
-    if id.is_empty() {
-        None
-    } else {
-        Some(id.to_string())
-    }
-}
-
 pub fn schedule(app: &AppHandle) -> Result<(), &'static str> {
-    schedule_inner(app, false)
-}
-
-pub fn schedule_yielding(app: &AppHandle) -> Result<(), &'static str> {
-    schedule_inner(app, true)
-}
-
-fn schedule_inner(app: &AppHandle, yield_focus: bool) -> Result<(), &'static str> {
     available()?;
     let app = app.clone();
     thread::Builder::new()
@@ -86,21 +36,11 @@ fn schedule_inner(app: &AppHandle, yield_focus: bool) -> Result<(), &'static str
             let dismissed = app.clone();
             let _ = app.run_on_main_thread(move || {
                 crate::shortcut::dismiss_panel(&dismissed);
-                crate::shortcut::hide_launcher(&dismissed);
-                if yield_focus {
-                    crate::shortcut::deactivate_for_paste();
-                    #[cfg(target_os = "linux")]
-                    if launcher_window_id().is_none() {
-                        if let Some(window) = dismissed.get_webview_window("main") {
-                            let _ = window.hide();
-                        }
-                    }
-                }
                 let _ = sender.send(());
             });
             let _ = receiver.recv_timeout(Duration::from_millis(500));
             thread::sleep(Duration::from_millis(80));
-            send_paste(yield_focus);
+            send_paste();
         })
         .map_err(|_| "unsupported")?;
     Ok(())
@@ -129,16 +69,13 @@ fn available() -> Result<(), &'static str> {
     }
 }
 
-fn send_paste(yield_focus: bool) {
+fn send_paste() {
     #[cfg(target_os = "macos")]
-    {
-        let _ = yield_focus;
-        send_command_v();
-    }
+    send_command_v();
     #[cfg(target_os = "windows")]
-    send_ctrl_v(yield_focus);
+    send_ctrl_v();
     #[cfg(target_os = "linux")]
-    send_linux_paste(yield_focus);
+    send_linux_paste();
 }
 
 #[cfg(target_os = "macos")]
@@ -191,7 +128,7 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "windows")]
-fn send_ctrl_v(yield_focus: bool) {
+fn send_ctrl_v() {
     use std::ffi::c_void;
 
     use windows::Win32::Foundation::HWND;
@@ -201,12 +138,7 @@ fn send_ctrl_v(yield_focus: bool) {
     };
     use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 
-    let slot = if yield_focus {
-        &LAUNCHER_WINDOW
-    } else {
-        &PREVIOUS_WINDOW
-    };
-    let value = slot.lock().map(|slot| *slot).unwrap_or(0);
+    let value = PREVIOUS_WINDOW.lock().map(|slot| *slot).unwrap_or(0);
     if value != 0 {
         unsafe {
             let _ = SetForegroundWindow(HWND(value as *mut c_void));
@@ -261,17 +193,10 @@ fn linux_available() -> Result<(), &'static str> {
 }
 
 #[cfg(target_os = "linux")]
-fn send_linux_paste(yield_focus: bool) {
+fn send_linux_paste() {
     let Some(tool) = paste_tool() else {
         return;
     };
-    if yield_focus {
-        if let Some(id) = launcher_window_id() {
-            let _ = std::process::Command::new("xdotool")
-                .args(["windowactivate", "--sync", &id])
-                .status();
-        }
-    }
     let mut command = std::process::Command::new(match tool {
         PasteTool::Xdotool => "xdotool",
         PasteTool::Wtype => "wtype",

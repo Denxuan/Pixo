@@ -43,15 +43,9 @@
         "tool": {
           "brew": "Homebrew"
         }
-      },
-      "launcher": {
-        "brew": "Open Homebrew"
       }
     },
     "text": {
-      "launcher": {
-        "brew": "Open installed Homebrew packages"
-      },
       "system": {
         "brewFeature": "Shows software Homebrew installed on this Mac, and which of it can be updated. Turning it off removes it from the sidebar."
       },

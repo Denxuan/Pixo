@@ -6,7 +6,6 @@ export const getAutostart = () => invoke<boolean>("system_autostart_enabled");
 export const setAutostart = (enabled: boolean) => invoke<void>("system_set_autostart", { enabled });
 export const setBackground = (enabled: boolean) => invoke<void>("system_set_background", { enabled });
 export const setTrayIcon = (icon: string) => invoke<void>("clipboard_set_tray_icon", { icon });
-export const setLauncherShortcut = (shortcut: string) => invoke<void>("launcher_set_shortcut", { shortcut });
 
 export type UpdateStatus = {
   latest: string;

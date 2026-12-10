@@ -97,25 +97,6 @@
   border: none !important;
 }
 
-.pixo-search {
-  background: var(--pixo-paper);
-  color: var(--pixo-muted);
-  box-shadow: inset 0 0 0 1px var(--pixo-border);
-}
-
-.pixo-search:hover {
-  color: var(--pixo-ink);
-}
-
-.pixo-search:focus-visible {
-  outline: 2px solid var(--pixo-primary);
-  outline-offset: 2px;
-}
-
-.pixo-search:active {
-  transform: scale(0.98);
-}
-
 .pixo-rail-item:not([aria-current="page"]):hover {
   background: var(--pixo-hover);
 }
@@ -126,8 +107,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pixo-ink-button.ant-btn:active,
-  .pixo-search:active {
+  .pixo-ink-button.ant-btn:active {
     transform: none;
   }
 }

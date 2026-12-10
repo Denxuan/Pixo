@@ -18,26 +18,22 @@ export const useSettingsStore = createZustandStore<{
   background: boolean;
   trayIcon: TrayIconId;
   introduced: boolean;
-  launcherShortcut: string;
   setMode: (mode: ThemeMode) => void;
   setLanguage: (language: Language) => void;
   setBackground: (background: boolean) => void;
   setTrayIcon: (trayIcon: TrayIconId) => void;
   setIntroduced: (introduced: boolean) => void;
-  setLauncherShortcut: (launcherShortcut: string) => void;
 }>()(persist((set) => ({
   mode: "system",
   language: "zh-CN",
   background: false,
   trayIcon: "board",
   introduced: false,
-  launcherShortcut: "CommandOrControl+Shift+Space",
   setMode: (mode) => set({ mode }),
   setLanguage: (language) => set({ language }),
   setBackground: (background) => set({ background }),
   setTrayIcon: (trayIcon) => set({ trayIcon }),
   setIntroduced: (introduced) => set({ introduced }),
-  setLauncherShortcut: (launcherShortcut) => set({ launcherShortcut }),
 // Keep the existing key so users retain their saved theme.
 }), { name: "pixo-theme", version: 1, migrate: migrateSettings }));
 

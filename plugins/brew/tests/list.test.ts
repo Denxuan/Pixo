@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { BrewPackage } from "@plugins/brew/ui/types";
-import { allowsKind, installedMatches, launcherPackages } from "@plugins/brew/ui/list";
+import { allowsKind, installedMatches } from "@plugins/brew/ui/list";
 
 const wget: BrewPackage = {
   id: "formula:wget",
@@ -44,10 +44,4 @@ test("installed search matches the token and the display name", () => {
   expect(installedMatches(firefox, "fox")).toBe(true);
   expect(installedMatches(wget, "fox")).toBe(false);
   expect(installedMatches(wget, "")).toBe(true);
-});
-
-test("launcher lists at most six installed names and only while searching", () => {
-  const items = [wget, firefox, { ...wget, id: "formula:git", name: "git", displayName: "git" }];
-  expect(launcherPackages(items, "")).toEqual([]);
-  expect(launcherPackages(items, "g")).toEqual([wget, items[2]]);
 });

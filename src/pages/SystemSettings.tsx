@@ -2,14 +2,12 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { clipboardStatus } from "@/api/clipboard";
 import { screenshotStatus } from "@/api/screenshot";
-import { getAutostart, setAutostart, setBackground, setLauncherShortcut, setTrayIcon } from "@/api/system";
-import ShortcutField from "@/components/clipboard/ShortcutField";
+import { getAutostart, setAutostart, setBackground, setTrayIcon } from "@/api/system";
 import { usePluginSurfaces } from "@/hooks/usePluginSurfaces";
 import type { ClipboardStatus } from "@/types/clipboard";
 import type { ShotStatus } from "@/types/screenshot";
 import { clipboardReasonText } from "@/utils/clipboardMessage";
 import { screenshotReasonText } from "@/utils/screenshotMessage";
-import { isApplePlatform } from "@/utils/shortcut";
 import { TRAY_ICONS, TrayMarkGlyph, type TrayIconId } from "@/components/icons/TrayMark";
 import Page from "@/components/Page";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
@@ -44,35 +42,6 @@ function VersionCheck({ desktop }: { desktop: boolean }) {
         {update?.updateAvailable && <Button type="primary" onClick={() => void openUrl(update.url)}>{t("zdx.label.system.install")}</Button>}
       </Space>
     </SettingRow>
-  );
-}
-
-function LauncherShortcut() {
-  const { t } = useTranslation();
-  const shortcut = useSettingsStore((state) => state.launcherShortcut);
-  const save = useSettingsStore((state) => state.setLauncherShortcut);
-  const [error, setError] = useState("");
-  const desktop = isDesktop();
-
-  async function change(next: string) {
-    const previous = shortcut;
-    save(next);
-    if (!desktop) return;
-    setError("");
-    try {
-      await setLauncherShortcut(next);
-    } catch {
-      save(previous);
-      setError(t("zdx.text.system.launcherFailed"));
-    }
-  }
-
-  return (
-    <SettingGroup title={t("zdx.label.launcher.title")}>
-      <SettingRow label={t("zdx.label.system.launcher")} description={error || t("zdx.text.system.launcher")}>
-        <ShortcutField value={shortcut} macos={isApplePlatform()} label={t("zdx.label.system.launcher")} onChange={(next) => void change(next)} />
-      </SettingRow>
-    </SettingGroup>
   );
 }
 
@@ -328,7 +297,6 @@ export default function SystemSettingsPage() {
                 </SettingRow>
                 <TrayIconPicker />
               </SettingGroup>
-              <LauncherShortcut />
               <SessionCapabilities desktop={desktop} />
               <SettingGroup title={t("zdx.label.system.about")}>
                 <VersionCheck desktop={desktop} />

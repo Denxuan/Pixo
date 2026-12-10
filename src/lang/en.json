@@ -245,7 +245,6 @@
         "clipboardFeature": "Clipboard",
         "screenshotFeature": "Screenshot",
         "session": "This session",
-        "launcher": "Search shortcut",
         "trayIcon": "Menu bar icon",
         "trayIconBoard": "Clipboard",
         "trayIconClip": "Clip",
@@ -282,7 +281,7 @@
         "title": "Which tool first",
         "tools": "Which tool first",
         "access": "System permissions",
-        "ready": "Open it from search",
+        "ready": "Ready to use",
         "continue": "Continue",
         "recheck": "I granted access",
         "finish": "Done",
@@ -291,20 +290,6 @@
           "clipboard": "Clipboard",
           "screenshot": "Screenshot"
         }
-      },
-      "launcher": {
-        "title": "Search",
-        "open": "Search",
-        "actions": "Actions",
-        "capture": "Take a screenshot",
-        "record": "Record the screen",
-        "scroll": "Scroll capture",
-        "ocr": "Extract text",
-        "panel": "Open clipboard",
-        "pause": "Pause history",
-        "resume": "Resume history",
-        "settings": "Open settings",
-        "data": "Open data"
       }
     },
     "text": {
@@ -312,24 +297,6 @@
         "tagline": "Clipboard and screenshots stay here",
         "opening": "Opening.",
         "local": "Tools and data stay on this device"
-      },
-      "launcher": {
-        "empty": "Nothing matches.",
-        "failed": "That item did not open.",
-        "copy": "Copy",
-        "open": "Open",
-        "capture": "Freeze the screen and select",
-        "record": "Record a selected area",
-        "scroll": "Scroll capture starts after the selection",
-        "ocr": "Extract text after the selection",
-        "paste": "Paste into the previous app",
-        "copyPin": "Copy · {{shortcut}} pins to the screen",
-        "pastePin": "Paste into the previous app · {{shortcut}} pins to the screen",
-        "panel": "Open the quick panel",
-        "pause": "Pause clipboard history",
-        "resume": "Resume clipboard history",
-        "settings": "Theme, startup, and shortcuts",
-        "data": "Where data lives, retention, and export"
       },
       "permission": {
         "intro": "Pixo needs these permissions to record the clipboard, place the quick panel beside the text field, and receive the keyboard. It adds itself to the list in System Settings. You have to turn each switch on.",
@@ -480,7 +447,7 @@
         "dataFailed": "That step did not finish. Try again.",
         "dataClipboard": "Unpinned items are kept up to {{count}}, for {{days}} days. Pinned items stay until you unpin or delete them.",
         "dataClipboardKeep": "Unpinned items are kept up to {{count}}, with no age limit. Pinned items stay until you unpin or delete them.",
-        "dataImages": "Copied images stay in clipboard history. Saved screenshots and recordings stay in the screenshot library. Pins stay in memory and disappear when you quit. Search copies either kind of image back to the clipboard.",
+        "dataImages": "Copied images stay in clipboard history. Saved screenshots and recordings stay in the screenshot library. Pins stay in memory and disappear when you quit.",
         "dataEncryption": "These files are stored in plain text in this user account's app data. They rely on the operating system's account isolation. This version does not add another encryption layer.",
         "sessionHide": "With background running on, hiding the window keeps clipboard history and shortcuts. Pins stay.",
         "sessionQuit": "Quitting from the menu bar keeps clipboard history and the screenshot library. Pins disappear. A recording stops.",
@@ -500,8 +467,6 @@
         "activityJoin": ", ",
         "theme": "Use light, dark, or follow the system.",
         "language": "The language used in the interface.",
-        "launcher": "Open search from any app. It finds clipboard items, hosts, connections, screenshots, and installed software, and it can start a capture, scroll capture, text extraction, or pause history. Typed results follow recent use, and a clipboard item stays first when the time matches. Clipboard items follow the automatic paste setting and return to the previous app. Screenshots stay on copy. With an image selected, Alt+Enter pins it to the current screen.",
-        "launcherFailed": "This shortcut could not be registered. It may conflict with another shortcut, or this session does not support global shortcuts.",
         "sessionPending": "Reading what this session can do.",
         "canListen": "Clipboard monitoring is available.",
         "cannotListen": "Clipboard monitoring is unavailable.",
@@ -599,7 +564,7 @@
       "intro": {
         "tools": "Pick one tool to start with. The others can be turned on later from their own pages. Data stays on this computer.",
         "access": "This step only covers the permissions for the tool you picked. You turn each switch on yourself.",
-        "ready": "Press {{shortcut}} to open search. It finds history and hosts, and it can start a screenshot or pause the clipboard.",
+        "ready": "The tool you picked is on. Open it from the sidebar.",
         "needScreen": "Screen recording is still off. Allow Pixo before a screenshot or recording can start.",
         "actionFailed": "That step did not finish. Read the message above and try again.",
         "tool": {
@@ -622,9 +587,6 @@
       "screenshot": {
         "saveDir": "For example, Pictures/Pixo",
         "watermark": "Watermark text"
-      },
-      "launcher": {
-        "query": "Search clipboard items, hosts, connections, or screenshots"
       }
     }
   }

@@ -7,7 +7,6 @@ import { isDesktop } from "@/utils/desktop";
 import { holdPermissionPrompt } from "@/utils/permissionGate";
 import { useHostOs } from "@/hooks/useHostOs";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
-import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 import { arrangeSidebar } from "@/utils/navPlace";
 
 type Step = "tools" | "access" | "ready";
@@ -30,7 +29,6 @@ export default function FirstRun() {
   const { token } = antdTheme.useToken();
   const introduced = useSettingsStore((state) => state.introduced);
   const setIntroduced = useSettingsStore((state) => state.setIntroduced);
-  const shortcut = useSettingsStore((state) => state.launcherShortcut);
   const hydrated = useSyncExternalStore(
     (onChange) => useSettingsStore.persist.onFinishHydration(onChange),
     () => useSettingsStore.persist.hasHydrated(),
@@ -161,7 +159,7 @@ export default function FirstRun() {
       )}
       {step === "ready" && (
         <Flex vertical gap={12}>
-          <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.ready", { shortcut: formatShortcut(shortcut, isApplePlatform()) })}</Typography.Paragraph>
+          <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.ready")}</Typography.Paragraph>
           <Button type="primary" onClick={() => finish(true)}>{t("zdx.label.intro.finish")}</Button>
         </Flex>
       )}
