@@ -2,12 +2,6 @@ import { ClipboardRequestError, clipboardGetSettings, clipboardStatus, clipboard
 import ExcludedAppsField from "@/components/clipboard/ExcludedAppsField";
 import ShortcutField from "@/components/clipboard/ShortcutField";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { useAutosave } from "@/hooks/useAutosave";
 import type { ClipboardSettings, ClipboardStatus } from "@/types/clipboard";
 import { toSettingsUpdate } from "@/types/clipboard";
@@ -142,68 +136,74 @@ export default function ClipboardSettingsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {status && <p className="break-all text-sm text-muted-foreground">{t("zdx.text.clipboard.storagePath", { path: status.storagePath })}</p>}
+    <Flex vertical gap={16}>
+      {status && <Typography.Paragraph type="secondary" style={{ marginBottom: 0, wordBreak: "break-all" }}>{t("zdx.text.clipboard.storagePath", { path: status.storagePath })}</Typography.Paragraph>}
 
       {confirmCount !== null && (
         <Alert
-          tone="warning"
-          action={<Button size="sm" loading={confirming} onClick={() => void confirmPrune()}>{t("zdx.label.clipboard.confirm")}</Button>}
-        >
-          {t("zdx.text.clipboard.confirmPrune", { count: confirmCount })}
-        </Alert>
+          type="warning"
+          showIcon
+          message={t("zdx.text.clipboard.confirmPrune", { count: confirmCount })}
+          action={<Button size="small" type="primary" loading={confirming} onClick={() => void confirmPrune()}>{t("zdx.label.clipboard.confirm")}</Button>}
+        />
       )}
-      {status?.platform.includes("macos") && <Alert>{t("zdx.text.clipboard.macosAccess")}</Alert>}
-      {error && <Alert tone="error">{error}</Alert>}
-      {!desktop && <Alert>{t("zdx.text.clipboard.error.desktop_only")}</Alert>}
+      {status?.platform.includes("macos") && <Alert type="info" showIcon message={t("zdx.text.clipboard.macosAccess")} />}
+      {error && <Alert type="error" showIcon message={error} />}
+      {!desktop && <Alert type="info" showIcon message={t("zdx.text.clipboard.error.desktop_only")} />}
       {desktop && loading && (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner />
-          {t("zdx.text.clipboard.loading")}
-        </div>
+        <Flex align="center" gap={8}>
+          <Spin size="small" />
+          <Typography.Text type="secondary">{t("zdx.text.clipboard.loading")}</Typography.Text>
+        </Flex>
       )}
 
       {desktop && draft && statusLoaded && (
-        <div className="flex flex-col gap-6">
+        <Flex vertical gap={24}>
             <SettingGroup title={t("zdx.label.clipboard.groupRecord")}>
               <SettingRow label={t("zdx.label.clipboard.recordText")}>
-                <Switch label={t("zdx.label.clipboard.recordText")} checked={draft.recordText} onCheckedChange={(checked) => setDraft({ ...draft, recordText: checked })} />
+                <Switch aria-label={t("zdx.label.clipboard.recordText")} checked={draft.recordText} onChange={(checked) => setDraft({ ...draft, recordText: checked })} />
               </SettingRow>
               <SettingRow label={t("zdx.label.clipboard.recordImage")}>
-                <Switch label={t("zdx.label.clipboard.recordImage")} checked={draft.recordImage} onCheckedChange={(checked) => setDraft({ ...draft, recordImage: checked })} />
+                <Switch aria-label={t("zdx.label.clipboard.recordImage")} checked={draft.recordImage} onChange={(checked) => setDraft({ ...draft, recordImage: checked })} />
               </SettingRow>
               <SettingRow label={t("zdx.label.clipboard.recordFiles")}>
-                <Switch label={t("zdx.label.clipboard.recordFiles")} checked={draft.recordFiles} onCheckedChange={(checked) => setDraft({ ...draft, recordFiles: checked })} />
+                <Switch aria-label={t("zdx.label.clipboard.recordFiles")} checked={draft.recordFiles} onChange={(checked) => setDraft({ ...draft, recordFiles: checked })} />
               </SettingRow>
               <SettingRow label={t("zdx.label.clipboard.skipSensitive")}>
-                <Switch label={t("zdx.label.clipboard.skipSensitive")} checked={draft.skipSensitive} onCheckedChange={(checked) => setDraft({ ...draft, skipSensitive: checked })} />
+                <Switch aria-label={t("zdx.label.clipboard.skipSensitive")} checked={draft.skipSensitive} onChange={(checked) => setDraft({ ...draft, skipSensitive: checked })} />
               </SettingRow>
               <SettingRow stacked label={t("zdx.label.clipboard.ignoredTypes")} description={t("zdx.text.clipboard.ignoredTypes")}>
-                <Textarea aria-label={t("zdx.label.clipboard.ignoredTypes")} value={ignored} onChange={(event) => setIgnored(event.target.value)} placeholder={t("zdx.placeholder.clipboard.ignoredTypes")} rows={3} />
+                <Input.TextArea aria-label={t("zdx.label.clipboard.ignoredTypes")} value={ignored} onChange={(event) => setIgnored(event.target.value)} placeholder={t("zdx.placeholder.clipboard.ignoredTypes")} rows={3} />
               </SettingRow>
             </SettingGroup>
 
             <SettingGroup title={t("zdx.label.clipboard.groupBehavior")}>
               <SettingRow label={t("zdx.label.clipboard.copyOnSelect")} description={t("zdx.text.clipboard.copyOnSelect")}>
-                <Switch label={t("zdx.label.clipboard.copyOnSelect")} checked={draft.copyOnSelect} onCheckedChange={(checked) => setDraft({ ...draft, copyOnSelect: checked })} />
+                <Switch aria-label={t("zdx.label.clipboard.copyOnSelect")} checked={draft.copyOnSelect} onChange={(checked) => setDraft({ ...draft, copyOnSelect: checked })} />
               </SettingRow>
               <SettingRow label={t("zdx.label.clipboard.pasteAutomatically")} description={t("zdx.text.clipboard.pasteAutomatically", { option: status?.platform.includes("macos") ? "Option" : "Alt" })}>
-                <Switch label={t("zdx.label.clipboard.pasteAutomatically")} checked={draft.pasteAutomatically} onCheckedChange={(checked) => setDraft({ ...draft, pasteAutomatically: checked })} />
+                <Switch aria-label={t("zdx.label.clipboard.pasteAutomatically")} checked={draft.pasteAutomatically} onChange={(checked) => setDraft({ ...draft, pasteAutomatically: checked })} />
               </SettingRow>
             </SettingGroup>
 
             <SettingGroup title={t("zdx.label.clipboard.groupStorage")}>
               <SettingRow label={t("zdx.label.clipboard.maxItems")} description={t("zdx.text.clipboard.maxItems")}>
-                <Input aria-label={t("zdx.label.clipboard.maxItems")} type="number" min={1} max={5000} className="w-[140px]" value={draft.maxItems} onChange={(event) => setDraft({ ...draft, maxItems: Number(event.target.value) })} />
+                <InputNumber aria-label={t("zdx.label.clipboard.maxItems")} min={1} max={5000} style={{ width: 140 }} value={draft.maxItems} onChange={(value) => setDraft({ ...draft, maxItems: typeof value === "number" ? value : draft.maxItems })} />
               </SettingRow>
               <SettingRow label={t("zdx.label.clipboard.retentionDays")} description={t("zdx.text.clipboard.retentionZero")}>
-                <Input aria-label={t("zdx.label.clipboard.retentionDays")} type="number" min={0} max={3650} className="w-[140px]" value={draft.retentionDays} onChange={(event) => setDraft({ ...draft, retentionDays: Number(event.target.value) })} />
+                <InputNumber aria-label={t("zdx.label.clipboard.retentionDays")} min={0} max={3650} style={{ width: 140 }} value={draft.retentionDays} onChange={(value) => {
+                  if (typeof value === "number") setDraft({ ...draft, retentionDays: value });
+                }} />
               </SettingRow>
               <SettingRow label={t("zdx.label.clipboard.maxText")}>
-                <Input aria-label={t("zdx.label.clipboard.maxText")} type="number" min={0} className="w-[140px]" value={textMb ?? ""} onChange={(event) => setTextMb(Number(event.target.value))} />
+                <InputNumber aria-label={t("zdx.label.clipboard.maxText")} min={0} style={{ width: 140 }} value={textMb} onChange={(value) => {
+                  if (typeof value === "number") setTextMb(value);
+                }} />
               </SettingRow>
               <SettingRow label={t("zdx.label.clipboard.maxImage")}>
-                <Input aria-label={t("zdx.label.clipboard.maxImage")} type="number" min={0} className="w-[140px]" value={imageMb ?? ""} onChange={(event) => setImageMb(Number(event.target.value))} />
+                <InputNumber aria-label={t("zdx.label.clipboard.maxImage")} min={0} style={{ width: 140 }} value={imageMb} onChange={(value) => {
+                  if (typeof value === "number") setImageMb(value);
+                }} />
               </SettingRow>
             </SettingGroup>
 
@@ -231,16 +231,16 @@ export default function ClipboardSettingsPage() {
                 }
               >
                 {status == null ? (
-                  <Spinner />
+                  <Spin size="small" />
                 ) : status.canReadSourceApp ? (
                   <ExcludedAppsField value={excludedApps} onChange={setExcludedApps} />
                 ) : (
-                  <Textarea aria-label={t("zdx.label.clipboard.excludedApps")} value={excluded} onChange={(event) => setExcluded(event.target.value)} placeholder={t("zdx.placeholder.clipboard.excludedApps")} rows={3} />
+                  <Input.TextArea aria-label={t("zdx.label.clipboard.excludedApps")} value={excluded} onChange={(event) => setExcluded(event.target.value)} placeholder={t("zdx.placeholder.clipboard.excludedApps")} rows={3} />
                 )}
               </SettingRow>
             </SettingGroup>
-          </div>
+          </Flex>
       )}
-    </div>
+    </Flex>
   );
 }

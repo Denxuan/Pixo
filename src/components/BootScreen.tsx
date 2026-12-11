@@ -14,13 +14,15 @@ const motion = `
 `;
 
 export default function BootScreen() {
+  const { token } = antdTheme.useToken();
+
   return (
-    <div className="flex h-full bg-background">
+    <div className="flex h-full" style={{ background: token.colorBgLayout }}>
       <style>{motion}</style>
-      <div className="box-border flex h-full w-60 shrink-0 items-start gap-2.5 border-r border-sidebar-border bg-sidebar px-4 pt-4">
+      <div className="box-border flex h-full w-16 shrink-0 justify-center px-0 pt-5" style={{ background: "var(--pixo-sider)", borderInlineEnd: `1px solid ${token.colorBorder}` }}>
         <img className="boot-mark h-8 w-8 rounded-lg" src="/pixo-icon.png" alt="" />
       </div>
-      <div className="min-w-0 flex-1 bg-background" />
+      <div className="min-w-0 flex-1" style={{ background: token.colorBgContainer }} />
     </div>
   );
 }

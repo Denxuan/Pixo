@@ -1,4 +1,4 @@
-import { confirm } from "@/components/ui/confirm";
+import { Modal } from "antd";
 
 export type ToolToggleId = "clipboard" | "screenshot";
 
@@ -37,7 +37,7 @@ const copy: Record<ToolToggleId, ToolToggleCopy> = {
 
 export function confirmToolChange(t: Translate, tool: ToolToggleId | ToolToggleCopy, enabled: boolean, onOk: () => void | Promise<void>) {
   const item = typeof tool === "string" ? copy[tool] : tool;
-  confirm({
+  Modal.confirm({
     title: t(enabled ? item.enableTitle : item.disableTitle),
     content: t(enabled ? item.enableBody : item.disableBody),
     okText: t(enabled ? item.enableOk : item.disableOk),

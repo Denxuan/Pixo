@@ -12,14 +12,6 @@
         "english": "English",
         "title": "Language"
       },
-      "ui": {
-        "close": "Close",
-        "ok": "OK",
-        "cancel": "Cancel",
-        "clear": "Clear",
-        "showSecret": "Show",
-        "hideSecret": "Hide"
-      },
       "nav": {
         "daily": "Daily",
         "more": "More",
@@ -318,7 +310,6 @@
         "settingsDescription": "Choose what to record, how long to keep it, and the shortcut for the quick panel. Changes are saved automatically.",
         "privacy": "History stays on this computer and is never uploaded. You can review what is stored, and where, before turning it on.",
         "empty": "Nothing here yet. Copied items will show up after you turn history on.",
-        "detailEmpty": "Select an item to read it here.",
         "disabled": "Clipboard history is off.",
         "noResults": "No matching items.",
         "unsupported": "Clipboard monitoring is unavailable here.",

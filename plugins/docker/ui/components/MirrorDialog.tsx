@@ -1,10 +1,3 @@
-import { Plus, X } from "lucide-react";
-
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
 import { DockerRequestError, dockerMirrors, dockerSetMirrors } from "@plugins/docker/ui/api";
 import { dockerErrorText } from "@plugins/docker/ui/message";
 
@@ -91,23 +84,33 @@ export default function MirrorDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      dismissable={!saving}
-      onOpenChange={(next) => { if (!next && !saving) onClose(); }}
+    <Modal
       title={t("zdx.label.docker.mirrors")}
+      open={open}
+      centered
+      width={560}
+      destroyOnHidden
+      maskClosable={!saving}
+      onCancel={() => { if (!saving) onClose(); }}
       footer={(
-        <>
-          <Button variant="outline" disabled={saving} onClick={onClose}>{t("zdx.label.docker.cancel")}</Button>
-          <Button loading={saving} disabled={loading} onClick={() => void save()}>{t("zdx.label.docker.save")}</Button>
-        </>
+        <div className="flex justify-end gap-2">
+          <Button disabled={saving} onClick={onClose}>{t("zdx.label.docker.cancel")}</Button>
+          <Button type="primary" loading={saving} disabled={loading} onClick={() => void save()}>{t("zdx.label.docker.save")}</Button>
+        </div>
       )}
+      styles={{
+        wrapper: { overflow: "hidden" },
+        container: { display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 48px)" },
+        header: { flexShrink: 0 },
+        body: { flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" },
+        footer: { flexShrink: 0 },
+      }}
     >
-      <div className="flex flex-col gap-3">
-        {error && <Alert tone="error">{error}</Alert>}
-        <p className="text-sm text-muted-foreground">{t("zdx.text.docker.mirrorsHint")}</p>
-        <Alert tone="warning">{t("zdx.text.docker.mirrorsRestart")}</Alert>
-        {loading ? <Spinner /> : rows.map((row) => (
+      <Flex vertical gap={12}>
+        {error && <Alert type="error" showIcon message={error} />}
+        <Typography.Text type="secondary">{t("zdx.text.docker.mirrorsHint")}</Typography.Text>
+        <Alert type="warning" showIcon message={t("zdx.text.docker.mirrorsRestart")} />
+        {loading ? <Spin /> : rows.map((row) => (
           <div key={row.id} className="flex items-center gap-2">
             <Input
               className="min-w-0 flex-1"
@@ -118,23 +121,21 @@ export default function MirrorDialog({
               onChange={(event) => setRows((current) => current.map((item) => item.id === row.id ? { ...item, value: event.target.value } : item))}
             />
             <Button
-              variant="ghost"
-              size="icon"
+              type="text"
               disabled={saving}
               aria-label={t("zdx.label.docker.removeMirror")}
+              icon={<CloseOutlined />}
               onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}
-            >
-              <X />
-            </Button>
+            />
           </div>
         ))}
         {!loading && (
-          <Button variant="outline" className="self-start" disabled={saving || rows.length >= MAX_MIRRORS} onClick={addRow}>
-            <Plus />{t("zdx.label.docker.addMirror")}
+          <Button className="self-start" disabled={saving || rows.length >= MAX_MIRRORS} icon={<PlusOutlined />} onClick={addRow}>
+            {t("zdx.label.docker.addMirror")}
           </Button>
         )}
-      </div>
-    </Dialog>
+      </Flex>
+    </Modal>
   );
 }
 

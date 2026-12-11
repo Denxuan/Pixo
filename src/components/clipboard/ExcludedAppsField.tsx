@@ -1,7 +1,4 @@
 import { clipboardInstalledApps, clipboardSourceIcon, toClipboardError } from "@/api/clipboard";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
 import { clipboardErrorText } from "@/utils/clipboardMessage";
 
 const limit = 100;
@@ -46,7 +43,6 @@ async function loadMissingIcons(apps: ListedApp[], alive: () => boolean, keep: (
 
 export default function ExcludedAppsField({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState("");
   const [apps, setApps] = useState<ListedApp[]>([]);
   const [extra, setExtra] = useState<Record<string, ListedApp>>({});
   const [loading, setLoading] = useState(true);
@@ -129,42 +125,28 @@ export default function ExcludedAppsField({ value, onChange }: { value: string[]
     }
   }
   options.sort((left, right) => left.label.localeCompare(right.label, undefined, { sensitivity: "base" }));
-  const needle = query.trim().toLocaleLowerCase();
-  const visible = options.filter((option) => !needle || option.label.toLocaleLowerCase().includes(needle));
-  const selected = new Set(value);
-
-  function toggle(id: string, checked: boolean) {
-    if (checked) {
-      if (value.includes(id) || value.length >= limit) return;
-      onChange([...value, id]);
-      return;
-    }
-    onChange(value.filter((item) => item !== id));
-  }
 
   return (
-    <div className="flex w-full flex-col gap-2">
-      <Input
-        value={query}
+    <Flex vertical gap={8}>
+      <Select
+        mode="multiple"
+        showSearch
+        allowClear
+        optionFilterProp="label"
+        loading={loading}
+        value={value}
+        options={options}
         aria-label={t("zdx.label.clipboard.excludedApps")}
         placeholder={t("zdx.placeholder.clipboard.excludedSearch")}
-        onChange={(event) => setQuery(event.target.value)}
+        style={{ width: "100%" }}
+        listHeight={320}
+        notFoundContent={loading ? <Spin size="small" /> : t("zdx.text.clipboard.excludedNoMatch")}
+        optionRender={(option) => <AppChoice icon={icons.get(String(option.value)) ?? ""} name={String(option.label ?? "")} />}
+        labelRender={(option) => <AppChoice icon={icons.get(String(option.value)) ?? ""} name={String(option.label ?? option.value ?? "")} />}
+        onChange={(ids) => onChange(ids.slice(0, limit))}
       />
-      <div className="flex max-h-80 flex-col gap-1 overflow-auto rounded-md border border-border p-2" role="group" aria-label={t("zdx.label.clipboard.excludedApps")}>
-        {loading && apps.length === 0 && <Spinner />}
-        {!loading && visible.length === 0 && <p className="px-1 py-2 text-sm text-muted-foreground">{t("zdx.text.clipboard.excludedNoMatch")}</p>}
-        {visible.map((option) => (
-          <Checkbox
-            key={option.value}
-            checked={selected.has(option.value)}
-            disabled={!selected.has(option.value) && value.length >= limit}
-            label={<AppChoice icon={icons.get(option.value) ?? ""} name={option.label} />}
-            onCheckedChange={(checked) => toggle(option.value, checked)}
-          />
-        ))}
-      </div>
-      {value.length >= limit && <p className="text-xs text-muted-foreground">{t("zdx.text.clipboard.excludedLimit")}</p>}
-      {error && <p className="text-sm text-destructive">{error}</p>}
-    </div>
+      {value.length >= limit && <Typography.Text type="secondary">{t("zdx.text.clipboard.excludedLimit")}</Typography.Text>}
+      {error && <Typography.Text type="danger">{error}</Typography.Text>}
+    </Flex>
   );
 }

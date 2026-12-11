@@ -2,10 +2,6 @@ import { listen } from "@tauri-apps/api/event";
 
 import { invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRemove, type CatalogEntry, type InstalledPlugin } from "@/api/plugins";
 import Page from "@/components/Page";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { confirm } from "@/components/ui/confirm";
-import { Spinner } from "@/components/ui/spinner";
 import PluginNavIcon from "@/plugins/navIcon";
 import { isDesktop } from "@/utils/desktop";
 import { groupPluginCards } from "@/utils/pluginCards";
@@ -33,6 +29,7 @@ type PluginRow = {
 
 export default function PluginSettings() {
   const { t, i18n } = useTranslation();
+  const { token } = antdTheme.useToken();
   const desktop = isDesktop();
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
@@ -74,7 +71,7 @@ export default function PluginSettings() {
   }, [desktop, load]);
 
   function install(entry: CatalogEntry) {
-    confirm({
+    Modal.confirm({
       title: t("zdx.label.plugin.install"),
       content: describe(t, entry.description, entry.permissions, entry.process),
       okText: t("zdx.label.plugin.install"),
@@ -96,7 +93,7 @@ export default function PluginSettings() {
   }
 
   function confirmRemove(id: string, name: string) {
-    confirm({
+    Modal.confirm({
       title: t("zdx.text.system.plugin.removeTitle", { name }),
       content: t("zdx.text.system.plugin.removeBody"),
       okText: t("zdx.label.plugin.remove"),
@@ -140,41 +137,43 @@ export default function PluginSettings() {
 
   return (
     <Page title={t("zdx.label.nav.plugins")} description={t("zdx.text.system.sectionPlugins")}>
-      <div className="flex flex-col gap-4">
-        {!desktop && <Alert>{t("zdx.text.system.desktopOnly")}</Alert>}
-        {error && <Alert tone="error">{error}</Alert>}
-        {catalogPhase === "loading" && <div className="flex justify-center py-8"><Spinner /></div>}
-        {catalogPhase === "ready" && rows.length === 0 && <p className="py-8 text-sm text-muted-foreground">{t("zdx.text.system.plugin.empty")}</p>}
+      <Flex vertical gap={16}>
+        {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
+        {error && <Alert type="error" showIcon message={error} />}
+        {catalogPhase === "loading" && <Flex justify="center"><Spin /></Flex>}
+        {catalogPhase === "ready" && rows.length === 0 && <Empty description={t("zdx.text.system.plugin.empty")} />}
         {groups.map((group) => (
           <section key={group.id} className="flex flex-col gap-2" aria-label={group.title}>
-            <h2 className="px-1 text-xs font-medium text-muted-foreground">{group.title}</h2>
-            <div className="grid grid-cols-1 gap-2 min-[880px]:grid-cols-2">
+            <Typography.Text className="px-1" style={{ fontSize: token.fontSizeSM, fontWeight: 600, color: token.colorTextSecondary }}>{group.title}</Typography.Text>
+            <div className="grid grid-cols-2 gap-2">
               {group.items.map((item) => (
-                <article key={item.id} className="flex items-center gap-3 rounded-lg border border-border bg-card p-3">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground" aria-hidden="true">
-                    <PluginNavIcon name={item.icon} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-foreground">{item.name}</div>
-                    <div className="truncate text-xs text-muted-foreground">{item.description}</div>
-                    {item.installed && !item.ready && (
-                      <div className="truncate text-xs text-amber-600 dark:text-amber-400">{t("zdx.text.system.plugin.unavailable")}</div>
+                <Card key={item.id} size="small">
+                  <Flex gap={8} align="center">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center" style={{ borderRadius: token.borderRadiusSM, background: token.colorPrimaryBg, color: token.colorPrimary }} aria-hidden="true">
+                      <PluginNavIcon name={item.icon} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <Typography.Text strong className="block truncate" style={{ fontSize: token.fontSize }}>{item.name}</Typography.Text>
+                      <Typography.Text type="secondary" className="block truncate" style={{ fontSize: token.fontSizeSM }}>{item.description}</Typography.Text>
+                      {item.installed && !item.ready && (
+                        <Typography.Text type="warning" className="block truncate" style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.unavailable")}</Typography.Text>
+                      )}
+                    </div>
+                    {item.installed ? (
+                      <Button size="small" danger loading={busy === item.id} onClick={() => confirmRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
+                    ) : (
+                      <Button size="small" type="primary" loading={busy === item.id} disabled={!desktop} onClick={() => {
+                        const entry = catalog.find((candidate) => candidate.id === item.id);
+                        if (entry) install(entry);
+                      }}>{t("zdx.label.plugin.install")}</Button>
                     )}
-                  </div>
-                  {item.installed ? (
-                    <Button size="sm" variant="outline" className="text-destructive" loading={busy === item.id} onClick={() => confirmRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
-                  ) : (
-                    <Button size="sm" loading={busy === item.id} disabled={!desktop} onClick={() => {
-                      const entry = catalog.find((candidate) => candidate.id === item.id);
-                      if (entry) install(entry);
-                    }}>{t("zdx.label.plugin.install")}</Button>
-                  )}
-                </article>
+                  </Flex>
+                </Card>
               ))}
             </div>
           </section>
         ))}
-      </div>
+      </Flex>
     </Page>
   );
 }

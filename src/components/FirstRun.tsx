@@ -8,9 +8,6 @@ import { holdPermissionPrompt } from "@/utils/permissionGate";
 import { useHostOs } from "@/hooks/useHostOs";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { arrangeSidebar } from "@/utils/navPlace";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 
 type Step = "tools" | "access" | "ready";
 
@@ -29,6 +26,7 @@ const DAILY: ToolCardModel[] = [
 export default function FirstRun() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { token } = antdTheme.useToken();
   const introduced = useSettingsStore((state) => state.introduced);
   const setIntroduced = useSettingsStore((state) => state.setIntroduced);
   const hydrated = useSyncExternalStore(
@@ -116,75 +114,76 @@ export default function FirstRun() {
   const title = step === "tools" ? t("zdx.label.intro.tools") : step === "access" ? t("zdx.label.intro.access") : t("zdx.label.intro.ready");
 
   return (
-    <Dialog open={open} dismissable={step !== "access"} onOpenChange={(next) => { if (!next) finish(); }} title={title}>
-      <div className="flex flex-col gap-3">
-      {notice && <Alert tone="warning">{notice}</Alert>}
+    <Modal open={open} title={title} footer={null} closable={step !== "access"} onCancel={() => finish()} maskClosable={false} width={520}>
+      {notice && <Alert className="mb-3" type="warning" showIcon message={notice} />}
       {step === "tools" && (
-        <>
-          <p className="text-sm text-muted-foreground">{t("zdx.text.intro.tools")}</p>
+        <Flex vertical gap={12}>
+          <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.tools")}</Typography.Paragraph>
           <div role="radiogroup" aria-label={t("zdx.label.intro.tools")} className="flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2">
             {daily.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice === tool.id} onSelect={setChoice} />)}
           </div>
           {more.length > 0 && (
             <div className="flex flex-col gap-2">
-              <p className="text-xs text-muted-foreground">{t("zdx.label.nav.more")}</p>
+              <Typography.Text style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>{t("zdx.label.nav.more")}</Typography.Text>
               {more.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice === tool.id} onSelect={setChoice} />)}
             </div>
           )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button loading={busy} disabled={!choice} onClick={() => void applyTools()}>{t("zdx.label.intro.continue")}</Button>
-            <Button variant="ghost" onClick={() => finish()}>{t("zdx.label.intro.later")}</Button>
-          </div>
-        </>
+          <Flex gap={8} wrap>
+            <Button type="primary" loading={busy} disabled={!choice} onClick={() => void applyTools()}>{t("zdx.label.intro.continue")}</Button>
+            <Button type="text" onClick={() => finish()}>{t("zdx.label.intro.later")}</Button>
+          </Flex>
+        </Flex>
       )}
       {step === "access" && (
-        <>
-          <p className="text-sm text-muted-foreground">{t("zdx.text.intro.access")}</p>
+        <Flex vertical gap={12}>
+          <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.access")}</Typography.Paragraph>
           {missing.map((id) => (
-            <div key={id} className="flex items-center justify-between gap-3">
-              <span className="text-sm">{t(`zdx.label.permission.${id}`)}</span>
-              <Button variant="outline" size="sm" onClick={() => void permissionsOpen(id)}>{t("zdx.label.permission.openSettings")}</Button>
-            </div>
+            <Flex key={id} justify="space-between" align="center" gap={12}>
+              <span>{t(`zdx.label.permission.${id}`)}</span>
+              <Button onClick={() => void permissionsOpen(id)}>{t("zdx.label.permission.openSettings")}</Button>
+            </Flex>
           ))}
           {screenMissing && (
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm">{t("zdx.text.intro.needScreen")}</span>
-              <Button variant="outline" size="sm" onClick={() => void openScreenRecordingSettings()}>{t("zdx.label.permission.openSettings")}</Button>
-            </div>
+            <Flex justify="space-between" align="center" gap={12}>
+              <span>{t("zdx.text.intro.needScreen")}</span>
+              <Button onClick={() => void openScreenRecordingSettings()}>{t("zdx.label.permission.openSettings")}</Button>
+            </Flex>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button loading={busy} onClick={() => void recheck()}>{t("zdx.label.intro.recheck")}</Button>
-            <Button variant="outline" onClick={() => setStep("ready")}>{t("zdx.label.intro.continue")}</Button>
-          </div>
-        </>
+          <Flex gap={8} wrap>
+            <Button type="primary" loading={busy} onClick={() => void recheck()}>{t("zdx.label.intro.recheck")}</Button>
+            <Button onClick={() => setStep("ready")}>{t("zdx.label.intro.continue")}</Button>
+          </Flex>
+        </Flex>
       )}
       {step === "ready" && (
-        <>
-          <p className="text-sm text-muted-foreground">{t("zdx.text.intro.ready")}</p>
-          <Button onClick={() => finish(true)}>{t("zdx.label.intro.finish")}</Button>
-        </>
+        <Flex vertical gap={12}>
+          <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.ready")}</Typography.Paragraph>
+          <Button type="primary" onClick={() => finish(true)}>{t("zdx.label.intro.finish")}</Button>
+        </Flex>
       )}
-      </div>
-    </Dialog>
+    </Modal>
   );
 }
 
 function ToolCard({ tool, selected, onSelect }: { tool: ToolCardModel; selected: boolean; onSelect: (id: string) => void }) {
   const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
   return (
     <button
       type="button"
       role="radio"
       aria-checked={selected}
       onClick={() => onSelect(tool.id)}
-      className={selected
-        ? "flex w-full cursor-pointer flex-col gap-1 rounded-lg border border-foreground bg-accent px-3 py-3 text-left"
-        : "flex w-full cursor-pointer flex-col gap-1 rounded-lg border border-border bg-muted px-3 py-3 text-left"}
+      className="flex w-full cursor-pointer flex-col gap-1 rounded-xl border-0 px-3 py-3 text-left"
+      style={{
+        background: selected ? token.colorPrimaryBg : token.colorFillQuaternary,
+        boxShadow: `inset 0 0 0 1px ${selected ? token.colorPrimary : token.colorBorder}`,
+      }}
     >
-      <span className="text-sm font-medium text-foreground">{t(tool.titleKey)}</span>
-      <span className="text-xs text-muted-foreground">{t(tool.bodyKey)}</span>
+      <span className="font-medium" style={{ color: token.colorText }}>{t(tool.titleKey)}</span>
+      <Typography.Text type="secondary">{t(tool.bodyKey)}</Typography.Text>
     </button>
   );
 }

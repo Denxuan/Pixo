@@ -9,9 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pluginRoot = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(pluginRoot, "../..");
 const shim = (name: string) => path.join(pluginRoot, "shims", name);
-const hostUi = path.join(repoRoot, "src/components/ui");
 
 export default defineConfig({
   root: pluginRoot,
@@ -22,6 +20,8 @@ export default defineConfig({
         { react: ["useState", "useEffect", "useRef"] },
         { "react-i18next": ["useTranslation"] },
         { "react-router": ["useLocation", "useNavigate"] },
+        { antd: ["Alert", "Button", "Dropdown", "Flex", "Input", "Modal", "Segmented", "Spin", "Tag", "Typography"] },
+        { "@ant-design/icons": ["EllipsisOutlined", "RightOutlined"] },
       ],
     }),
     UnoCSS({
@@ -40,8 +40,8 @@ export default defineConfig({
       { find: /^react$/, replacement: shim("react.ts") },
       { find: /^react\/jsx-runtime$/, replacement: shim("jsx-runtime.ts") },
       { find: /^react\/jsx-dev-runtime$/, replacement: shim("jsx-runtime.ts") },
-      { find: /^@\/components\/ui\/confirm$/, replacement: shim("confirm.ts") },
-      { find: /^@\/components\/ui\/(.*)$/, replacement: `${hostUi}/$1` },
+      { find: /^antd$/, replacement: shim("antd.ts") },
+      { find: /^@ant-design\/icons$/, replacement: shim("icons.ts") },
       { find: /^react-i18next$/, replacement: shim("i18n.ts") },
       { find: /^react-router$/, replacement: shim("router.ts") },
       { find: /^@tauri-apps\/api\/event$/, replacement: shim("event.ts") },

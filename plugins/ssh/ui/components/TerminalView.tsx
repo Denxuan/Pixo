@@ -1,21 +1,10 @@
+import type { InputRef } from "antd";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
 import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 
-import { FileText, FolderUp, Palette, PlugZap, RefreshCw, Type, Upload } from "lucide-react";
-
 import { clipboardIgnoreNext } from "@/api/clipboard";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { confirm } from "@/components/ui/confirm";
-import { Dialog } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { Tooltip } from "@/components/ui/tooltip";
 import { SshRequestError, sshAck, sshConnect, sshDisconnect, sshInterrupt, sshPickDownloadDir, sshPickUpload, sshReleaseUpload, sshResize, sshTransferCancel, sshTransferDecide, sshTransferForget, sshTransferRetry, sshTransferStart, sshWrite } from "@/api/ssh";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import RemoteFiles from "./RemoteFiles";
@@ -113,7 +102,7 @@ export default function TerminalView({
   const fontFamily = terminalFontFamily(fontId, customFont);
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<InputRef>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const sessionRef = useRef(0);
@@ -462,19 +451,20 @@ export default function TerminalView({
     <div ref={rootRef} className="flex h-full min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-col gap-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">{closed || sshPhaseText(t, phase)}</span>
-          <span className="max-w-72 truncate text-xs text-muted-foreground">{cwd ? t("zdx.text.ssh.uploadTarget", { path: cwd }) : t("zdx.text.ssh.uploadTargetPending")}</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon-sm" variant="outline" aria-label={t("zdx.label.ssh.upload")} disabled={phase !== "ready"}><Upload /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem disabled={phase !== "ready"} onSelect={() => void pickUpload("files")}><FileText />{t("zdx.label.ssh.uploadFiles")}</DropdownMenuItem>
-              <DropdownMenuItem disabled={phase !== "ready"} onSelect={() => void pickUpload("folder")}><FolderUp />{t("zdx.label.ssh.uploadFolder")}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Tooltip label={t("zdx.label.ssh.files")}>
-            <Button size="icon-sm" variant="outline" aria-label={t("zdx.label.ssh.files")} disabled={phase !== "ready"} onClick={() => setFilesOpen(true)}><FileText /></Button>
+          <span className="text-xs" style={{ opacity: 0.7 }}>{closed || sshPhaseText(t, phase)}</span>
+          <span className="max-w-72 truncate text-xs" style={{ opacity: 0.7 }}>{cwd ? t("zdx.text.ssh.uploadTarget", { path: cwd }) : t("zdx.text.ssh.uploadTargetPending")}</span>
+          <Dropdown
+            menu={{
+              items: [
+                { key: "files", label: t("zdx.label.ssh.uploadFiles"), disabled: phase !== "ready", onClick: () => void pickUpload("files") },
+                { key: "folder", label: t("zdx.label.ssh.uploadFolder"), disabled: phase !== "ready", onClick: () => void pickUpload("folder") },
+              ],
+            }}
+          >
+            <Button size="small" aria-label={t("zdx.label.ssh.upload")} icon={<UploadOutlined />} disabled={phase !== "ready"} />
+          </Dropdown>
+          <Tooltip title={t("zdx.label.ssh.files")}>
+            <Button size="small" aria-label={t("zdx.label.ssh.files")} icon={<FileOutlined />} disabled={phase !== "ready"} onClick={() => setFilesOpen(true)} />
           </Tooltip>
           <SessionExtras
             sessionId={sessionLive}
@@ -486,35 +476,39 @@ export default function TerminalView({
             }}
           />
           <Select
-            label={t("zdx.label.ssh.theme")}
+            size="small"
+            aria-label={t("zdx.label.ssh.theme")}
             className="w-40"
+            popupMatchSelectWidth={false}
             value={themeId}
-            onValueChange={(value) => setThemeId(value as SshThemeId)}
+            onChange={(value) => setThemeId(value as SshThemeId)}
             options={sshThemes.map((theme) => ({ value: theme, label: t(`zdx.label.ssh.theme${theme[0].toUpperCase()}${theme.slice(1)}`) }))}
           />
-          <Tooltip label={t("zdx.label.ssh.appearance")}>
-            <Button size="icon-sm" variant="outline" aria-label={t("zdx.label.ssh.appearance")} onClick={() => setAppearanceOpen(true)}><Palette /></Button>
+          <Tooltip title={t("zdx.label.ssh.appearance")}>
+            <Button size="small" aria-label={t("zdx.label.ssh.appearance")} icon={<FontColorsOutlined />} onClick={() => setAppearanceOpen(true)} />
           </Tooltip>
-          <Tooltip label={t("zdx.label.ssh.screenReader")}>
-            <Switch label={t("zdx.label.ssh.screenReader")} checked={reader} onCheckedChange={(checked) => {
+          <Tooltip title={t("zdx.label.ssh.screenReader")}>
+            <Switch size="small" aria-label={t("zdx.label.ssh.screenReader")} checked={reader} onChange={(checked) => {
               setReader(checked);
               if (termRef.current) termRef.current.options.screenReaderMode = checked;
             }} />
           </Tooltip>
-          <Tooltip label={t("zdx.text.ssh.leaveHint")}>
-            <Button size="sm" variant="outline" aria-label={t("zdx.label.ssh.leaveTerminal")} onClick={() => termRef.current?.blur()}><Type />{t("zdx.label.ssh.leaveTerminal")}</Button>
+          <Tooltip title={t("zdx.text.ssh.leaveHint")}>
+            <Button size="small" aria-label={t("zdx.label.ssh.leaveTerminal")} onClick={() => termRef.current?.blur()}>{t("zdx.label.ssh.leaveTerminal")}</Button>
           </Tooltip>
-          <Tooltip label={t("zdx.label.ssh.reconnect")}>
-            <Button size="icon-sm" variant="outline" aria-label={t("zdx.label.ssh.reconnect")} onClick={onReconnect}><RefreshCw /></Button>
+          <Tooltip title={t("zdx.label.ssh.reconnect")}>
+            <Button size="small" aria-label={t("zdx.label.ssh.reconnect")} icon={<ReloadOutlined />} onClick={onReconnect} />
           </Tooltip>
-          <Tooltip label={t("zdx.label.ssh.disconnect")}>
-            <Button size="icon-sm" variant="outline" aria-label={t("zdx.label.ssh.disconnect")} onClick={() => {
+          <Tooltip title={t("zdx.label.ssh.disconnect")}>
+            <Button size="small" aria-label={t("zdx.label.ssh.disconnect")} icon={<DisconnectOutlined />} onClick={() => {
               if (sessionRef.current) void sshDisconnect(sessionRef.current);
-            }}><PlugZap /></Button>
+            }} />
           </Tooltip>
         </div>
         <Input
           ref={searchInputRef}
+          size="small"
+          allowClear
           aria-label={t("zdx.label.ssh.searchOutput")}
           placeholder={t("zdx.placeholder.ssh.searchOutput")}
           value={query}
@@ -522,60 +516,56 @@ export default function TerminalView({
             setQuery(event.target.value);
             if (event.target.value) searchRef.current?.findNext(event.target.value, { incremental: true });
           }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && query) searchRef.current?.findNext(query);
+          onPressEnter={() => {
+            if (query) searchRef.current?.findNext(query);
           }}
         />
       </div>
-      {notice && <Alert tone="warning" className="mx-3" action={<Button size="sm" variant="ghost" onClick={() => setNotice("")}>{t("zdx.label.ui.close")}</Button>}>{notice}</Alert>}
+      {notice && <Alert className="mx-3" type="warning" showIcon closable message={notice} onClose={() => setNotice("")} />}
       <div className="relative min-h-0 flex-1" style={{ background: palette.background }}>
         <div ref={containerRef} className="h-full w-full overflow-hidden" aria-label={t("zdx.label.ssh.terminal", { name: host.name })} />
         {menuAt && (
-          <div
-            data-menu=""
-            className="fixed z-[3200] min-w-44 rounded-md border border-border bg-popover p-1 text-sm text-popover-foreground shadow-md"
-            style={{ left: menuAt.x, top: menuAt.y }}
+          <Dropdown
+            open
+            trigger={["click"]}
+            getPopupContainer={() => document.body}
+            onOpenChange={(open) => { if (!open) setMenuAt(null); }}
+            menu={{
+              items: [
+                { key: "copy", label: t("zdx.label.ssh.copy"), disabled: !termRef.current?.getSelection() },
+                { key: "paste", label: t("zdx.label.ssh.paste") },
+                { key: "selectAll", label: t("zdx.label.ssh.selectAll") },
+                { key: "clear", label: t("zdx.label.ssh.clearTerminal") },
+                { key: "search", label: t("zdx.label.ssh.searchOutput") },
+                { type: "divider" },
+                { key: "copyConnection", label: t("zdx.label.ssh.copyConnection") },
+                { key: "copyPath", label: t("zdx.label.ssh.copyPath"), disabled: !cwd },
+                { key: "copyCursorPath", label: t("zdx.label.ssh.copyCursorPath"), disabled: !menuAt.path },
+                { type: "divider" },
+                { key: "reconnect", label: t("zdx.label.ssh.reconnect") },
+                { key: "disconnect", label: t("zdx.label.ssh.disconnect"), disabled: phase === "closed" || sessionLive === 0 },
+                { key: "close", label: t("zdx.label.ssh.closeSession") },
+              ],
+              onClick: ({ key }) => {
+                const term = termRef.current;
+                setMenuAt(null);
+                if (key === "copyConnection") void navigator.clipboard.writeText(sshEndpoint(host)).catch(() => undefined);
+                if (key === "copyPath" && cwd) void navigator.clipboard.writeText(cwd).catch(() => undefined);
+                if (key === "copyCursorPath" && menuAt?.path) void navigator.clipboard.writeText(menuAt.path).catch(() => undefined);
+                if (key === "reconnect") onReconnect();
+                if (key === "disconnect" && sessionRef.current) void sshDisconnect(sessionRef.current);
+                if (key === "close") onClose();
+                if (!term) return;
+                if (key === "copy") void copySelection(term);
+                if (key === "paste") void navigator.clipboard.readText().then((text) => paste(term, text, t)).catch(() => undefined);
+                if (key === "selectAll") term.selectAll();
+                if (key === "clear") term.clear();
+                if (key === "search") searchInputRef.current?.focus();
+              },
+            }}
           >
-            {([
-              ["copy", t("zdx.label.ssh.copy"), !termRef.current?.getSelection()],
-              ["paste", t("zdx.label.ssh.paste"), false],
-              ["selectAll", t("zdx.label.ssh.selectAll"), false],
-              ["clear", t("zdx.label.ssh.clearTerminal"), false],
-              ["search", t("zdx.label.ssh.searchOutput"), false],
-              ["copyConnection", t("zdx.label.ssh.copyConnection"), false],
-              ["copyPath", t("zdx.label.ssh.copyPath"), !cwd],
-              ["copyCursorPath", t("zdx.label.ssh.copyCursorPath"), !menuAt.path],
-              ["reconnect", t("zdx.label.ssh.reconnect"), false],
-              ["disconnect", t("zdx.label.ssh.disconnect"), phase === "closed" || sessionLive === 0],
-              ["close", t("zdx.label.ssh.closeSession"), false],
-            ] as const).map(([key, label, disabled]) => (
-              <button
-                key={key}
-                type="button"
-                disabled={disabled}
-                className="flex w-full rounded-sm px-2 py-1.5 text-left hover:bg-accent disabled:opacity-40"
-                onClick={() => {
-                  const term = termRef.current;
-                  const path = menuAt.path;
-                  setMenuAt(null);
-                  if (key === "copyConnection") void navigator.clipboard.writeText(sshEndpoint(host)).catch(() => undefined);
-                  if (key === "copyPath" && cwd) void navigator.clipboard.writeText(cwd).catch(() => undefined);
-                  if (key === "copyCursorPath" && path) void navigator.clipboard.writeText(path).catch(() => undefined);
-                  if (key === "reconnect") onReconnect();
-                  if (key === "disconnect" && sessionRef.current) void sshDisconnect(sessionRef.current);
-                  if (key === "close") onClose();
-                  if (!term) return;
-                  if (key === "copy") void copySelection(term);
-                  if (key === "paste") void navigator.clipboard.readText().then((text) => paste(term, text, t)).catch(() => undefined);
-                  if (key === "selectAll") term.selectAll();
-                  if (key === "clear") term.clear();
-                  if (key === "search") searchInputRef.current?.focus();
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+            <span className="fixed z-30 h-px w-px" style={{ left: menuAt.x, top: menuAt.y }} />
+          </Dropdown>
         )}
         {dragOver && (
           <div className="pointer-events-none absolute inset-3 flex items-center justify-center border border-dashed" style={{ borderColor: palette.foreground }}>
@@ -587,11 +577,11 @@ export default function TerminalView({
         {closed && (
           <div className="absolute inset-x-6 top-4">
             <Alert
-              tone={phase === "idle" ? "info" : "warning"}
-              action={<Button size="sm" variant="outline" onClick={onReconnect}>{t("zdx.label.ssh.reconnect")}</Button>}
-            >
-              {closed}
-            </Alert>
+              type={phase === "idle" ? "info" : "warning"}
+              showIcon
+              message={closed}
+              action={<Button size="small" onClick={onReconnect}>{t("zdx.label.ssh.reconnect")}</Button>}
+            />
           </div>
         )}
       </div>
@@ -612,13 +602,13 @@ export default function TerminalView({
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-xs">{text}</span>
                   {task.status === "active" ? (
-                    <Button size="sm" variant="outline" aria-label={t("zdx.label.ssh.cancelUpload")} onClick={() => void sshTransferCancel(task.taskId)}>{t("zdx.label.ssh.cancel")}</Button>
+                    <Button size="small" aria-label={t("zdx.label.ssh.cancelUpload")} onClick={() => void sshTransferCancel(task.taskId)}>{t("zdx.label.ssh.cancel")}</Button>
                   ) : transferClosesItself(task) ? null : (
                     <>
                       {transferCanRetry(task) && (
-                        <Button size="sm" variant="outline" aria-label={t("zdx.label.ssh.retryTransfer")} onClick={() => void retryTransfer(task.taskId)}>{t("zdx.label.ssh.retryTransfer")}</Button>
+                        <Button size="small" aria-label={t("zdx.label.ssh.retryTransfer")} onClick={() => void retryTransfer(task.taskId)}>{t("zdx.label.ssh.retryTransfer")}</Button>
                       )}
-                      <Button size="sm" variant="outline" aria-label={t("zdx.label.ssh.dismissTransfer")} onClick={() => dismissTask(task.taskId)}>{t("zdx.label.ssh.dismissTransfer")}</Button>
+                      <Button size="small" aria-label={t("zdx.label.ssh.dismissTransfer")} onClick={() => dismissTask(task.taskId)}>{t("zdx.label.ssh.dismissTransfer")}</Button>
                     </>
                   )}
                 </div>
@@ -645,30 +635,24 @@ export default function TerminalView({
           setFilesOpen(false);
         }}
       />
-      <Dialog
+      <Modal
         open={Boolean(conflict)}
-        dismissable={false}
-        onOpenChange={() => undefined}
         title={t(tasks.find((task) => task.taskId === conflict?.taskId)?.direction === "download" ? "zdx.text.ssh.downloadConflictTitle" : "zdx.text.ssh.conflictTitle")}
-        footer={(
-          <>
-            <Button variant="outline" onClick={() => {
-              if (!conflict) return;
-              const taskId = conflict.taskId;
-              setConflicts((current) => current.filter((item) => item.taskId !== taskId));
-              void sshTransferCancel(taskId);
-            }}>{t("zdx.label.ssh.cancel")}</Button>
-            <Button variant="outline" onClick={() => void chooseConflict(conflict, "skip", applyAll, setConflicts)}>{t("zdx.label.ssh.skipUpload")}</Button>
-            <Button variant="outline" onClick={() => void chooseConflict(conflict, "overwrite", applyAll, setConflicts)}>{t("zdx.label.ssh.overwrite")}</Button>
-            <Button onClick={() => void chooseConflict(conflict, "rename", applyAll, setConflicts)}>{t("zdx.label.ssh.renameUpload")}</Button>
-          </>
-        )}
+        onCancel={() => {
+          if (!conflict) return;
+          const taskId = conflict.taskId;
+          setConflicts((current) => current.filter((item) => item.taskId !== taskId));
+          void sshTransferCancel(taskId);
+        }}
+        footer={[
+          <Button key="skip" onClick={() => void chooseConflict(conflict, "skip", applyAll, setConflicts)}>{t("zdx.label.ssh.skipUpload")}</Button>,
+          <Button key="overwrite" onClick={() => void chooseConflict(conflict, "overwrite", applyAll, setConflicts)}>{t("zdx.label.ssh.overwrite")}</Button>,
+          <Button key="rename" type="primary" onClick={() => void chooseConflict(conflict, "rename", applyAll, setConflicts)}>{t("zdx.label.ssh.renameUpload")}</Button>,
+        ]}
       >
-        <div className="flex flex-col gap-3">
-          <p>{t(tasks.find((task) => task.taskId === conflict?.taskId)?.direction === "download" ? "zdx.text.ssh.downloadConflictBody" : "zdx.text.ssh.conflictBody", { name: conflict?.name ?? "" })}</p>
-          <Checkbox checked={applyAll} label={t("zdx.label.ssh.conflictApplyAll")} onCheckedChange={setApplyAll} />
-        </div>
-      </Dialog>
+        <p>{t(tasks.find((task) => task.taskId === conflict?.taskId)?.direction === "download" ? "zdx.text.ssh.downloadConflictBody" : "zdx.text.ssh.conflictBody", { name: conflict?.name ?? "" })}</p>
+        <Checkbox checked={applyAll} onChange={(event) => setApplyAll(event.target.checked)}>{t("zdx.label.ssh.conflictApplyAll")}</Checkbox>
+      </Modal>
       <TerminalAppearance open={appearanceOpen} onClose={() => setAppearanceOpen(false)} />
     </div>
   );
@@ -710,7 +694,7 @@ function paste(term: Terminal, text: string, t: (key: string) => string) {
   if (!text) return;
   const multiline = text.includes("\n") || text.includes("\r");
   if (multiline && useSshAppearanceStore.getState().confirmPaste) {
-    confirm({
+    Modal.confirm({
       title: t("zdx.text.ssh.pasteConfirmTitle"),
       content: t("zdx.text.ssh.pasteConfirmBody"),
       okText: t("zdx.label.ssh.confirm"),

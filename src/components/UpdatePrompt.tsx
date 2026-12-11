@@ -1,7 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { useUpdateStore } from "@/stores/update";
 import { isDesktop } from "@/utils/desktop";
 
@@ -19,23 +17,21 @@ export default function UpdatePrompt() {
   }, [check]);
 
   return (
-    <Dialog
+    <Modal
       open={promptOpen && Boolean(update?.updateAvailable)}
-      onOpenChange={(next) => { if (!next) closePrompt(); }}
       title={t("zdx.text.system.updateTitle")}
-      footer={(
-        <>
-          <Button variant="outline" onClick={closePrompt}>{t("zdx.label.system.later")}</Button>
-          <Button onClick={() => {
-            if (!update?.url) return;
-            void openUrl(update.url).then(() => closePrompt());
-          }}>{t("zdx.label.system.install")}</Button>
-        </>
-      )}
+      okText={t("zdx.label.system.install")}
+      cancelText={t("zdx.label.system.later")}
+      onOk={async () => {
+        if (!update?.url) return;
+        await openUrl(update.url);
+        closePrompt();
+      }}
+      onCancel={closePrompt}
     >
-      <p className="text-sm text-muted-foreground">
+      <Typography.Paragraph style={{ marginBottom: 0 }}>
         {t("zdx.text.system.updatePrompt", { current: currentVersion, latest: update?.latest ?? "" })}
-      </p>
-    </Dialog>
+      </Typography.Paragraph>
+    </Modal>
   );
 }

@@ -1,7 +1,5 @@
 import { dockerSetImageUpdates, dockerStatus } from "@plugins/docker/ui/api";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
-import { Alert } from "@/components/ui/alert";
-import { Switch } from "@/components/ui/switch";
 import { isDesktop } from "@/utils/desktop";
 
 export default function DockerSettingsPage({ onImageUpdates }: { onImageUpdates?: (enabled: boolean) => void }) {
@@ -31,8 +29,8 @@ export default function DockerSettingsPage({ onImageUpdates }: { onImageUpdates?
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      {!desktop && <Alert>{t("zdx.text.docker.desktopOnly")}</Alert>}
+    <Flex vertical gap={24}>
+      {!desktop && <Alert type="info" showIcon message={t("zdx.text.docker.desktopOnly")} />}
       <SettingGroup title={t("zdx.label.docker.kind")}>
         <SettingRow label={t("zdx.label.docker.kindLocal")} description={t("zdx.text.docker.kindLocalHelp")} />
         <SettingRow label={t("zdx.label.docker.kindSsh")} description={t("zdx.text.docker.kindSshHelp")} />
@@ -40,16 +38,16 @@ export default function DockerSettingsPage({ onImageUpdates }: { onImageUpdates?
       <SettingGroup title={t("zdx.label.docker.images")}>
         <SettingRow label={t("zdx.label.docker.checkUpdates")} description={t("zdx.text.docker.imageUpdatesHelp")}>
           <Switch
-            label={t("zdx.label.docker.checkUpdates")}
+            aria-label={t("zdx.label.docker.checkUpdates")}
             checked={imageUpdates === true}
             disabled={!desktop || imageUpdates === null}
-            onCheckedChange={changeImageUpdates}
+            onChange={changeImageUpdates}
           />
         </SettingRow>
       </SettingGroup>
       <SettingGroup title={t("zdx.label.docker.pull")}>
         <SettingRow label={t("zdx.label.docker.rememberRegistry")} description={t("zdx.text.docker.registryHint")} />
       </SettingGroup>
-    </div>
+    </Flex>
   );
 }

@@ -11,16 +11,13 @@
       #root {
         margin: 0;
         height: 100%;
-        background: #fafafa;
+        background: #f3eee6;
       }
 
-      html.dark,
-      html.dark body,
-      html.dark #root,
       html[data-boot="dark"],
       html[data-boot="dark"] body,
       html[data-boot="dark"] #root {
-        background: #09090b;
+        background: #100e0c;
         color-scheme: dark;
       }
 
@@ -90,10 +87,7 @@
           }
         } catch (error) {}
         var dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-        if (dark) {
-          document.documentElement.setAttribute("data-boot", "dark");
-          document.documentElement.classList.add("dark");
-        }
+        if (dark) document.documentElement.setAttribute("data-boot", "dark");
         document.documentElement.lang = language === "en" ? "en" : "zh-CN";
       })();
     </script>

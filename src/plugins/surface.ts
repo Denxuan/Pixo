@@ -1,7 +1,9 @@
 import * as React from "react";
 import * as JsxRuntime from "react/jsx-runtime";
+import * as Antd from "antd";
+import * as Icons from "@ant-design/icons";
 import type { ComponentType } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -13,7 +15,6 @@ import Page from "@/components/Page";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import ToolState, { StatusDot } from "@/components/ToolState";
 import { useSettingsStore } from "@/stores/settings";
-import { confirm } from "@/components/ui/confirm";
 import { inkFrameStyle, isDarkTheme } from "@/utils/theme";
 
 export type PluginDataSlot = {
@@ -63,10 +64,15 @@ function hostListen(pluginId: string, event: string, handler: (payload: unknown)
 }
 
 export function installPluginExternals(plugin: InstalledPlugin) {
+  // Older packages refer to these two as free globals.
+  const compat = globalThis as { RightOutlined?: unknown; Navigate?: unknown };
+  compat.RightOutlined = Icons.RightOutlined;
+  compat.Navigate = Navigate;
   (globalThis as { __PIXO_EXTERNALS__?: object }).__PIXO_EXTERNALS__ = {
     react: React,
     jsx: JsxRuntime,
-    confirm,
+    antd: Antd,
+    icons: Icons,
     useTranslation,
     useLocation,
     Page,

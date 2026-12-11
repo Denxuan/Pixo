@@ -1,10 +1,5 @@
-import { Clock, Copy, File, History, Image as ImageIcon, LayoutGrid, Palette, Pin, Trash2, Type } from "lucide-react";
-
-import { clipboardImage, clipboardSourceIcon } from "@/api/clipboard";
+import { clipboardGet, clipboardImage, clipboardSourceIcon } from "@/api/clipboard";
 import Kbd from "@/components/Kbd";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { Tooltip } from "@/components/ui/tooltip";
 import type { ClipSummary } from "@/types/clipboard";
 import { formatBytes, formatRelativeTime } from "@/utils/time";
 
@@ -52,40 +47,38 @@ function SourceApp({ source }: { source: string }) {
 
   if (loaded === undefined) return null;
   const name = loaded?.name || source;
-  const label = t("zdx.text.clipboard.sourceApp", { app: name });
   return (
-    <Tooltip label={label}>
-      <span role="img" aria-label={label} className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
-        {loaded?.url ? <img src={loaded.url} alt="" aria-hidden="true" width={16} height={16} className="rounded-sm" /> : <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />}
+    <Tooltip title={t("zdx.text.clipboard.sourceApp", { app: name })}>
+      <span role="img" aria-label={t("zdx.text.clipboard.sourceApp", { app: name })} className="inline-flex items-center justify-center w-5 h-5 shrink-0">
+        {loaded?.url ? <img src={loaded.url} alt="" aria-hidden="true" width={18} height={18} style={{ borderRadius: 4 }} /> : <AppstoreOutlined aria-hidden="true" />}
       </span>
     </Tooltip>
   );
 }
 
-function MetaChip({ icon, text, label }: { icon?: ReactNode; text?: string; label: string }) {
+function MetaChip({ icon, text, label, shrink = false }: { icon?: ReactNode; text?: string; label: string; shrink?: boolean }) {
   return (
-    <Tooltip label={label}>
-      <span aria-label={label} className="inline-flex min-w-0 items-center gap-1">
+    <Tooltip title={label}>
+      <span aria-label={label} className={shrink ? "inline-flex min-w-0 items-center gap-1" : "inline-flex shrink-0 items-center gap-1 whitespace-nowrap"}>
         {icon}
-        {text ? <span className="truncate">{text}</span> : null}
+        {text ? <span className={shrink ? "truncate" : undefined}>{text}</span> : null}
       </span>
     </Tooltip>
   );
 }
 
 function fromControl(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest("button, a, input, textarea, select, [data-row-control], [data-menu]"));
+  return target instanceof Element && Boolean(target.closest("button, a, input, textarea, [data-row-control], .ant-dropdown, .ant-select"));
 }
 
-function KindMark({ kind, src, label }: { kind: string; src?: string; label?: string }) {
-  return (
-    <span aria-label={label} className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
-      {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : kind === "image" ? <ImageIcon className="h-4 w-4" /> : kind === "files" ? <File className="h-4 w-4" /> : <Type className="h-4 w-4" />}
-    </span>
-  );
+function kindIcon(kind: string) {
+  if (kind === "image") return <FileImageOutlined />;
+  if (kind === "files") return <FileOutlined />;
+  return <FontSizeOutlined />;
 }
 
-function ClipThumb({ id, label }: { id: number; label: string }) {
+function ClipAvatar({ id }: { id: number }) {
+  const { t } = useTranslation();
   const [url, setUrl] = useState("");
 
   useEffect(() => {
@@ -105,7 +98,97 @@ function ClipThumb({ id, label }: { id: number; label: string }) {
     };
   }, [id]);
 
-  return <KindMark kind="image" src={url || undefined} label={label} />;
+  return <KindBadge kind="image" src={url} label={t("zdx.label.clipboard.image")} />;
+}
+
+function KindBadge({ kind, src, label }: { kind: string; src?: string; label?: string }) {
+  const { token } = antdTheme.useToken();
+  return (
+    <Avatar
+      shape="square"
+      size={34}
+      src={src || undefined}
+      icon={kindIcon(kind)}
+      aria-label={label}
+      style={{ borderRadius: token.borderRadius, background: src ? token.colorFillQuaternary : token.colorFillSecondary, color: token.colorTextSecondary, fontSize: 16 }}
+    />
+  );
+}
+
+const PREVIEW_LIMIT = 8000;
+
+const previewStyles = {
+  root: { maxWidth: "min(308px, calc(100vw - 24px))" },
+  container: { maxWidth: "min(308px, calc(100vw - 24px))", overflow: "hidden" },
+};
+
+const previewScroll = {
+  maxHeight: "min(220px, calc(100vh - 96px))",
+  overflow: "auto",
+  overflowWrap: "anywhere" as const,
+  whiteSpace: "pre-wrap" as const,
+  overscrollBehavior: "contain" as const,
+};
+
+function ClipTitle({ item }: { item: ClipSummary }) {
+  const { t } = useTranslation();
+  const [full, setFull] = useState("");
+  const [truncated, setTruncated] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const content = item.kind === "files" ? item.fileNames.join(", ") : item.preview || t("zdx.label.clipboard.image");
+  const named = item.label?.trim() ?? "";
+  const title = named || content;
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  function load() {
+    if (item.kind === "image") {
+      if (previewUrl) return;
+      void clipboardImage(item.id, true).then((bytes) => {
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        setPreviewUrl(URL.createObjectURL(new Blob([buffer], { type: "image/png" })));
+      }).catch(() => undefined);
+      return;
+    }
+    if (full) return;
+    void clipboardGet(item.id).then((detail) => {
+      const text = detail.text ?? (detail.files.length > 0 ? detail.files.join("\n") : title);
+      setTruncated(text.length > PREVIEW_LIMIT);
+      setFull(text.slice(0, PREVIEW_LIMIT));
+    }).catch(() => setFull(title));
+  }
+
+  const previewLabel = t("zdx.label.clipboard.preview");
+  const preview = item.kind === "image" ? (
+    <div>
+      {previewUrl ? (
+        <img src={previewUrl} alt={previewLabel} style={{ display: "block", maxWidth: "100%", maxHeight: 180, objectFit: "contain" }} />
+      ) : (
+        <span>{t("zdx.label.clipboard.image")}</span>
+      )}
+      {item.imageWidth && item.imageHeight ? (
+        <div style={{ marginTop: 6 }}>{t("zdx.text.clipboard.imageSize", { width: item.imageWidth, height: item.imageHeight })}</div>
+      ) : null}
+    </div>
+  ) : (
+    <div>
+      {full || title}
+      {truncated ? <div style={{ marginTop: 6 }}>{t("zdx.text.clipboard.previewTruncated")}</div> : null}
+    </div>
+  );
+
+  return (
+    <Popover mouseEnterDelay={0.35} placement="topLeft" destroyOnHidden styles={previewStyles} content={<div role="region" aria-label={previewLabel} style={previewScroll}>{preview}</div>}>
+      <span className="block min-w-0 flex-1 overflow-hidden" onMouseEnter={load}>
+        <Typography.Text ellipsis style={{ display: "block", margin: 0, maxWidth: "100%" }}>{title}</Typography.Text>
+        {named && <Typography.Text ellipsis type="secondary" style={{ display: "block", margin: 0, maxWidth: "100%", fontSize: 12 }}>{content}</Typography.Text>}
+      </span>
+    </Popover>
+  );
 }
 
 export default function HistoryList({
@@ -121,7 +204,6 @@ export default function HistoryList({
   onDelete,
   numberShortcuts,
   labelFor,
-  quiet = false,
 }: {
   items: ClipSummary[];
   activeId: number | null;
@@ -135,27 +217,26 @@ export default function HistoryList({
   onDelete: (id: number) => void;
   numberShortcuts?: Array<{ copy: string; paste: string }>;
   labelFor?: (item: ClipSummary) => ReactNode;
-  quiet?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const { token } = antdTheme.useToken();
 
   return (
-    <div role="list" aria-label={t("zdx.label.clipboard.list")} className="flex flex-col gap-1">
-      {items.map((item, index) => {
+    <List
+      split={false}
+      dataSource={items}
+      rowKey="id"
+      aria-label={t("zdx.label.clipboard.list")}
+      renderItem={(item) => {
         const active = item.id === activeId;
-        const rowNumber = numberShortcuts?.[index];
+        const rowNumber = numberShortcuts?.[items.findIndex((entry) => entry.id === item.id)];
         const copiedAt = formatRelativeTime(item.lastCopiedAt, i18n.language);
         const size = formatBytes(item.sizeBytes, i18n.language);
         const copied = t("zdx.text.clipboard.copiedTimes", { count: item.copyCount });
-        const named = item.label?.trim() ?? "";
-        const content = item.kind === "files" ? item.fileNames.join(", ") : item.preview || t("zdx.label.clipboard.image");
-        const title = named || content;
         const editor = active && labelFor ? labelFor(item) : null;
         return (
-          <div
-            key={item.id}
+          <List.Item
             id={`clip-${item.id}`}
-            role="listitem"
             aria-selected={active}
             tabIndex={0}
             onMouseDown={(event) => {
@@ -171,65 +252,45 @@ export default function HistoryList({
               if (!onSelect || fromControl(event.target)) return;
               onSelect(item.id);
             }}
-            className={active
-              ? "group cursor-pointer rounded-md bg-accent px-2 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              : "group cursor-pointer rounded-md px-2 py-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"}
+            className={active ? "group outline-none" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
+            style={{
+              display: "block",
+              background: active ? token.colorPrimaryBg : undefined,
+              border: `1px solid ${active ? token.colorPrimary : "transparent"}`,
+              borderRadius: token.borderRadius,
+              marginBottom: 8,
+              padding: "8px 10px",
+              cursor: "pointer",
+            }}
           >
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-3">
               <div className="shrink-0">
-                {item.kind === "image" ? <ClipThumb id={item.id} label={t("zdx.label.clipboard.image")} /> : <KindMark kind={item.kind} />}
+                {item.kind === "image" ? <ClipAvatar id={item.id} /> : <KindBadge kind={item.kind} />}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-1.5">
-                  {item.pinned ? <Pin className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" /> : null}
-                  <span className="block min-w-0 flex-1 truncate text-sm text-foreground">{title}</span>
+                  {item.pinned ? <PushpinFilled aria-hidden="true" style={{ color: token.colorWarning, fontSize: 12 }} /> : null}
+                  <ClipTitle item={item} />
                 </div>
-                {named ? <span className="block truncate text-xs text-muted-foreground">{content}</span> : null}
-                <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                  <MetaChip icon={<Clock className="h-3 w-3" />} text={copiedAt} label={copiedAt} />
+                <div className="mt-0.5 flex min-w-0 items-center gap-2.5" style={{ color: token.colorTextTertiary, fontSize: token.fontSizeSM }}>
+                  <MetaChip shrink icon={<ClockCircleOutlined />} text={copiedAt} label={copiedAt} />
                   <MetaChip text={size} label={size} />
-                  <MetaChip icon={<History className="h-3 w-3" />} text={String(item.copyCount)} label={copied} />
-                  {item.formatted ? <MetaChip icon={<Palette className="h-3 w-3" />} label={t("zdx.label.clipboard.formatted")} /> : null}
+                  <MetaChip icon={<HistoryOutlined />} text={String(item.copyCount)} label={copied} />
+                  {item.formatted ? <MetaChip icon={<FontColorsOutlined />} label={t("zdx.label.clipboard.formatted")} /> : null}
                   {item.sourceApp ? <SourceApp source={item.sourceApp} /> : null}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-0.5">
-                {quiet ? null : (
-                  <div className={active ? "flex items-center" : "flex items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}>
-                    <Tooltip label={item.pinned ? t("zdx.label.clipboard.unpin") : t("zdx.label.clipboard.pin")}>
-                      <Button variant="ghost" size="icon-sm" aria-label={item.pinned ? t("zdx.label.clipboard.unpin") : t("zdx.label.clipboard.pin")} aria-pressed={item.pinned} onClick={(event) => { event.stopPropagation(); onPin(item.id, !item.pinned); }}>
-                        <Pin className={item.pinned ? "text-amber-600 dark:text-amber-400" : undefined} />
-                      </Button>
-                    </Tooltip>
-                    {item.kind === "image" && onStick ? (
-                      <Tooltip label={t("zdx.label.clipboard.stick")}>
-                        <Button variant="ghost" size="icon-sm" aria-label={t("zdx.label.clipboard.stick")} disabled={stickingId === item.id} onClick={(event) => { event.stopPropagation(); onStick(item.id); }}>
-                          {stickingId === item.id ? <Spinner /> : <ImageIcon />}
-                        </Button>
-                      </Tooltip>
-                    ) : null}
-                    {item.kind === "text" && onPlain ? (
-                      <Tooltip label={t("zdx.label.clipboard.pastePlain")}>
-                        <Button variant="ghost" size="icon-sm" aria-label={t("zdx.label.clipboard.pastePlain")} onClick={(event) => { event.stopPropagation(); onPlain(item.id); }}>
-                          <Type />
-                        </Button>
-                      </Tooltip>
-                    ) : null}
-                    <Tooltip label={t("zdx.label.clipboard.copy")}>
-                      <Button variant="ghost" size="icon-sm" aria-label={t("zdx.label.clipboard.copy")} onClick={(event) => { event.stopPropagation(); onCopy(item.id); }}>
-                        <Copy />
-                      </Button>
-                    </Tooltip>
-                    <Tooltip label={t("zdx.label.clipboard.delete")}>
-                      <Button variant="ghost" size="icon-sm" className="text-destructive" aria-label={t("zdx.label.clipboard.delete")} onClick={(event) => { event.stopPropagation(); onDelete(item.id); }}>
-                        <Trash2 />
-                      </Button>
-                    </Tooltip>
-                  </div>
-                )}
+              <div className="flex shrink-0 items-center gap-1.5">
+                <div className={active ? "flex items-center" : "flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"}>
+                  <Button type="text" size="small" aria-label={item.pinned ? t("zdx.label.clipboard.unpin") : t("zdx.label.clipboard.pin")} aria-pressed={item.pinned} icon={item.pinned ? <PushpinFilled /> : <PushpinOutlined />} style={item.pinned ? { color: token.colorWarning } : { color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPin(item.id, !item.pinned); }} />
+                  {item.kind === "image" && onStick && <Button type="text" size="small" loading={stickingId === item.id} aria-label={t("zdx.label.clipboard.stick")} icon={<BorderOuterOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onStick(item.id); }} />}
+                  {item.kind === "text" && onPlain && <Button type="text" size="small" aria-label={t("zdx.label.clipboard.pastePlain")} icon={<FontSizeOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPlain(item.id); }} />}
+                  <Button type="text" size="small" aria-label={t("zdx.label.clipboard.copy")} icon={<CopyOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onCopy(item.id); }} />
+                  <Button type="text" size="small" danger aria-label={t("zdx.label.clipboard.delete")} icon={<DeleteOutlined />} onClick={(event) => { event.stopPropagation(); onDelete(item.id); }} />
+                </div>
                 {item.pinKey ? <Kbd label={t("zdx.label.clipboard.pinKey", { key: item.pinKey })}>{item.pinKey.toUpperCase()}</Kbd> : null}
                 {rowNumber ? (
-                  <Tooltip label={t("zdx.text.clipboard.hintRow", rowNumber)}>
+                  <Tooltip title={t("zdx.text.clipboard.hintRow", rowNumber)}>
                     <span className="inline-flex"><Kbd label={t("zdx.text.clipboard.hintRow", rowNumber)}>{rowNumber.copy}</Kbd></span>
                   </Tooltip>
                 ) : null}
@@ -240,9 +301,9 @@ export default function HistoryList({
                 {editor}
               </div>
             ) : null}
-          </div>
+          </List.Item>
         );
-      })}
-    </div>
+      }}
+    />
   );
 }

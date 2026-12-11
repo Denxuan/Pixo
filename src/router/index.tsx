@@ -2,8 +2,6 @@ import { clipboardStatus } from "@/api/clipboard";
 import { screenshotGetSettings } from "@/api/screenshot";
 import { systemHostOs } from "@/api/system";
 import PluginBoundary from "@/components/PluginBoundary";
-import { Alert } from "@/components/ui/alert";
-import { Spinner } from "@/components/ui/spinner";
 import AppShell from "@/layout/AppShell";
 import ClipboardPage from "@/pages/Clipboard";
 import PluginSettings from "@/pages/PluginSettings";
@@ -53,7 +51,7 @@ function HomeRedirect() {
     };
   }, [navigate]);
 
-  return <div className="flex h-full items-center justify-center"><Spinner /></div>;
+  return <div className="flex h-full items-center justify-center"><Spin /></div>;
 }
 
 function GuardedShell() {
@@ -62,7 +60,7 @@ function GuardedShell() {
   return (
     <PluginBoundary resetKey={location.pathname} fallback={
       <div className="flex h-full items-center justify-center p-6">
-        <Alert tone="error">{t("zdx.text.system.plugin.uiFailed")}</Alert>
+        <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
       </div>
     }>
       <AppShell />

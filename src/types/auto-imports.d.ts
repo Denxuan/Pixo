@@ -9,18 +9,105 @@
 export {}
 declare global {
   const Activity: typeof import('react').Activity
+  const Alert: typeof import('antd').Alert
+  const ApiOutlined: typeof import('@ant-design/icons').ApiOutlined
+  const AppstoreOutlined: typeof import('@ant-design/icons').AppstoreOutlined
+  const ArrowUpOutlined: typeof import('@ant-design/icons').ArrowUpOutlined
+  const AutoComplete: typeof import('antd').AutoComplete
+  const Avatar: typeof import('antd').Avatar
+  const BorderOuterOutlined: typeof import('@ant-design/icons').BorderOuterOutlined
+  const Button: typeof import('antd').Button
+  const Card: typeof import('antd').Card
+  const CaretRightOutlined: typeof import('@ant-design/icons').CaretRightOutlined
+  const Checkbox: typeof import('antd').Checkbox
+  const ClearOutlined: typeof import('@ant-design/icons').ClearOutlined
+  const ClockCircleOutlined: typeof import('@ant-design/icons').ClockCircleOutlined
+  const CloseOutlined: typeof import('@ant-design/icons').CloseOutlined
+  const CloudDownloadOutlined: typeof import('@ant-design/icons').CloudDownloadOutlined
+  const CloudServerOutlined: typeof import('@ant-design/icons').CloudServerOutlined
+  const CodeOutlined: typeof import('@ant-design/icons').CodeOutlined
+  const CoffeeOutlined: typeof import('@ant-design/icons').CoffeeOutlined
+  const ColumnHeightOutlined: typeof import('@ant-design/icons').ColumnHeightOutlined
   const Component: typeof import('react').Component
+  const ConfigProvider: typeof import('antd').ConfigProvider
+  const CopyOutlined: typeof import('@ant-design/icons').CopyOutlined
+  const DeleteOutlined: typeof import('@ant-design/icons').DeleteOutlined
+  const DisconnectOutlined: typeof import('@ant-design/icons').DisconnectOutlined
+  const DockerOutlined: typeof import('@ant-design/icons').DockerOutlined
+  const Drawer: typeof import('antd').Drawer
+  const Dropdown: typeof import('antd').Dropdown
+  const EditOutlined: typeof import('@ant-design/icons').EditOutlined
+  const EllipsisOutlined: typeof import('@ant-design/icons').EllipsisOutlined
+  const Empty: typeof import('antd').Empty
+  const EyeOutlined: typeof import('@ant-design/icons').EyeOutlined
+  const FileAddOutlined: typeof import('@ant-design/icons').FileAddOutlined
+  const FileImageOutlined: typeof import('@ant-design/icons').FileImageOutlined
+  const FileOutlined: typeof import('@ant-design/icons').FileOutlined
+  const FileTextOutlined: typeof import('@ant-design/icons').FileTextOutlined
+  const Flex: typeof import('antd').Flex
+  const FolderOpenOutlined: typeof import('@ant-design/icons').FolderOpenOutlined
+  const FolderOutlined: typeof import('@ant-design/icons').FolderOutlined
+  const FontColorsOutlined: typeof import('@ant-design/icons').FontColorsOutlined
+  const FontSizeOutlined: typeof import('@ant-design/icons').FontSizeOutlined
+  const Form: typeof import('antd').Form
   const Fragment: typeof import('react').Fragment
   const HashRouter: typeof import('react-router').HashRouter
+  const HistoryOutlined: typeof import('@ant-design/icons').HistoryOutlined
+  const ImportOutlined: typeof import('@ant-design/icons').ImportOutlined
+  const InfoCircleOutlined: typeof import('@ant-design/icons').InfoCircleOutlined
+  const Input: typeof import('antd').Input
+  const InputNumber: typeof import('antd').InputNumber
+  const KeyOutlined: typeof import('@ant-design/icons').KeyOutlined
+  const Layout: typeof import('antd').Layout
   const Link: typeof import('react-router').Link
+  const LinkOutlined: typeof import('@ant-design/icons').LinkOutlined
+  const List: typeof import('antd').List
+  const Menu: typeof import('antd').Menu
+  const MenuFoldOutlined: typeof import('@ant-design/icons').MenuFoldOutlined
+  const MenuUnfoldOutlined: typeof import('@ant-design/icons').MenuUnfoldOutlined
+  const Modal: typeof import('antd').Modal
   const NavLink: typeof import('react-router').NavLink
   const Navigate: typeof import('react-router').Navigate
   const Outlet: typeof import('react-router').Outlet
+  const PauseOutlined: typeof import('@ant-design/icons').PauseOutlined
+  const PlayCircleOutlined: typeof import('@ant-design/icons').PlayCircleOutlined
+  const PlusOutlined: typeof import('@ant-design/icons').PlusOutlined
+  const Popconfirm: typeof import('antd').Popconfirm
+  const Popover: typeof import('antd').Popover
+  const PoweroffOutlined: typeof import('@ant-design/icons').PoweroffOutlined
+  const Progress: typeof import('antd').Progress
+  const PushpinFilled: typeof import('@ant-design/icons').PushpinFilled
+  const PushpinOutlined: typeof import('@ant-design/icons').PushpinOutlined
+  const Radio: typeof import('antd').Radio
+  const RedoOutlined: typeof import('@ant-design/icons').RedoOutlined
+  const ReloadOutlined: typeof import('@ant-design/icons').ReloadOutlined
+  const RightOutlined: typeof import('@ant-design/icons').RightOutlined
   const Route: typeof import('react-router').Route
   const Routes: typeof import('react-router').Routes
+  const ScanOutlined: typeof import('@ant-design/icons').ScanOutlined
+  const ScissorOutlined: typeof import('@ant-design/icons').ScissorOutlined
+  const SearchOutlined: typeof import('@ant-design/icons').SearchOutlined
+  const Segmented: typeof import('antd').Segmented
+  const Select: typeof import('antd').Select
+  const SendOutlined: typeof import('@ant-design/icons').SendOutlined
+  const SettingOutlined: typeof import('@ant-design/icons').SettingOutlined
+  const Space: typeof import('antd').Space
+  const Spin: typeof import('antd').Spin
+  const Steps: typeof import('antd').Steps
+  const StopOutlined: typeof import('@ant-design/icons').StopOutlined
   const StrictMode: typeof import('react').StrictMode
   const Suspense: typeof import('react').Suspense
+  const Switch: typeof import('antd').Switch
+  const SyncOutlined: typeof import('@ant-design/icons').SyncOutlined
+  const Table: typeof import('antd').Table
+  const Tabs: typeof import('antd').Tabs
+  const Tag: typeof import('antd').Tag
+  const Tooltip: typeof import('antd').Tooltip
   const Trans: typeof import('react-i18next').Trans
+  const Typography: typeof import('antd').Typography
+  const UploadOutlined: typeof import('@ant-design/icons').UploadOutlined
+  const VideoCameraOutlined: typeof import('@ant-design/icons').VideoCameraOutlined
+  const antdTheme: typeof import('antd').theme
   const cache: typeof import('react').cache
   const cacheSignal: typeof import('react').cacheSignal
   const createContext: typeof import('react').createContext

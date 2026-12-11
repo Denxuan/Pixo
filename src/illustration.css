@@ -1,0 +1,113 @@
+/* 按下的控件和浮层才加重。页面里的分区只用一根细线，避免每一层都画成贴纸。 */
+
+.pixo-ink-button.ant-btn-primary,
+.pixo-ink-button.ant-btn-variant-solid {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  font-weight: 600;
+}
+
+.pixo-ink-button.ant-btn-default:not([class*="danger"]),
+.pixo-ink-button.ant-btn-dashed:not([class*="danger"]),
+.pixo-ink-button.ant-btn-variant-outlined:not([class*="danger"]),
+.pixo-ink-button.ant-btn-variant-dashed:not([class*="danger"]),
+.pixo-ink-button.ant-btn-variant-filled:not([class*="danger"]) {
+  border-color: var(--pixo-border) !important;
+  box-shadow: none !important;
+  font-weight: 500;
+}
+
+.pixo-ink-button.ant-btn-primary:focus-visible,
+.pixo-ink-button.ant-btn-default:focus-visible,
+.pixo-ink-button.ant-btn-dashed:focus-visible,
+.pixo-ink-button.ant-btn-variant-solid:focus-visible,
+.pixo-ink-button.ant-btn-variant-outlined:focus-visible,
+.pixo-ink-button.ant-btn-variant-dashed:focus-visible,
+.pixo-ink-button.ant-btn-variant-filled:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pixo-primary) 32%, transparent) !important;
+}
+
+.pixo-ink-button.ant-btn:active {
+  transform: scale(0.98);
+}
+
+.pixo-ink-button.ant-btn-text:focus-visible,
+.pixo-ink-button.ant-btn-link:focus-visible,
+.pixo-ink-button.ant-btn-variant-text:focus-visible,
+.pixo-ink-button.ant-btn-variant-link:focus-visible {
+  outline: 2px solid var(--pixo-primary);
+  outline-offset: 2px;
+}
+
+.pixo-ink-field:not([class*="status-error"]):not([class*="status-warning"]) {
+  border-color: var(--pixo-border) !important;
+  box-shadow: none !important;
+}
+
+.pixo-ink-field.ant-select:not([class*="status-error"]):not([class*="status-warning"]) .ant-select-selector {
+  border-color: var(--pixo-border) !important;
+}
+
+.pixo-ink-field:focus,
+.pixo-ink-field:focus-within {
+  border-color: var(--pixo-primary) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pixo-primary) 28%, transparent) !important;
+}
+
+.pixo-ink-box,
+.pixo-ink-notice.ant-notification-notice,
+.pixo-ink-notice .ant-notification-notice,
+.pixo-ink-popup {
+  border: 1px solid var(--pixo-border) !important;
+  border-radius: var(--pixo-radius-lg) !important;
+  box-shadow: 0 12px 32px rgba(20, 16, 12, 0.16) !important;
+}
+
+.pixo-ink-popup {
+  background-color: var(--pixo-paper) !important;
+}
+
+.pixo-ink-border {
+  border: 1px solid var(--pixo-border) !important;
+}
+
+.pixo-ink-segmented {
+  border: 1px solid var(--pixo-border) !important;
+  box-shadow: none !important;
+}
+
+.pixo-ink-title {
+  font-weight: 600;
+}
+
+.pixo-ink-tooltip {
+  padding: 8px 10px;
+}
+
+.pixo-ink-actions {
+  width: 12px;
+}
+
+.pixo-progress-rail {
+  border: 1px solid var(--pixo-border) !important;
+  box-shadow: none !important;
+}
+
+.pixo-progress-track {
+  border: none !important;
+}
+
+.pixo-rail-item:not([aria-current="page"]):hover {
+  background: var(--pixo-hover);
+}
+
+.pixo-rail-item:focus-visible {
+  outline: 2px solid var(--pixo-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixo-ink-button.ant-btn:active {
+    transform: none;
+  }
+}

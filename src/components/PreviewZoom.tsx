@@ -1,4 +1,3 @@
-import { Tooltip } from "@/components/ui/tooltip";
 import { clampPan, clampZoom, zoomAt, type Pan } from "@/utils/previewZoom";
 
 const STEP = 1.25;
@@ -207,7 +206,7 @@ function ZoomButton({
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip label={label} side="bottom">
+    <Tooltip title={label} placement="bottom" mouseEnterDelay={0.2}>
       <span className="inline-flex">
         <button
           type="button"

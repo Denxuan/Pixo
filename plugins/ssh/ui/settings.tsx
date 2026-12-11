@@ -1,6 +1,5 @@
 import { sshExportHosts, sshImportHosts, sshStatus, type HostImportReport } from "@/api/ssh";
 import { SettingRow } from "@/components/SettingGroup";
-import { Button } from "@/components/ui/button";
 import { isDesktop } from "@/utils/desktop";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -39,7 +38,7 @@ export function SshPlace({ onNotice, onError }: Slot) {
 
   return (
     <SettingRow label={t("zdx.label.system.dataSsh")} description={path}>
-      {path && <Button variant="outline" onClick={() => void reveal()}>{t("zdx.label.system.reveal")}</Button>}
+      {path && <Button onClick={() => void reveal()}>{t("zdx.label.system.reveal")}</Button>}
     </SettingRow>
   );
 }
@@ -79,10 +78,10 @@ export function SshExport({ onNotice, onError }: Slot) {
 
   return (
     <SettingRow label={t("zdx.label.system.exportHosts")} description={t("zdx.text.system.exportHosts")}>
-      <div className="flex gap-2">
-        <Button variant="outline" onClick={() => void exportHosts()} loading={busy === "out"} disabled={!desktop || busy === "in"}>{t("zdx.label.system.exportHosts")}</Button>
-        <Button variant="outline" onClick={() => void importHosts()} loading={busy === "in"} disabled={!desktop || busy === "out"}>{t("zdx.label.system.importHosts")}</Button>
-      </div>
+      <Flex gap={8}>
+        <Button onClick={() => void exportHosts()} loading={busy === "out"} disabled={!desktop || busy === "in"}>{t("zdx.label.system.exportHosts")}</Button>
+        <Button onClick={() => void importHosts()} loading={busy === "in"} disabled={!desktop || busy === "out"}>{t("zdx.label.system.importHosts")}</Button>
+      </Flex>
     </SettingRow>
   );
 }

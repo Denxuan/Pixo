@@ -1,14 +1,15 @@
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { DockerRequestError, dockerDeleteHost, dockerPickFile, dockerSaveHost } from "@plugins/docker/ui/api";
 import type { DockerHost, DockerHostAuth, DockerHostDraft } from "@plugins/docker/ui/types";
 import { dockerErrorText } from "@plugins/docker/ui/message";
 
-function isAuth(value: string): value is DockerHostAuth {
-  return value === "password" || value === "key" || value === "agent";
-}
+type FormValues = {
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  auth: DockerHostAuth;
+  keyPath?: string;
+};
 
 export default function DockerHostForm({
   open,
@@ -24,46 +25,35 @@ export default function DockerHostForm({
   onDeleted: () => void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
-  const [port, setPort] = useState("22");
-  const [username, setUsername] = useState("");
-  const [auth, setAuth] = useState<DockerHostAuth>("password");
-  const [keyPath, setKeyPath] = useState("");
+  const { token } = antdTheme.useToken();
+  const [form] = Form.useForm<FormValues>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const auth = Form.useWatch("auth", form) ?? "password";
 
   useEffect(() => {
     if (!open) return;
     setError("");
-    setName(host?.name ?? "");
-    setAddress(host?.host ?? "");
-    setPort(String(host?.port ?? 22));
-    setUsername(host?.username ?? "");
-    setAuth(host?.auth ?? "password");
-    setKeyPath(host?.keyPath ?? "");
-  }, [host, open]);
+    form.setFieldsValue({
+      name: host?.name ?? "",
+      host: host?.host ?? "",
+      port: host?.port ?? 22,
+      username: host?.username ?? "",
+      auth: host?.auth ?? "password",
+      keyPath: host?.keyPath ?? "",
+    });
+  }, [form, host, open]);
 
-  async function save() {
-    const required = t("zdx.text.docker.hostRequired");
-    const portNumber = Number(port);
-    if (!name.trim() || !address.trim() || !username.trim() || !Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
-      setError(required);
-      return;
-    }
-    if (auth === "key" && !keyPath.trim()) {
-      setError(required);
-      return;
-    }
+  async function save(values: FormValues) {
     const draft: DockerHostDraft = {
       id: host?.id,
-      name,
+      name: values.name,
       groupName: host?.groupName,
-      host: address,
-      port: portNumber,
-      username,
-      auth,
-      keyPath,
+      host: values.host,
+      port: values.port,
+      username: values.username,
+      auth: values.auth,
+      keyPath: values.keyPath,
       remember: host?.remember ?? false,
       startDir: host?.startDir,
       term: host?.term,
@@ -98,72 +88,69 @@ export default function DockerHostForm({
   async function chooseKey() {
     try {
       const path = await dockerPickFile(t("zdx.label.docker.chooseKey"));
-      if (path) setKeyPath(path);
+      if (path) form.setFieldValue("keyPath", path);
     } catch (caught) {
       if (caught instanceof DockerRequestError) setError(dockerErrorText(t, caught));
     }
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => { if (!next) onClose(); }}
+    <Modal
       title={t(host ? "zdx.label.docker.editHost" : "zdx.label.docker.newHost")}
-      footer={(
-        <>
-          <Button variant="outline" onClick={onClose}>{t("zdx.label.docker.cancel")}</Button>
-          <Button loading={busy} onClick={() => void save()}>{t("zdx.label.docker.save")}</Button>
-        </>
-      )}
+      open={open}
+      zIndex={1200}
+      okText={t("zdx.label.docker.save")}
+      cancelText={t("zdx.label.docker.cancel")}
+      confirmLoading={busy}
+      onCancel={onClose}
+      onOk={() => form.submit()}
+      destroyOnHidden
     >
-      <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>{t("zdx.label.docker.name")}</span>
-          <Input aria-label={t("zdx.label.docker.name")} placeholder={t("zdx.placeholder.docker.hostName")} value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>{t("zdx.label.docker.address")}</span>
-          <Input aria-label={t("zdx.label.docker.address")} placeholder={t("zdx.placeholder.docker.address")} value={address} onChange={(event) => setAddress(event.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>{t("zdx.label.docker.port")}</span>
-          <Input aria-label={t("zdx.label.docker.port")} type="number" min={1} max={65535} value={port} onChange={(event) => setPort(event.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>{t("zdx.label.docker.username")}</span>
-          <Input aria-label={t("zdx.label.docker.username")} placeholder={t("zdx.placeholder.docker.username")} value={username} onChange={(event) => setUsername(event.target.value)} />
-        </label>
-        <div className="flex flex-col gap-1.5 text-sm">
-          <span>{t("zdx.label.docker.auth")}</span>
-          <div className="inline-flex w-fit rounded-md border border-input p-0.5" role="radiogroup" aria-label={t("zdx.label.docker.auth")}>
-            {(["password", "key", "agent"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={auth === value}
-                className={auth === value ? "h-7 rounded-sm bg-primary px-2.5 text-xs font-medium text-primary-foreground" : "h-7 rounded-sm px-2.5 text-xs text-muted-foreground hover:text-foreground"}
-                onClick={() => { if (isAuth(value)) setAuth(value); }}
-              >
-                {t(value === "password" ? "zdx.label.docker.authPassword" : value === "key" ? "zdx.label.docker.authKey" : "zdx.label.docker.authAgent")}
-              </button>
-            ))}
-          </div>
-        </div>
+      <Form
+        form={form}
+        layout="vertical"
+        requiredMark={(label, { required }) => (
+          <>
+            {label}
+            {required && <span style={{ color: token.colorError }}> *</span>}
+          </>
+        )}
+        onFinish={(values) => void save(values)}
+      >
+        <Form.Item name="name" label={t("zdx.label.docker.name")} rules={[{ required: true, whitespace: true, message: t("zdx.text.docker.hostRequired") }]}>
+          <Input placeholder={t("zdx.placeholder.docker.hostName")} />
+        </Form.Item>
+        <Form.Item name="host" label={t("zdx.label.docker.address")} rules={[{ required: true, whitespace: true, message: t("zdx.text.docker.hostRequired") }]}>
+          <Input placeholder={t("zdx.placeholder.docker.address")} />
+        </Form.Item>
+        <Form.Item name="port" label={t("zdx.label.docker.port")} rules={[{ required: true, message: t("zdx.text.docker.hostRequired") }]}>
+          <InputNumber min={1} max={65535} precision={0} className="w-full" />
+        </Form.Item>
+        <Form.Item name="username" label={t("zdx.label.docker.username")} rules={[{ required: true, whitespace: true, message: t("zdx.text.docker.hostRequired") }]}>
+          <Input placeholder={t("zdx.placeholder.docker.username")} />
+        </Form.Item>
+        <Form.Item name="auth" label={t("zdx.label.docker.auth")}>
+          <Segmented
+            options={[
+              { label: t("zdx.label.docker.authPassword"), value: "password" },
+              { label: t("zdx.label.docker.authKey"), value: "key" },
+              { label: t("zdx.label.docker.authAgent"), value: "agent" },
+            ]}
+          />
+        </Form.Item>
         {auth === "key" && (
-          <div className="flex flex-col gap-1.5 text-sm">
-            <span>{t("zdx.label.docker.keyPath")}</span>
-            <div className="flex gap-2">
-              <Input aria-label={t("zdx.label.docker.keyPath")} placeholder={t("zdx.placeholder.docker.keyPath")} value={keyPath} onChange={(event) => setKeyPath(event.target.value)} />
-              <Button type="button" variant="outline" onClick={() => void chooseKey()}>{t("zdx.label.docker.chooseKey")}</Button>
-            </div>
-          </div>
+          <Form.Item name="keyPath" label={t("zdx.label.docker.keyPath")} rules={[{ required: true, whitespace: true, message: t("zdx.text.docker.hostRequired") }]}>
+            <Input
+              placeholder={t("zdx.placeholder.docker.keyPath")}
+              addonAfter={<Button type="link" className="px-0" onClick={() => void chooseKey()}>{t("zdx.label.docker.chooseKey")}</Button>}
+            />
+          </Form.Item>
         )}
-        {error && <Alert tone="error">{error}</Alert>}
+        {error && <Alert type="error" showIcon message={error} />}
         {host && (
-          <Button variant="outline" className="text-destructive" disabled={busy} onClick={() => void remove()}>{t("zdx.label.docker.deleteHost")}</Button>
+          <Button danger disabled={busy} onClick={() => void remove()}>{t("zdx.label.docker.deleteHost")}</Button>
         )}
-      </div>
-    </Dialog>
+      </Form>
+    </Modal>
   );
 }

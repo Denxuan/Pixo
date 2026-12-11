@@ -3,7 +3,7 @@ import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
 
 import { useSettingsStore } from "@/stores/settings";
-import { isDarkTheme } from "@/utils/theme";
+import { inkFrameStyle, isDarkTheme } from "@/utils/theme";
 
 const extensions = [yaml(), EditorView.lineWrapping];
 
@@ -18,6 +18,7 @@ export default function YamlEditor({
   placeholder: string;
   onChange: (value: string) => void;
 }) {
+  const { token } = antdTheme.useToken();
   const mode = useSettingsStore((state) => state.mode);
   const systemDark = useSyncExternalStore(
     (onStoreChange) => {
@@ -40,7 +41,7 @@ export default function YamlEditor({
       placeholder={placeholder}
       aria-label={label}
       onChange={onChange}
-      className="overflow-hidden rounded-md border border-border"
+      style={{ overflow: "hidden", ...inkFrameStyle(token, token.borderRadius) }}
     />
   );
 }

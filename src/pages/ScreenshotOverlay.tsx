@@ -1,5 +1,4 @@
 import { listen } from "@tauri-apps/api/event";
-import { Tooltip } from "@/components/ui/tooltip";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
 import {
@@ -2226,7 +2225,7 @@ function ToolButton({
 
 function Hint({ title, placement = "top", children }: { title: string; placement?: "top" | "bottom"; children: React.ReactElement }) {
   return (
-    <Tooltip label={title} side={placement}>
+    <Tooltip title={title} placement={placement} mouseEnterDelay={0.2}>
       {children}
     </Tooltip>
   );

@@ -1,10 +1,4 @@
-import { CircleHelp, Search, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Tooltip } from "@/components/ui/tooltip";
 
 import { ClipboardRequestError, clipboardSetLabel, dismissClipboardPanel } from "@/api/clipboard";
 import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
@@ -32,6 +26,7 @@ function focusSearch() {
 
 export default function ClipboardPanel() {
   const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
   const history = useClipboardHistory();
   const [index, setIndex] = useState(0);
   const [message, setMessage] = useState("");
@@ -291,7 +286,7 @@ export default function ClipboardPanel() {
       const navigate = event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === "Escape";
       if (!navigate && !chord && !clearChord) return;
     }
-    if (event.key !== "Escape" && event.target instanceof Element && event.target.closest("select, [data-menu]")) return;
+    if (event.key !== "Escape" && event.target instanceof Element && event.target.closest(".ant-select")) return;
     const digit = /^Digit([1-9])$/.exec(event.code) ?? /^Numpad([1-9])$/.exec(event.code);
     const position = digit ? Number(digit[1]) - 1 : null;
     if (event.key === "Escape") {
@@ -340,40 +335,43 @@ export default function ClipboardPanel() {
   }
 
   const helpContent = (
-    <div className="flex max-w-xs flex-col gap-1.5">
+    <Flex vertical gap={6} style={{ maxWidth: 320 }}>
       <span>{panelHelp}</span>
       {macos && <span>{t("zdx.text.clipboard.hintPasteAccess")}</span>}
-    </div>
+    </Flex>
   );
 
   return (
     <div className="box-border h-full" style={{ padding: "8px 12px 12px 8px", background: "transparent" }}>
-    <div
-      className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
+    <Flex
+      vertical
+      className="h-full overflow-hidden"
       onKeyDownCapture={onKeyDown}
       aria-label={t("zdx.label.clipboard.title")}
+      style={{
+        background: token.colorBgContainer,
+        color: token.colorText,
+        border: `1px solid ${token.colorBorder}`,
+        borderRadius: token.borderRadiusLG,
+        boxShadow: "0 10px 28px rgba(20, 16, 12, 0.18)",
+      }}
     >
-      <div data-tauri-drag-region className="flex shrink-0 items-center gap-2 border-b border-border px-3 pb-3 pt-3">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
-          <Input
-            id="clipboard-panel-search"
-            value={history.query}
-            onChange={(event) => history.setQuery(event.target.value)}
-            placeholder={t("zdx.placeholder.clipboard.search")}
-            aria-label={t("zdx.label.clipboard.search")}
-            className="pl-8 pr-8"
-          />
-          {history.query && (
-            <button type="button" className="absolute right-2 top-1.5 text-muted-foreground hover:text-foreground" aria-label={t("zdx.label.ui.clear")} onClick={() => history.setQuery("")}>
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+      <div data-tauri-drag-region className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-3" style={{ borderBottom: `1px solid ${token.colorBorder}` }}>
+        <Input
+          id="clipboard-panel-search"
+          allowClear
+          prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+          value={history.query}
+          onChange={(event) => history.setQuery(event.target.value)}
+          placeholder={t("zdx.placeholder.clipboard.search")}
+          aria-label={t("zdx.label.clipboard.search")}
+          className="min-w-0 flex-1"
+        />
         <Select
           value={history.filter}
-          label={t("zdx.label.clipboard.filterKind")}
-          onValueChange={(value) => {
+          aria-label={t("zdx.label.clipboard.filterKind")}
+          popupMatchSelectWidth={false}
+          onChange={(value) => {
             if (isClipFilter(value)) history.setFilter(value);
           }}
           options={CLIP_FILTERS.map((item) => ({ value: item.id, label: t(item.label) }))}
@@ -381,7 +379,7 @@ export default function ClipboardPanel() {
       </div>
       <div className="relative min-h-0 flex-1">
         <div className="absolute inset-0 overflow-auto px-3 py-3">
-          {history.items.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty")}</p>}
+          {history.items.length === 0 && <Empty className="py-10" image={Empty.PRESENTED_IMAGE_SIMPLE} description={history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty")} />}
           {history.items.length > 0 && (
             <HistoryList
               items={history.items}
@@ -417,6 +415,7 @@ export default function ClipboardPanel() {
               labelFor={(item) => item.pinned && item.id === active?.id ? (
                 <Input
                   id="clipboard-pin-title"
+                  size="small"
                   aria-label={t("zdx.label.clipboard.pinTitle")}
                   placeholder={t("zdx.placeholder.clipboard.pinTitle")}
                   value={labelDraft}
@@ -428,9 +427,7 @@ export default function ClipboardPanel() {
                     labelFocused.current = false;
                     void saveLabel();
                   }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void saveLabel();
-                  }}
+                  onPressEnter={() => void saveLabel()}
                 />
               ) : null}
             />
@@ -440,19 +437,26 @@ export default function ClipboardPanel() {
           <NoticeBar
             message={history.pendingDeleteId != null ? t("zdx.text.clipboard.deletedUndo") : message}
             tone={history.pendingDeleteId != null ? "info" : messageTone}
-            action={history.pendingDeleteId != null ? <Button size="sm" variant="outline" onClick={() => history.undoDelete()}>{t("zdx.label.clipboard.undo")}</Button> : undefined}
+            action={history.pendingDeleteId != null ? <Button size="small" onClick={() => history.undoDelete()}>{t("zdx.label.clipboard.undo")}</Button> : undefined}
             closeLabel={t("zdx.label.clipboard.close")}
             onClose={history.pendingDeleteId != null ? undefined : () => setMessage("")}
           />
         )}
       </div>
-      <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-2 border-t border-border bg-muted pl-3 pr-1.5">
+      <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-2 pl-3 pr-1.5" style={{ borderTop: `1px solid ${token.colorBorder}`, background: token.colorFillQuaternary }}>
         <div className="min-w-0 flex-1 overflow-hidden">
           <ClipboardUseHints pasteAutomatically={pasteAutomatically} />
         </div>
-        <div className="flex shrink-0 items-center">
-          <Tooltip label={helpContent} side="top">
-            <Button variant="ghost" size="icon-sm" aria-label={t("zdx.label.clipboard.help")} aria-description={panelHelp}><CircleHelp /></Button>
+        <Flex align="center" className="shrink-0">
+          <Tooltip
+            title={helpContent}
+            placement="topRight"
+            styles={{
+              root: { maxWidth: 320 },
+              container: { maxWidth: 320, maxHeight: "min(240px, calc(100vh - 80px))", overflow: "auto" },
+            }}
+          >
+            <Button type="text" size="small" aria-label={t("zdx.label.clipboard.help")} aria-description={panelHelp} icon={<InfoCircleOutlined />} style={{ color: token.colorTextSecondary }} />
           </Tooltip>
           <ClearHistoryButton compact onClear={(all) => {
             window.clearTimeout(copyTimer.current);
@@ -463,10 +467,10 @@ export default function ClipboardPanel() {
               if (error instanceof ClipboardRequestError) setMessage(clipboardErrorText(t, error));
             });
           }} />
-          <Button variant="ghost" size="icon-sm" aria-label={t("zdx.label.clipboard.close")} onClick={() => dismissClipboardPanel()}><X /></Button>
-        </div>
+          <Button type="text" size="small" aria-label={t("zdx.label.clipboard.close")} icon={<CloseOutlined />} style={{ color: token.colorTextSecondary }} onClick={() => dismissClipboardPanel()} />
+        </Flex>
       </div>
-    </div>
+    </Flex>
     </div>
   );
 }

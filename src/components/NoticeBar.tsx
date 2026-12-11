@@ -1,7 +1,3 @@
-import { X } from "lucide-react";
-
-import { Button } from "@/components/ui/button";
-
 export default function NoticeBar({
   message,
   tone = "info",
@@ -17,27 +13,29 @@ export default function NoticeBar({
   onClose?: () => void;
   sticky?: boolean;
 }) {
+  const { token } = antdTheme.useToken();
   if (!message) return null;
-  const dot = tone === "warning"
-    ? "inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
-    : tone === "success"
-      ? "inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-green-500"
-      : "inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-foreground";
+  const color = tone === "warning" ? token.colorWarning : tone === "success" ? token.colorSuccess : token.colorPrimary;
 
   return (
     <div className={sticky ? "sticky top-2 z-10 flex justify-center" : "pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-4"}>
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-auto flex max-w-full items-center gap-3 rounded-lg border border-border bg-popover px-3 py-2 text-popover-foreground shadow-lg"
+        className="pointer-events-auto flex max-w-full items-center gap-3 px-3 py-2"
+        style={{
+          background: token.colorBgElevated,
+          color: token.colorText,
+          border: `1px solid ${token.colorBorder}`,
+          borderRadius: token.borderRadiusLG,
+          boxShadow: "0 8px 24px rgba(20, 16, 12, 0.12)",
+        }}
       >
-        <span aria-hidden="true" className={dot} />
+        <span aria-hidden="true" className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />
         <span className="min-w-0 text-sm">{message}</span>
         {action}
         {onClose && closeLabel && (
-          <Button variant="ghost" size="icon-sm" aria-label={closeLabel} onClick={onClose}>
-            <X />
-          </Button>
+          <Button type="text" size="small" aria-label={closeLabel} icon={<CloseOutlined />} onClick={onClose} />
         )}
       </div>
     </div>

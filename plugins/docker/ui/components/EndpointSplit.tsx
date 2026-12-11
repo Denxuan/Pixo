@@ -52,6 +52,7 @@ export default function EndpointSplit({
   labelKey?: string;
 }) {
   const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
   const paneRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLElement>(null);
   const [paneWidth, setPaneWidth] = useState(() => storedPane(storageKey));
@@ -154,9 +155,8 @@ export default function EndpointSplit({
       <div className="relative z-10 w-2 shrink-0">
         <div
           aria-hidden
-          className={hot || resizing || focused
-            ? "pointer-events-none absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
-            : "pointer-events-none absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-border"}
+          className="pointer-events-none absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full"
+          style={{ background: hot || resizing || focused ? token.colorPrimary : token.colorBorder }}
         />
         <div
           role="separator"

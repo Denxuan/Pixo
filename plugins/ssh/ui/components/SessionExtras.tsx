@@ -1,12 +1,4 @@
-import { Code2, Waypoints } from "lucide-react";
-
 import { SshRequestError, sshDeleteSnippet, sshForwardClose, sshForwardOpen, sshForwards, sshSaveSnippet, sshSnippets } from "@/api/ssh";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Sheet } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
-import { Tooltip } from "@/components/ui/tooltip";
 import type { SshForward, SshSnippet } from "@/types/ssh";
 import { sshErrorText } from "@/utils/sshMessage";
 
@@ -20,6 +12,7 @@ export default function SessionExtras({
   onSend: (body: string) => void;
 }) {
   const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
   const [mode, setMode] = useState<"forward" | "snippet" | null>(null);
   const [forwards, setForwards] = useState<SshForward[]>([]);
   const [snippets, setSnippets] = useState<SshSnippet[]>([]);
@@ -102,54 +95,52 @@ export default function SessionExtras({
 
   return (
     <>
-      <Tooltip label={t("zdx.label.ssh.forwards")}>
-        <Button size="icon-sm" variant="outline" aria-label={t("zdx.label.ssh.forwards")} disabled={!ready} onClick={() => { setError(""); setMode("forward"); }}><Waypoints /></Button>
+      <Tooltip title={t("zdx.label.ssh.forwards")}>
+        <Button size="small" aria-label={t("zdx.label.ssh.forwards")} icon={<ApiOutlined />} disabled={!ready} onClick={() => { setError(""); setMode("forward"); }} />
       </Tooltip>
-      <Tooltip label={t("zdx.label.ssh.snippets")}>
-        <Button size="icon-sm" variant="outline" aria-label={t("zdx.label.ssh.snippets")} onClick={() => { setError(""); setMode("snippet"); }}><Code2 /></Button>
+      <Tooltip title={t("zdx.label.ssh.snippets")}>
+        <Button size="small" aria-label={t("zdx.label.ssh.snippets")} icon={<CodeOutlined />} onClick={() => { setError(""); setMode("snippet"); }} />
       </Tooltip>
-      <Sheet
-        open={mode !== null}
-        onOpenChange={(next) => { if (!next) setMode(null); }}
+      <Drawer
         title={t(mode === "snippet" ? "zdx.label.ssh.snippets" : "zdx.label.ssh.forwards")}
+        open={mode !== null}
+        onClose={() => setMode(null)}
+        size="default"
       >
-        {error && <Alert tone="error" className="mb-3">{error}</Alert>}
+        {error && <Alert className="mb-3" type="error" showIcon message={error} />}
         {mode === "forward" && (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-muted-foreground">{t("zdx.text.ssh.forwardHelp")}</p>
-            <div className="inline-flex w-fit rounded-md border border-input p-0.5" role="radiogroup" aria-label={t("zdx.label.ssh.forwards")}>
-              {(["local", "remote", "dynamic"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={kind === value}
-                  className={kind === value ? "h-7 rounded-sm bg-primary px-2.5 text-xs font-medium text-primary-foreground" : "h-7 rounded-sm px-2.5 text-xs text-muted-foreground hover:text-foreground"}
-                  onClick={() => setKind(value)}
-                >
-                  {t(value === "local" ? "zdx.label.ssh.forwardLocal" : value === "remote" ? "zdx.label.ssh.forwardRemote" : "zdx.label.ssh.forwardDynamic")}
-                </button>
-              ))}
-            </div>
-            <p className="text-sm text-muted-foreground">
+          <Flex vertical gap={12}>
+            <Typography.Paragraph type="secondary">{t("zdx.text.ssh.forwardHelp")}</Typography.Paragraph>
+            <Segmented
+              aria-label={t("zdx.label.ssh.forwards")}
+              value={kind}
+              onChange={(value) => {
+                if (value === "local" || value === "remote" || value === "dynamic") setKind(value);
+              }}
+              options={[
+                { value: "local", label: t("zdx.label.ssh.forwardLocal") },
+                { value: "remote", label: t("zdx.label.ssh.forwardRemote") },
+                { value: "dynamic", label: t("zdx.label.ssh.forwardDynamic") },
+              ]}
+            />
+            <Typography.Paragraph type="secondary">
               {t(kind === "remote" ? "zdx.text.ssh.forwardRemoteHelp" : kind === "dynamic" ? "zdx.text.ssh.forwardDynamicHelp" : "zdx.text.ssh.forwardLocalHelp")}
-            </p>
-            <label className="flex flex-col gap-1 text-sm">
-              <span>{t(kind === "remote" ? "zdx.label.ssh.remotePort" : "zdx.label.ssh.localPort")}</span>
-              <Input
-                type="number"
+            </Typography.Paragraph>
+            <label className="flex flex-col gap-1">
+              <span>{t(kind === "remote" ? "zdx.label.ssh.remotePort" : "zdx.label.ssh.localPort")} <span style={{ color: token.colorError }}>*</span></span>
+              <InputNumber
                 aria-label={t(kind === "remote" ? "zdx.label.ssh.remotePort" : "zdx.label.ssh.localPort")}
                 min={1}
                 max={65535}
-                value={listenPort ?? ""}
+                value={listenPort}
                 placeholder={t(kind === "remote" ? "zdx.placeholder.ssh.remotePort" : "zdx.placeholder.ssh.localPort")}
-                onChange={(event) => setListenPort(event.target.value === "" ? null : Number(event.target.value))}
+                onChange={(value) => setListenPort(typeof value === "number" ? value : null)}
               />
             </label>
             {kind !== "dynamic" && (
               <>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span>{t(kind === "remote" ? "zdx.label.ssh.localForwardHost" : "zdx.label.ssh.remoteHost")}</span>
+                <label className="flex flex-col gap-1">
+                  <span>{t(kind === "remote" ? "zdx.label.ssh.localForwardHost" : "zdx.label.ssh.remoteHost")} <span style={{ color: token.colorError }}>*</span></span>
                   <Input
                     aria-label={t(kind === "remote" ? "zdx.label.ssh.localForwardHost" : "zdx.label.ssh.remoteHost")}
                     value={targetHost}
@@ -157,58 +148,62 @@ export default function SessionExtras({
                     onChange={(event) => setTargetHost(event.target.value)}
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span>{t(kind === "remote" ? "zdx.label.ssh.localPort" : "zdx.label.ssh.remotePort")}</span>
-                  <Input
-                    type="number"
+                <label className="flex flex-col gap-1">
+                  <span>{t(kind === "remote" ? "zdx.label.ssh.localPort" : "zdx.label.ssh.remotePort")} <span style={{ color: token.colorError }}>*</span></span>
+                  <InputNumber
                     aria-label={t(kind === "remote" ? "zdx.label.ssh.localPort" : "zdx.label.ssh.remotePort")}
                     min={1}
                     max={65535}
-                    value={targetPort ?? ""}
+                    value={targetPort}
                     placeholder={t(kind === "remote" ? "zdx.placeholder.ssh.localPort" : "zdx.placeholder.ssh.remotePort")}
-                    onChange={(event) => setTargetPort(event.target.value === "" ? null : Number(event.target.value))}
+                    onChange={(value) => setTargetPort(typeof value === "number" ? value : null)}
                   />
                 </label>
               </>
             )}
-            <Button disabled={!ready || !listenPort || (kind !== "dynamic" && (!targetPort || targetHost.trim().length === 0))} onClick={() => void addForward()}>{t("zdx.label.ssh.forwardAdd")}</Button>
-            {forwards.length === 0 && <p className="text-sm text-muted-foreground">{t("zdx.text.ssh.forwardEmpty")}</p>}
-            {forwards.map((item) => (
-              <div key={item.id} className="flex items-center justify-between gap-3 border-t border-border py-2 text-sm">
-                <span className="min-w-0 truncate">{forwardLabel(t, item)}</span>
-                <Button variant="ghost" size="sm" className="text-destructive" onClick={() => void stopForward(item.id)}>{t("zdx.label.ssh.forwardClose")}</Button>
-              </div>
-            ))}
-          </div>
+            <Button type="primary" disabled={!ready || !listenPort || (kind !== "dynamic" && (!targetPort || targetHost.trim().length === 0))} onClick={() => void addForward()}>{t("zdx.label.ssh.forwardAdd")}</Button>
+            {forwards.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.forwardEmpty")} />}
+            <List
+              dataSource={forwards}
+              rowKey="id"
+              renderItem={(item) => (
+                <List.Item actions={[<Button key="stop" type="link" danger onClick={() => void stopForward(item.id)}>{t("zdx.label.ssh.forwardClose")}</Button>]}>
+                  <span>{forwardLabel(t, item)}</span>
+                </List.Item>
+              )}
+            />
+          </Flex>
         )}
         {mode === "snippet" && (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-muted-foreground">{t("zdx.text.ssh.snippetHelp")}</p>
-            <label className="flex flex-col gap-1 text-sm">
-              <span>{t("zdx.label.ssh.snippetTitle")}</span>
+          <Flex vertical gap={12}>
+            <Typography.Paragraph type="secondary">{t("zdx.text.ssh.snippetHelp")}</Typography.Paragraph>
+            <label className="flex flex-col gap-1">
+              <span>{t("zdx.label.ssh.snippetTitle")} <span style={{ color: token.colorError }}>*</span></span>
               <Input aria-label={t("zdx.label.ssh.snippetTitle")} value={title} placeholder={t("zdx.placeholder.ssh.snippetTitle")} onChange={(event) => setTitle(event.target.value)} />
             </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span>{t("zdx.label.ssh.snippetBody")}</span>
-              <Textarea aria-label={t("zdx.label.ssh.snippetBody")} value={body} placeholder={t("zdx.placeholder.ssh.snippetBody")} rows={4} onChange={(event) => setBody(event.target.value)} />
+            <label className="flex flex-col gap-1">
+              <span>{t("zdx.label.ssh.snippetBody")} <span style={{ color: token.colorError }}>*</span></span>
+              <Input.TextArea aria-label={t("zdx.label.ssh.snippetBody")} value={body} placeholder={t("zdx.placeholder.ssh.snippetBody")} autoSize={{ minRows: 3, maxRows: 8 }} onChange={(event) => setBody(event.target.value)} />
             </label>
-            <Button disabled={title.trim().length === 0 || body.trim().length === 0} onClick={() => void saveSnippet()}>{t("zdx.label.ssh.snippetAdd")}</Button>
-            {snippets.length === 0 && <p className="text-sm text-muted-foreground">{t("zdx.text.ssh.snippetEmpty")}</p>}
-            {snippets.map((item) => (
-              <div key={item.id} className="flex flex-col gap-1 border-t border-border py-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{item.title}</span>
-                  <div className="flex gap-1">
-                    <Button variant="ghost" size="sm" disabled={!ready} onClick={() => onSend(item.body)}>{t("zdx.label.ssh.snippetSend")}</Button>
-                    <Button variant="ghost" size="sm" className="text-destructive" onClick={() => void removeSnippet(item.id)}>{t("zdx.label.ssh.snippetDelete")}</Button>
-                  </div>
-                </div>
-                <p className="whitespace-pre-wrap text-xs text-muted-foreground">{item.body}</p>
-              </div>
-            ))}
-          </div>
+            <Button type="primary" disabled={title.trim().length === 0 || body.trim().length === 0} onClick={() => void saveSnippet()}>{t("zdx.label.ssh.snippetAdd")}</Button>
+            {snippets.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.snippetEmpty")} />}
+            <List
+              dataSource={snippets}
+              rowKey="id"
+              renderItem={(item) => (
+                <List.Item
+                  actions={[
+                    <Button key="send" type="link" disabled={!ready} onClick={() => onSend(item.body)}>{t("zdx.label.ssh.snippetSend")}</Button>,
+                    <Button key="delete" type="link" danger onClick={() => void removeSnippet(item.id)}>{t("zdx.label.ssh.snippetDelete")}</Button>,
+                  ]}
+                >
+                  <List.Item.Meta title={item.title} description={<span className="whitespace-pre-wrap">{item.body}</span>} />
+                </List.Item>
+              )}
+            />
+          </Flex>
         )}
-      </Sheet>
+      </Drawer>
     </>
   );
 }

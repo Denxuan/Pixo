@@ -1,9 +1,6 @@
-import { Eraser } from "lucide-react";
+import { Modal } from "antd";
 
 import Kbd from "@/components/Kbd";
-import { Button } from "@/components/ui/button";
-import { confirm } from "@/components/ui/confirm";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
 type Translate = (key: string) => string;
@@ -15,7 +12,7 @@ export function confirmClipboardClear(t: Translate, all: boolean, onClear: () =>
     settled = true;
     onDone?.();
   };
-  confirm({
+  Modal.confirm({
     title: t(all ? "zdx.label.clipboard.clearPinned" : "zdx.label.clipboard.clear"),
     content: t(all ? "zdx.text.clipboard.clearAllConfirm" : "zdx.text.clipboard.clearConfirm"),
     okText: t("zdx.label.clipboard.confirm"),
@@ -32,23 +29,26 @@ export function confirmClipboardClear(t: Translate, all: boolean, onClear: () =>
 export function ClearHistoryButton({ compact = false, onClear }: { compact?: boolean; onClear: (all: boolean) => Promise<unknown> | unknown }) {
   const { t } = useTranslation();
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant={compact ? "ghost" : "outline"}
-          size={compact ? "icon-sm" : "default"}
-          className="text-destructive"
-          aria-label={t("zdx.label.clipboard.clear")}
-        >
-          <Eraser />
-          {compact ? null : t("zdx.label.clipboard.clear")}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <DropdownMenuItem onSelect={() => confirmClipboardClear(t, false, () => onClear(false))}>{t("zdx.label.clipboard.clearUnpinned")}</DropdownMenuItem>
-        <DropdownMenuItem destructive onSelect={() => confirmClipboardClear(t, true, () => onClear(true))}>{t("zdx.label.clipboard.clearPinned")}</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Dropdown
+      trigger={["click"]}
+      menu={{
+        items: [
+          { key: "keep", label: t("zdx.label.clipboard.clearUnpinned") },
+          { key: "all", danger: true, label: t("zdx.label.clipboard.clearPinned") },
+        ],
+        onClick: ({ key }) => confirmClipboardClear(t, key === "all", () => onClear(key === "all")),
+      }}
+    >
+      <Button
+        danger
+        type={compact ? "text" : "default"}
+        size={compact ? "small" : "middle"}
+        icon={<ClearOutlined />}
+        aria-label={t("zdx.label.clipboard.clear")}
+      >
+        {compact ? null : t("zdx.label.clipboard.clear")}
+      </Button>
+    </Dropdown>
   );
 }
 
@@ -56,15 +56,18 @@ export function DeleteUndo({ open, onUndo }: { open: boolean; onUndo: () => void
   const { t } = useTranslation();
   if (!open) return null;
   return (
-    <div role="status" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2 text-sm">
-      <span>{t("zdx.text.clipboard.deletedUndo")}</span>
-      <Button size="sm" variant="outline" onClick={onUndo}>{t("zdx.label.clipboard.undo")}</Button>
-    </div>
+    <Alert
+      type="info"
+      showIcon
+      message={t("zdx.text.clipboard.deletedUndo")}
+      action={<Button size="small" onClick={onUndo}>{t("zdx.label.clipboard.undo")}</Button>}
+    />
   );
 }
 
 export function ClipboardUseHints({ pasteAutomatically }: { pasteAutomatically: boolean }) {
   const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
   const macos = isApplePlatform();
   const hints = pasteAutomatically
     ? [
@@ -80,7 +83,7 @@ export function ClipboardUseHints({ pasteAutomatically }: { pasteAutomatically: 
   return (
     <div aria-label={t("zdx.label.clipboard.shortcutHints")} className="flex min-w-0 items-center gap-3 overflow-hidden">
       {hints.map((hint) => (
-        <span key={hint.label} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+        <span key={hint.label} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap" style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>
           <Kbd>{hint.keys}</Kbd>
           {hint.label}
         </span>

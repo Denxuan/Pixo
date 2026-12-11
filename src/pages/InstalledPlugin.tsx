@@ -5,8 +5,6 @@ import { useTranslation } from "react-i18next";
 import type { InstalledPlugin } from "@/api/plugins";
 import Page from "@/components/Page";
 import PluginBoundary from "@/components/PluginBoundary";
-import { Alert } from "@/components/ui/alert";
-import { Spinner } from "@/components/ui/spinner";
 import { loadPluginSurface } from "@/plugins/surface";
 
 export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugin }) {
@@ -45,28 +43,28 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
   if (phase === "loading") {
     return (
       <Page title={plugin.name} description={plugin.description}>
-        <Spinner />
+        <Spin />
       </Page>
     );
   }
   if (phase === "failed") {
     return (
       <Page title={plugin.name} description={plugin.description}>
-        <Alert tone="error">{t("zdx.text.system.plugin.uiFailed")}</Alert>
+        <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
       </Page>
     );
   }
   if (phase === "missing") {
     return (
       <Page title={plugin.name} description={plugin.description}>
-        <Alert>{t("zdx.text.system.plugin.loaded")}</Alert>
+        <Alert type="info" showIcon message={t("zdx.text.system.plugin.loaded")} />
       </Page>
     );
   }
   return (
     <PluginBoundary resetKey={plugin.id} fallback={
       <Page title={plugin.name} description={plugin.description}>
-        <Alert tone="error">{t("zdx.text.system.plugin.uiFailed")}</Alert>
+        <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
       </Page>
     }>
       {node}

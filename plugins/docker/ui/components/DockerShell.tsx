@@ -3,8 +3,6 @@ import { Terminal } from "@xterm/xterm";
 import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 import { Channel } from "@tauri-apps/api/core";
 
-import { Alert } from "@/components/ui/alert";
-import { Dialog } from "@/components/ui/dialog";
 import { DockerRequestError, dockerExecClose, dockerExecOpen, dockerExecResize, dockerExecWrite, type DockerExecEvent } from "@plugins/docker/ui/api";
 import { useSettingsStore } from "@/stores/settings";
 import { isDarkTheme } from "@/utils/theme";
@@ -44,6 +42,7 @@ export default function DockerShell({
   const systemDark = useSyncExternalStore(subscribeScheme, () => colorScheme.matches);
   const dark = isDarkTheme(mode, systemDark);
   const [error, setError] = useState("");
+  const [shown, setShown] = useState(false);
   const [command, setCommand] = useState<(typeof SHELLS)[number]["command"]>("/bin/sh");
   const host = useRef<HTMLDivElement>(null);
   const session = useRef(0);
@@ -55,7 +54,7 @@ export default function DockerShell({
 
   useEffect(() => {
     const node = host.current;
-    if (!container || !node) return;
+    if (!shown || !container || !node) return;
     const term = new Terminal({
       cursorBlink: true,
       fontSize: 14,
@@ -110,37 +109,36 @@ export default function DockerShell({
       if (id) void dockerExecClose(id).catch(() => undefined);
       term.dispose();
     };
-  }, [command, container, dark, endpointId, t]);
+  }, [command, container, dark, endpointId, shown, t]);
 
   return (
-    <Dialog
-      wide
+    <Modal
       open={container !== null}
-      onOpenChange={(next) => { if (!next) onClose(); }}
       title={container ? t("zdx.text.docker.shellTitle", { name: container.name }) : t("zdx.label.docker.shell")}
+      footer={null}
+      width={860}
+      onCancel={onClose}
+      afterOpenChange={setShown}
+      destroyOnHidden
     >
-      <div className="flex flex-col gap-2">
-        <p className="text-sm text-muted-foreground">{t("zdx.text.docker.shellHint")}</p>
-        <div className="inline-flex w-fit rounded-md border border-input p-0.5" role="radiogroup" aria-label={t("zdx.label.docker.shell")}>
-          {SHELLS.map((shell) => (
-            <button
-              key={shell.command}
-              type="button"
-              role="radio"
-              aria-checked={command === shell.command}
-              className={command === shell.command ? "h-7 rounded-sm bg-primary px-2.5 text-xs font-medium text-primary-foreground" : "h-7 rounded-sm px-2.5 text-xs text-muted-foreground hover:text-foreground"}
-              onClick={() => {
-                setError("");
-                setCommand(shell.command);
-              }}
-            >
-              {shell.label}
-            </button>
-          ))}
-        </div>
-        {error && <Alert tone="error">{error}</Alert>}
+      <Flex vertical gap={8}>
+        <Typography.Text type="secondary">{t("zdx.text.docker.shellHint")}</Typography.Text>
+        <Segmented
+          block
+          value={command}
+          aria-label={t("zdx.label.docker.shell")}
+          options={SHELLS.map((shell) => ({ value: shell.command, label: shell.label }))}
+          onChange={(value) => {
+            const next = SHELLS.find((shell) => shell.command === value);
+            if (next) {
+              setError("");
+              setCommand(next.command);
+            }
+          }}
+        />
+        {error && <Alert type="error" showIcon message={error} />}
         <div ref={host} className="h-96 overflow-hidden rounded-md" />
-      </div>
-    </Dialog>
+      </Flex>
+    </Modal>
   );
 }
