@@ -6,10 +6,50 @@ const react = new Proxy({} as typeof import("react"), {
   },
 });
 
+function call<K extends keyof typeof import("react")>(key: K) {
+  return ((...args: unknown[]) => (externals().react[key] as (...inner: unknown[]) => unknown)(...args)) as (typeof import("react"))[K];
+}
+
+function read<K extends keyof typeof import("react")>(key: K) {
+  return externals().react[key];
+}
+
 export default react;
-export const useState = ((...args: unknown[]) => (externals().react.useState as (...inner: unknown[]) => unknown)(...args)) as typeof import("react").useState;
-export const useEffect = ((...args: unknown[]) => (externals().react.useEffect as (...inner: unknown[]) => unknown)(...args)) as typeof import("react").useEffect;
-export const useRef = ((...args: unknown[]) => (externals().react.useRef as (...inner: unknown[]) => unknown)(...args)) as typeof import("react").useRef;
-export const useMemo = ((...args: unknown[]) => (externals().react.useMemo as (...inner: unknown[]) => unknown)(...args)) as typeof import("react").useMemo;
-export const useCallback = ((...args: unknown[]) => (externals().react.useCallback as (...inner: unknown[]) => unknown)(...args)) as typeof import("react").useCallback;
-export const createElement = ((...args: unknown[]) => (externals().react.createElement as (...inner: unknown[]) => unknown)(...args)) as typeof import("react").createElement;
+export const Fragment = read("Fragment");
+export const Children = read("Children");
+export const Component = read("Component");
+export const PureComponent = read("PureComponent");
+export const StrictMode = read("StrictMode");
+export const Suspense = read("Suspense");
+export const Profiler = read("Profiler");
+export const version = read("version");
+export const act = call("act");
+export const cache = call("cache");
+export const cloneElement = call("cloneElement");
+export const createContext = call("createContext");
+export const createElement = call("createElement");
+export const createRef = call("createRef");
+export const forwardRef = call("forwardRef");
+export const isValidElement = call("isValidElement");
+export const lazy = call("lazy");
+export const memo = call("memo");
+export const startTransition = call("startTransition");
+export const use = call("use");
+export const useActionState = call("useActionState");
+export const useCallback = call("useCallback");
+export const useContext = call("useContext");
+export const useDebugValue = call("useDebugValue");
+export const useDeferredValue = call("useDeferredValue");
+export const useEffect = call("useEffect");
+export const useEffectEvent = call("useEffectEvent");
+export const useId = call("useId");
+export const useImperativeHandle = call("useImperativeHandle");
+export const useInsertionEffect = call("useInsertionEffect");
+export const useLayoutEffect = call("useLayoutEffect");
+export const useMemo = call("useMemo");
+export const useOptimistic = call("useOptimistic");
+export const useReducer = call("useReducer");
+export const useRef = call("useRef");
+export const useState = call("useState");
+export const useSyncExternalStore = call("useSyncExternalStore");
+export const useTransition = call("useTransition");
