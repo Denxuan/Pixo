@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { formatShortcut, shortcutFromEvent } from "@/utils/shortcut";
 
 export default function ShortcutField({
@@ -42,7 +43,7 @@ export default function ShortcutField({
   }
 
   return (
-    <Flex vertical gap={4} className="w-[200px] max-w-full">
+    <div className="flex w-[200px] max-w-full flex-col gap-1">
       <Input
         readOnly
         className="text-center"
@@ -55,7 +56,7 @@ export default function ShortcutField({
         onBlur={() => setRecording(false)}
         onKeyDown={onKeyDown}
       />
-      {needsModifier ? <Typography.Text type="secondary">{modifierText ?? t("zdx.text.clipboard.shortcutNeedModifier")}</Typography.Text> : null}
-    </Flex>
+      {needsModifier ? <p className="text-xs text-muted-foreground">{modifierText ?? t("zdx.text.clipboard.shortcutNeedModifier")}</p> : null}
+    </div>
   );
 }

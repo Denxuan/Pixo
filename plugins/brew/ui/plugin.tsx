@@ -1,3 +1,5 @@
+import { Coffee } from "lucide-react";
+
 import zhCN from "@plugins/brew/ui/lang/zh-CN.json";
 import en from "@plugins/brew/ui/lang/en.json";
 import { brewSetEnabled, brewStatus } from "@plugins/brew/ui/api";
@@ -10,7 +12,7 @@ export const brewPlugin: PixoPlugin = {
   platforms: ["macos"],
   route: "/brew",
   order: 30,
-  nav: { group: "more", labelKey: "zdx.label.nav.brew", icon: <CoffeeOutlined /> },
+  nav: { group: "more", labelKey: "zdx.label.nav.brew", icon: <Coffee className="h-4 w-4" /> },
   Page: BrewPage,
   status: () => brewStatus().catch(() => ({ enabled: false })),
   setEnabled: async (enabled) => {

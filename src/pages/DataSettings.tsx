@@ -3,6 +3,9 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ClipboardRequestError, clipboardClear, clipboardGetSettings } from "@/api/clipboard";
 import { dataProfile, type DataProfile } from "@/api/system";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { usePluginSurfaces } from "@/hooks/usePluginSurfaces";
 import type { ClipboardSettings } from "@/types/clipboard";
 import { clipboardErrorText } from "@/utils/clipboardMessage";
@@ -46,7 +49,7 @@ export default function DataSettingsPage() {
   }
 
   function clearClipboard() {
-    Modal.confirm({
+    confirm({
       title: t("zdx.text.system.clearClipboardTitle"),
       content: t("zdx.text.system.clearClipboardBody"),
       okText: t("zdx.label.system.clearClipboard"),
@@ -92,20 +95,20 @@ export default function DataSettingsPage() {
   const exporters = surfaces.filter((surface) => surface.export);
 
   return (
-    <Flex vertical gap={24}>
-      {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
-      {error && <Alert type="error" showIcon message={error} />}
-      {notice && <Alert type="success" showIcon message={notice} />}
-      {activity.length > 0 && <Alert type="info" showIcon message={activity.join(t("zdx.text.system.activityJoin"))} />}
+    <div className="flex flex-col gap-6">
+      {!desktop && <Alert>{t("zdx.text.system.desktopOnly")}</Alert>}
+      {error && <Alert tone="error">{error}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {activity.length > 0 && <Alert>{activity.join(t("zdx.text.system.activityJoin"))}</Alert>}
       <SettingGroup title={t("zdx.label.system.dataPlace")}>
         <SettingRow label={t("zdx.label.system.dataClipboard")} description={profile?.clipboardDb || retention}>
-          {profile && <Button onClick={() => void reveal(profile.clipboardDb)}>{t("zdx.label.system.reveal")}</Button>}
+          {profile && <Button variant="outline" onClick={() => void reveal(profile.clipboardDb)}>{t("zdx.label.system.reveal")}</Button>}
         </SettingRow>
         <SettingRow label={t("zdx.label.system.dataShots")} description={profile?.screenshotLibrary}>
-          {profile && <Button onClick={() => void reveal(profile.screenshotLibrary)}>{t("zdx.label.system.reveal")}</Button>}
+          {profile && <Button variant="outline" onClick={() => void reveal(profile.screenshotLibrary)}>{t("zdx.label.system.reveal")}</Button>}
         </SettingRow>
         <SettingRow label={t("zdx.label.system.dataShotFiles")} description={profile?.screenshotSaveDir}>
-          {profile?.screenshotSaveDir && <Button onClick={() => void reveal(profile.screenshotSaveDir)}>{t("zdx.label.system.reveal")}</Button>}
+          {profile?.screenshotSaveDir && <Button variant="outline" onClick={() => void reveal(profile.screenshotSaveDir)}>{t("zdx.label.system.reveal")}</Button>}
         </SettingRow>
         {surfaces.map((surface) => {
           const Place = surface.place;
@@ -114,7 +117,7 @@ export default function DataSettingsPage() {
       </SettingGroup>
       <SettingGroup title={t("zdx.label.system.dataLife")}>
         <SettingRow label={t("zdx.label.system.dataClipboard")} description={retention}>
-          <Button danger onClick={clearClipboard} disabled={!desktop}>{t("zdx.label.system.clearClipboard")}</Button>
+          <Button variant="outline" className="text-destructive" onClick={clearClipboard} disabled={!desktop}>{t("zdx.label.system.clearClipboard")}</Button>
         </SettingRow>
         <SettingRow label={t("zdx.label.system.dataImages")} description={t("zdx.text.system.dataImages")} />
         <SettingRow label={t("zdx.label.system.dataEncryption")} description={t("zdx.text.system.dataEncryption")} />
@@ -136,6 +139,6 @@ export default function DataSettingsPage() {
           })}
         </SettingGroup>
       )}
-    </Flex>
+    </div>
   );
 }

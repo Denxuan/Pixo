@@ -1,3 +1,12 @@
+import { ChevronRight, Folder, Plus, X } from "lucide-react";
+
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { DockerRequestError, dockerImageRun, dockerImages, dockerNetworks } from "@plugins/docker/ui/api";
 import HostFolder from "@plugins/docker/ui/components/HostFolder";
 import type { ContainerRunRequest, ImageRow, NetworkRow } from "@plugins/docker/ui/types";
@@ -162,30 +171,25 @@ export default function RunDialog({
 
   const folderRow = mounts.find((row) => row.id === folderFor) ?? null;
 
+  const imageOptions = imageChoices(catalog);
+  if (imageRef && !imageOptions.some((item) => item.value === imageRef)) imageOptions.unshift({ value: imageRef, label: imageRef });
+
   return (
-    <Modal
-      title={imageRef ? t("zdx.text.docker.runTitle", { name: imageRef }) : t("zdx.text.docker.createTitle")}
+    <Dialog
+      wide
       open={open}
-      centered
-      width={760}
+      dismissable={!running}
+      onOpenChange={(next) => { if (!next && !running) onClose(); }}
+      title={imageRef ? t("zdx.text.docker.runTitle", { name: imageRef }) : t("zdx.text.docker.createTitle")}
       footer={(
-        <div className="flex justify-end gap-2">
-          <Button disabled={running} onClick={onClose}>{t("zdx.label.docker.cancel")}</Button>
-          <Button type="primary" loading={running} onClick={() => void start()}>{t("zdx.label.docker.run")}</Button>
-        </div>
+        <>
+          <Button variant="outline" disabled={running} onClick={onClose}>{t("zdx.label.docker.cancel")}</Button>
+          <Button loading={running} onClick={() => void start()}>{t("zdx.label.docker.run")}</Button>
+        </>
       )}
-      onCancel={() => { if (!running) onClose(); }}
-      destroyOnHidden
-      styles={{
-        wrapper: { overflow: "hidden" },
-        container: { display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 48px)" },
-        header: { flexShrink: 0 },
-        body: { flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" },
-        footer: { flexShrink: 0 },
-      }}
     >
-      <Flex vertical gap={12}>
-        {error && <Alert type="error" showIcon message={error} />}
+      <div className="flex flex-col gap-3">
+        {error && <Alert tone="error">{error}</Alert>}
         <Fold title={t("zdx.label.docker.stepBasic")}>
           <Field label={t("zdx.label.docker.containerName")} required>
             <Input
@@ -198,30 +202,27 @@ export default function RunDialog({
           </Field>
           <Field label={t("zdx.label.docker.image")} required>
             <Select
-              showSearch
-              value={imageRef || undefined}
+              label={t("zdx.label.docker.image")}
+              value={imageRef}
               disabled={running}
-              aria-label={t("zdx.label.docker.image")}
-              placeholder={t("zdx.placeholder.docker.chooseImage")}
-              options={imageChoices(catalog)}
-              optionFilterProp="label"
-              onChange={setImageRef}
+              onValueChange={setImageRef}
+              options={imageOptions.length > 0 ? imageOptions : [{ value: "", label: t("zdx.placeholder.docker.chooseImage") }]}
             />
           </Field>
           <Field label={t("zdx.label.docker.restartPolicy")}>
             <Select
+              label={t("zdx.label.docker.restartPolicy")}
               value={restart}
               disabled={running}
-              aria-label={t("zdx.label.docker.restartPolicy")}
+              onValueChange={setRestart}
               options={[
                 { value: "no", label: t("zdx.label.docker.restartNo") },
                 { value: "always", label: t("zdx.label.docker.restartAlways") },
                 { value: "unless-stopped", label: t("zdx.label.docker.restartUnlessStopped") },
                 { value: "on-failure", label: t("zdx.label.docker.restartOnFailure") },
               ]}
-              onChange={setRestart}
             />
-            {restart === "on-failure" && <Typography.Text type="secondary">{t("zdx.text.docker.restartOnFailureHint")}</Typography.Text>}
+            {restart === "on-failure" && <p className="text-xs text-muted-foreground">{t("zdx.text.docker.restartOnFailureHint")}</p>}
           </Field>
           <Field label={t("zdx.label.docker.workdir")}>
             <Input
@@ -231,11 +232,11 @@ export default function RunDialog({
               placeholder={t("zdx.placeholder.docker.workdir")}
               onChange={(event) => setWorkdir(event.target.value)}
             />
-            <Typography.Text type="secondary">{t("zdx.text.docker.workdirHint")}</Typography.Text>
+            <p className="text-xs text-muted-foreground">{t("zdx.text.docker.workdirHint")}</p>
           </Field>
         </Fold>
         <Fold title={t("zdx.label.docker.portsSection")}>
-          <Typography.Text type="secondary">{hostNetwork ? t("zdx.text.docker.hostNetworkHint") : t("zdx.text.docker.portsHelp")}</Typography.Text>
+          <p className="text-xs text-muted-foreground">{hostNetwork ? t("zdx.text.docker.hostNetworkHint") : t("zdx.text.docker.portsHelp")}</p>
           {portRows.map((row) => (
             <div key={row.id} className="flex items-center gap-2">
               <Input
@@ -255,32 +256,44 @@ export default function RunDialog({
                 onChange={(event) => setPortRows((rows) => rows.map((item) => item.id === row.id ? { ...item, container: event.target.value } : item))}
               />
               <Button
-                type="text"
+                variant="ghost"
+                size="icon"
                 disabled={running}
                 aria-label={t("zdx.label.docker.removePort")}
-                icon={<CloseOutlined />}
                 onClick={() => setPortRows((rows) => rows.filter((item) => item.id !== row.id))}
-              />
+              >
+                <X />
+              </Button>
             </div>
           ))}
-          <Button className="self-start" disabled={running || hostNetwork || portRows.length >= 20} icon={<PlusOutlined />} onClick={() => blank("port")}>
-            {t("zdx.label.docker.addPort")}
+          <Button variant="outline" className="self-start" disabled={running || hostNetwork || portRows.length >= 20} onClick={() => blank("port")}>
+            <Plus />{t("zdx.label.docker.addPort")}
           </Button>
         </Fold>
         <Fold title={t("zdx.label.docker.network")}>
           <div className="flex flex-col gap-2">
-            <span>{t("zdx.label.docker.netMode")}</span>
-            <Radio.Group value={mode} disabled={running} onChange={(event) => chooseMode(event.target.value as NetMode)}>
-              <Radio value="custom">{t("zdx.label.docker.netCustom")}</Radio>
-              <Radio value="host">{t("zdx.label.docker.netHost")}</Radio>
-              <Radio value="none">{t("zdx.label.docker.netNone")}</Radio>
-            </Radio.Group>
+            <span className="text-xs text-muted-foreground">{t("zdx.label.docker.netMode")}</span>
+            <div className="inline-flex w-fit rounded-md border border-input p-0.5" role="radiogroup" aria-label={t("zdx.label.docker.netMode")}>
+              {(["custom", "host", "none"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === value}
+                  disabled={running}
+                  className={mode === value ? "h-7 rounded-sm bg-primary px-2.5 text-xs font-medium text-primary-foreground disabled:opacity-40" : "h-7 rounded-sm px-2.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"}
+                  onClick={() => chooseMode(value)}
+                >
+                  {t(value === "custom" ? "zdx.label.docker.netCustom" : value === "host" ? "zdx.label.docker.netHost" : "zdx.label.docker.netNone")}
+                </button>
+              ))}
+            </div>
           </div>
           {mode === "custom" && (
             <div className="flex flex-col gap-2">
-              <span>{t("zdx.label.docker.netPick")}</span>
+              <span className="text-xs text-muted-foreground">{t("zdx.label.docker.netPick")}</span>
               {listed.length === 0 ? (
-                <Typography.Text type="secondary">{t("zdx.text.docker.emptyNetworks")}</Typography.Text>
+                <p className="text-xs text-muted-foreground">{t("zdx.text.docker.emptyNetworks")}</p>
               ) : (
                 <div className="flex flex-wrap gap-x-5 gap-y-2">
                   {listed.map((row) => (
@@ -288,36 +301,44 @@ export default function RunDialog({
                       key={row.id || row.name}
                       checked={network === row.name}
                       disabled={running}
-                      onChange={(event) => setNetwork(event.target.checked ? row.name : "")}
-                    >
-                      <span className="inline-block max-w-36 truncate align-bottom" title={row.name}>{row.name}</span>
-                    </Checkbox>
+                      label={row.name}
+                      onCheckedChange={(checked) => setNetwork(checked ? row.name : "")}
+                    />
                   ))}
                 </div>
               )}
             </div>
           )}
           {selectedNetwork && (
-            <Table
-              size="small"
-              pagination={false}
-              rowKey="name"
-              dataSource={[selectedNetwork]}
-              columns={[
-                { title: t("zdx.label.docker.netName"), dataIndex: "name", ellipsis: true },
-                { title: t("zdx.label.docker.subnet"), dataIndex: "subnet", ellipsis: true, render: (value: string) => value || t("zdx.text.docker.unset") },
-                { title: t("zdx.label.docker.gateway"), dataIndex: "gateway", ellipsis: true, render: (value: string) => value || t("zdx.text.docker.unset") },
-                { title: t("zdx.label.docker.ipv4"), width: 88, render: () => t("zdx.label.docker.addressAuto") },
-                { title: t("zdx.label.docker.ipv6"), width: 88, render: () => t(selectedNetwork.ipv6 ? "zdx.label.docker.addressAuto" : "zdx.label.docker.ipv6Off") },
-              ]}
-            />
+            <div className="overflow-auto rounded-md border border-border">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-muted text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">{t("zdx.label.docker.netName")}</th>
+                    <th className="px-3 py-2 font-medium">{t("zdx.label.docker.subnet")}</th>
+                    <th className="px-3 py-2 font-medium">{t("zdx.label.docker.gateway")}</th>
+                    <th className="px-3 py-2 font-medium">{t("zdx.label.docker.ipv4")}</th>
+                    <th className="px-3 py-2 font-medium">{t("zdx.label.docker.ipv6")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="border-t border-border">
+                    <td className="px-3 py-2">{selectedNetwork.name}</td>
+                    <td className="px-3 py-2">{selectedNetwork.subnet || t("zdx.text.docker.unset")}</td>
+                    <td className="px-3 py-2">{selectedNetwork.gateway || t("zdx.text.docker.unset")}</td>
+                    <td className="px-3 py-2">{t("zdx.label.docker.addressAuto")}</td>
+                    <td className="px-3 py-2">{t(selectedNetwork.ipv6 ? "zdx.label.docker.addressAuto" : "zdx.label.docker.ipv6Off")}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           )}
         </Fold>
         <Fold title={t("zdx.label.docker.storageSection")}>
-          <Typography.Text type="secondary">{t("zdx.text.docker.storageHelp")}</Typography.Text>
+          <p className="text-xs text-muted-foreground">{t("zdx.text.docker.storageHelp")}</p>
           {mounts.map((row) => (
             <div key={row.id} className="flex items-center gap-2">
-              <Space.Compact className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-1 gap-1">
                 <Input
                   className="min-w-0"
                   value={row.source}
@@ -327,12 +348,15 @@ export default function RunDialog({
                   onChange={(event) => setMounts((rows) => rows.map((item) => item.id === row.id ? { ...item, kind: "bind", source: event.target.value } : item))}
                 />
                 <Button
+                  variant="outline"
+                  size="icon"
                   disabled={running}
                   aria-label={t("zdx.label.docker.chooseFolder")}
-                  icon={<FolderOutlined />}
                   onClick={() => setFolderFor(row.id)}
-                />
-              </Space.Compact>
+                >
+                  <Folder />
+                </Button>
+              </div>
               <Input
                 className="min-w-0 flex-1"
                 value={row.target}
@@ -342,33 +366,34 @@ export default function RunDialog({
                 onChange={(event) => setMounts((rows) => rows.map((item) => item.id === row.id ? { ...item, target: event.target.value } : item))}
               />
               <Select
-                className="shrink-0"
+                className="w-32 shrink-0"
+                label={t("zdx.label.docker.mountAccess")}
                 value={row.readOnly ? "ro" : "rw"}
                 disabled={running}
-                style={{ width: 128 }}
-                aria-label={t("zdx.label.docker.mountAccess")}
+                onValueChange={(access) => setMounts((rows) => rows.map((item) => item.id === row.id ? { ...item, readOnly: access === "ro" } : item))}
                 options={[
                   { value: "rw", label: t("zdx.label.docker.readWrite") },
                   { value: "ro", label: t("zdx.label.docker.readOnly") },
                 ]}
-                onChange={(access: "rw" | "ro") => setMounts((rows) => rows.map((item) => item.id === row.id ? { ...item, readOnly: access === "ro" } : item))}
               />
               <Button
-                type="text"
+                variant="ghost"
+                size="icon"
                 className="shrink-0"
                 disabled={running}
                 aria-label={t("zdx.label.docker.removeMount")}
-                icon={<CloseOutlined />}
                 onClick={() => setMounts((rows) => rows.filter((item) => item.id !== row.id))}
-              />
+              >
+                <X />
+              </Button>
             </div>
           ))}
-          <Button className="self-start" disabled={running || mounts.length >= 32} icon={<PlusOutlined />} onClick={() => blank("mount")}>
-            {t("zdx.label.docker.addPath")}
+          <Button variant="outline" className="self-start" disabled={running || mounts.length >= 32} onClick={() => blank("mount")}>
+            <Plus />{t("zdx.label.docker.addPath")}
           </Button>
         </Fold>
         <Fold title={t("zdx.label.docker.env")}>
-          <Typography.Text type="secondary">{t("zdx.text.docker.envHint")}</Typography.Text>
+          <p className="text-xs text-muted-foreground">{t("zdx.text.docker.envHint")}</p>
           {envRows.map((row) => (
             <div key={row.id} className="flex items-center gap-2">
               <Input
@@ -388,30 +413,32 @@ export default function RunDialog({
                 onChange={(event) => setEnvRows((rows) => rows.map((item) => item.id === row.id ? { ...item, value: event.target.value } : item))}
               />
               <Button
-                type="text"
+                variant="ghost"
+                size="icon"
                 disabled={running}
                 aria-label={t("zdx.label.docker.removeEnv")}
-                icon={<CloseOutlined />}
                 onClick={() => setEnvRows((rows) => rows.filter((item) => item.id !== row.id))}
-              />
+              >
+                <X />
+              </Button>
             </div>
           ))}
-          <Button className="self-start" disabled={running || envRows.length >= 64} icon={<PlusOutlined />} onClick={() => blank("env")}>
-            {t("zdx.label.docker.addEnv")}
+          <Button variant="outline" className="self-start" disabled={running || envRows.length >= 64} onClick={() => blank("env")}>
+            <Plus />{t("zdx.label.docker.addEnv")}
           </Button>
         </Fold>
         <Fold title={t("zdx.label.docker.command")}>
-          <Typography.Text type="secondary">{t("zdx.text.docker.commandHint")}</Typography.Text>
-          <Input.TextArea
+          <p className="text-xs text-muted-foreground">{t("zdx.text.docker.commandHint")}</p>
+          <Textarea
             value={command}
             disabled={running}
             aria-label={t("zdx.label.docker.command")}
             placeholder={t("zdx.placeholder.docker.command")}
-            autoSize={{ minRows: 4, maxRows: 8 }}
+            rows={4}
             onChange={(event) => setCommand(event.target.value)}
           />
         </Fold>
-      </Flex>
+      </div>
       <HostFolder
         open={folderRow !== null}
         endpointId={endpointId}
@@ -424,29 +451,27 @@ export default function RunDialog({
           setMounts((rows) => rows.map((item) => item.id === id ? { ...item, kind: "bind", source } : item));
         }}
       />
-    </Modal>
+    </Dialog>
   );
 }
 
 function Fold({ title, children }: { title: string; children: React.ReactNode }) {
-  const { token } = antdTheme.useToken();
   const [open, setOpen] = useState(true);
   const panelId = useId();
   return (
-    <section style={{ border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadiusLG, overflow: "hidden" }}>
+    <section className="overflow-hidden rounded-lg border border-border">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        className="flex w-full cursor-pointer items-center gap-2 border-0 px-4 py-3 text-left"
-        style={{ background: token.colorBgLayout, color: token.colorText, fontWeight: 600 }}
+        className="flex w-full cursor-pointer items-center gap-2 border-0 bg-muted px-4 py-3 text-left text-sm font-medium text-foreground"
         onClick={() => setOpen((value) => !value)}
       >
-        <RightOutlined aria-hidden="true" style={{ fontSize: 12, transform: open ? "rotate(90deg)" : undefined }} />
+        <ChevronRight className={open ? "h-3 w-3 rotate-90" : "h-3 w-3"} aria-hidden="true" />
         <span>{title}</span>
       </button>
       {open && (
-        <div id={panelId} className="flex flex-col gap-3 px-4 py-4" style={{ background: token.colorBgElevated }}>
+        <div id={panelId} className="flex flex-col gap-3 bg-card px-4 py-4">
           {children}
         </div>
       )}
@@ -455,12 +480,11 @@ function Fold({ title, children }: { title: string; children: React.ReactNode })
 }
 
 function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
-  const { token } = antdTheme.useToken();
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-xs" style={{ color: token.colorTextSecondary }}>
+      <span className="text-xs text-muted-foreground">
         {label}
-        {required && <span style={{ color: token.colorError }}> *</span>}
+        {required && <span className="text-destructive"> *</span>}
       </span>
       {children}
     </label>

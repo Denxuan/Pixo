@@ -15,13 +15,13 @@
 
 ## 前端导入规范
 
-- 前端框架及其相关库的 API 统一通过自动导入使用，包括 React Hooks 和 Ant Design 的 API；新增使用时同步维护自动导入配置和 TypeScript 声明，处理好同名冲突。Tauri API 和插件使用显式导入，不加入自动导入配置。
+- 前端框架及其相关库的 API 统一通过自动导入使用，包括 React Hooks。主界面控件从 `src/components/ui` 显式导入。Tauri API 和插件使用显式导入，不加入自动导入配置。
 - 项目自己编写的组件必须显式导入，使用以 `@/` 开头的路径；`@` 指向 `src`，例如 `import SettingsPanel from "@/components/SettingsPanel"`，不要自动导入项目组件。
 - 引入组件前确保 Vite 和 TypeScript 的 `@` 路径解析配置一致；自动导入和路径别名都应能通过生产构建验证。
 
 ## 前端样式
 
-- 编写界面时优先使用 UnoCSS 原子类，尽量避免新增独立的 CSS 或其他样式文件；Ant Design 组件样式优先通过其公开配置和属性调整。
+- 编写界面时优先使用 UnoCSS 原子类，尽量避免新增独立的 CSS 或其他样式文件。控件的颜色、圆角和明暗主题定义在 `src/styles/theme.css`。
 - 需要复用的样式可按实际情况使用 UnoCSS shortcuts；全局基础样式或 UnoCSS 难以清晰表达的复杂样式可以使用 CSS。
 - 不要动态拼接 UnoCSS 类名，以确保构建时能识别并生成对应样式；需要动态变化时使用完整类名或适当的安全列表。
 

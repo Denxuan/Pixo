@@ -1,4 +1,4 @@
-import { appTheme, illustrationConfig, illustrationPalette, inkFrameStyle, inkShadow, isDarkTheme, SHELL_BACKGROUND } from "@/utils/theme";
+import { inkFrameStyle, inkShadow, isDarkTheme, SHELL_BACKGROUND, shellToken } from "@/utils/theme";
 import { expect, test } from "vitest";
 
 test("manual themes override the system and system follows it", () => {
@@ -8,36 +8,23 @@ test("manual themes override the system and system follows it", () => {
   expect(isDarkTheme("system", false)).toBe(false);
 });
 
-test("illustration theme keeps a quiet frame and swaps paper in the dark", () => {
-  const light = appTheme(false);
-  const dark = appTheme(true);
-  expect(light.token).toMatchObject({
-    colorPrimary: "#2457C5",
-    colorBorder: "#D5CBBC",
-    colorBorderSecondary: "#E4DCD0",
-    colorBgLayout: SHELL_BACKGROUND.light,
-    lineWidth: 1,
-    borderRadius: 8,
-  });
-  expect(dark.token).toMatchObject({
-    colorPrimary: "#2457C5",
-    colorBorder: illustrationPalette(true).stroke,
-    colorBgLayout: SHELL_BACKGROUND.dark,
-    lineWidth: 1,
-  });
-  expect(dark.token?.colorBorder).not.toBe(light.token?.colorBorder);
-  expect(light.token?.colorBorder).not.toBe(light.token?.colorText);
-  expect(light.token?.colorBorderSecondary).not.toBe(light.token?.colorBorder);
-  expect(light.components?.Layout).toMatchObject({ bodyBg: "#F3EEE6", lightSiderBg: "#E7E0D4" });
-  expect(dark.components?.Layout).toMatchObject({ bodyBg: "#100E0C", lightSiderBg: "#141210" });
-  expect(light.components?.Card).toMatchObject({ boxShadow: "none" });
-  expect(dark.components?.Card).toMatchObject({ boxShadow: "none" });
-  expect(illustrationConfig(true).button?.classNames).toMatchObject({ root: "pixo-ink-button" });
-  expect(illustrationConfig(true).segmented?.classNames).toMatchObject({ root: "pixo-ink-segmented" });
-  expect(inkShadow("#241F1B", 2)).toBe("2px 2px 0 #241F1B");
-  expect(inkFrameStyle({ lineWidth: 1, colorBorder: "#D5CBBC" }, 12)).toEqual({
-    border: "1px solid #D5CBBC",
-    borderRadius: 12,
+test("shell theme uses a neutral desktop palette", () => {
+  const light = shellToken(false);
+  const dark = shellToken(true);
+  expect(light.colorBgLayout).toBe(SHELL_BACKGROUND.light);
+  expect(dark.colorBgLayout).toBe(SHELL_BACKGROUND.dark);
+  expect(light.colorBorder).toBe("#e4e4e7");
+  expect(dark.colorBorder).toBe("#27272a");
+  expect(light.colorPrimary).toBe("#18181b");
+  expect(dark.colorPrimary).toBe("#fafafa");
+  expect(light.borderRadius).toBe(8);
+  expect(light.lineWidth).toBe(1);
+  expect(light.colorBorder).not.toBe(dark.colorBorder);
+  expect(light.colorBorder).not.toBe(light.colorText);
+  expect(inkShadow("#18181b", 2)).toBe("2px 2px 0 #18181b");
+  expect(inkFrameStyle({ lineWidth: 1, colorBorder: "#e4e4e7" }, 10)).toEqual({
+    border: "1px solid #e4e4e7",
+    borderRadius: 10,
     boxShadow: "none",
   });
 });

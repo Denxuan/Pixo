@@ -1,3 +1,10 @@
+import { FolderUp, Upload } from "lucide-react";
+
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import { DockerRequestError, dockerContainerDownload, dockerContainerFiles, dockerContainerUpload } from "@plugins/docker/ui/api";
 import type { ContainerListing } from "@plugins/docker/ui/types";
 import { dockerErrorText, formatBytes } from "@plugins/docker/ui/message";
@@ -20,7 +27,6 @@ export default function ContainerCopy({
   onDone: (message: string) => void;
 }) {
   const { t } = useTranslation();
-  const { token } = antdTheme.useToken();
   const [path, setPath] = useState("/");
   const [listing, setListing] = useState<ContainerListing | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -118,61 +124,49 @@ export default function ContainerCopy({
   }
 
   return (
-    <Modal
+    <Dialog
+      wide
       open={container !== null}
+      dismissable={!locked}
+      onOpenChange={(next) => { if (!next && !locked) onClose(); }}
       title={container ? t("zdx.label.docker.filesNamed", { name: container.name }) : t("zdx.label.docker.files")}
-      width={640}
-      centered
-      onCancel={() => { if (!locked) onClose(); }}
-      closable={!locked}
-      maskClosable={!locked}
-      destroyOnHidden
-      styles={{ body: { maxHeight: "calc(100vh - 220px)", overflowY: "auto" } }}
       footer={(
-        <Flex gap={8} wrap="wrap" justify="flex-end">
-          <Button icon={<UploadOutlined />} loading={transfer === "file"} disabled={!listing || error !== "" || locked || loading} onClick={() => void upload("file")}>{t("zdx.label.docker.uploadFile")}</Button>
-          <Button icon={<FolderOpenOutlined />} loading={transfer === "folder"} disabled={!listing || error !== "" || locked || loading} onClick={() => void upload("folder")}>{t("zdx.label.docker.uploadFolder")}</Button>
-          <Button type="primary" icon={<CloudDownloadOutlined />} loading={transfer === "download"} disabled={selected.length === 0 || locked} onClick={() => void download()}>{t("zdx.label.docker.downloadFile")}</Button>
-        </Flex>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" loading={transfer === "file"} disabled={!listing || error !== "" || locked || loading} onClick={() => void upload("file")}><Upload />{t("zdx.label.docker.uploadFile")}</Button>
+          <Button variant="outline" loading={transfer === "folder"} disabled={!listing || error !== "" || locked || loading} onClick={() => void upload("folder")}><FolderUp />{t("zdx.label.docker.uploadFolder")}</Button>
+          <Button loading={transfer === "download"} disabled={selected.length === 0 || locked} onClick={() => void download()}>{t("zdx.label.docker.downloadFile")}</Button>
+        </div>
       )}
     >
-      <Flex vertical gap={12}>
-        <Flex gap={8} align="center">
-          <Button size="small" disabled={!listing?.parent || locked || loading} onClick={() => listing?.parent && openDir(listing.parent)}>{t("zdx.label.docker.parentDir")}</Button>
-          <Typography.Text code className="min-w-0 flex-1 truncate">{path}</Typography.Text>
-        </Flex>
-        {error && <Alert type="error" showIcon message={error} />}
-        {notice && <Alert type="success" showIcon message={notice} />}
-        {loading && <Spin />}
-        {!loading && !error && listing && listing.entries.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.docker.filesEmpty")} />}
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!listing?.parent || locked || loading} onClick={() => listing?.parent && openDir(listing.parent)}>{t("zdx.label.docker.parentDir")}</Button>
+          <code className="min-w-0 flex-1 truncate rounded bg-muted px-1.5 py-0.5 text-xs">{path}</code>
+        </div>
+        {error && <Alert tone="error">{error}</Alert>}
+        {notice && <Alert tone="success">{notice}</Alert>}
+        {loading && <Spinner />}
+        {!loading && !error && listing && listing.entries.length === 0 && <p className="text-sm text-muted-foreground">{t("zdx.text.docker.filesEmpty")}</p>}
         {!loading && listing?.entries.map((entry) => {
           const linked = entry.kind === "link" || entry.kind === "other";
           return (
-            <Flex key={entry.path} align="center" gap={8}>
+            <div key={entry.path} className="flex items-center gap-2">
               <Checkbox
-                aria-label={entry.name}
+                label={entry.name}
                 disabled={linked || locked}
                 checked={selected.includes(entry.path)}
-                onChange={(event) => toggle(entry.path, event.target.checked)}
+                onCheckedChange={(checked) => toggle(entry.path, checked)}
               />
-              <Button
-                type="text"
-                className="min-w-0 flex-1 justify-start px-1"
-                disabled={locked || linked}
-                onClick={() => {
-                  if (entry.kind === "dir") openDir(entry.path);
-                  else if (!linked) toggle(entry.path, !selected.includes(entry.path));
-                }}
-              >
-                <span className="truncate">{entry.name}</span>
-              </Button>
-              <span className="shrink-0 text-xs" style={{ color: token.colorTextSecondary }}>
+              {entry.kind === "dir" && (
+                <Button variant="ghost" size="sm" disabled={locked} onClick={() => openDir(entry.path)}>{t("zdx.label.docker.kindDir")}</Button>
+              )}
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                 {entry.kind === "dir" ? t("zdx.label.docker.kindDir") : linked ? t("zdx.label.docker.kindLink") : formatBytes(entry.size)}
               </span>
-            </Flex>
+            </div>
           );
         })}
-      </Flex>
-    </Modal>
+      </div>
+    </Dialog>
   );
 }

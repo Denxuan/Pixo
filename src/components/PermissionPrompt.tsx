@@ -3,6 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { permissionsOpen, permissionsPrepare, permissionsStatus, type SystemPermission } from "@/api/permissions";
 import { clipboardStatus, toClipboardError } from "@/api/clipboard";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { clipboardErrorText } from "@/utils/clipboardMessage";
 import { isDesktop } from "@/utils/desktop";
 import { permissionPromptHeld } from "@/utils/permissionGate";
@@ -95,22 +98,20 @@ export default function PermissionPrompt() {
   }, [open]);
 
   return (
-    <Modal
+    <Dialog
       open={open}
+      onOpenChange={(next) => { if (!next) setDismissed(true); }}
       title={t("zdx.label.permission.title")}
-      onCancel={() => setDismissed(true)}
-      maskClosable={false}
-      footer={<Button autoInsertSpace={false} onClick={() => setDismissed(true)}>{t("zdx.label.permission.later")}</Button>}
+      footer={<Button variant="outline" onClick={() => setDismissed(true)}>{t("zdx.label.permission.later")}</Button>}
     >
-      <Flex vertical gap={16}>
-        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>{t("zdx.text.permission.intro")}</Typography.Paragraph>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">{t("zdx.text.permission.intro")}</p>
         <SettingGroup>
           {missing.map((item) => (
             <SettingRow key={item.id} label={t(permissionCopy[item.id].label)} description={t(permissionCopy[item.id].body)}>
               <Button
-                size="small"
-                type="primary"
-                ghost
+                size="sm"
+                variant="outline"
                 onClick={() => {
                   setError("");
                   void permissionsOpen(item.id).catch((caught) => {
@@ -123,9 +124,9 @@ export default function PermissionPrompt() {
             </SettingRow>
           ))}
         </SettingGroup>
-        <Typography.Text type="secondary" className="text-xs">{t("zdx.text.permission.restart")}</Typography.Text>
-        {error && <Alert type="error" showIcon message={error} />}
-      </Flex>
-    </Modal>
+        <p className="text-xs text-muted-foreground">{t("zdx.text.permission.restart")}</p>
+        {error && <Alert tone="error">{error}</Alert>}
+      </div>
+    </Dialog>
   );
 }

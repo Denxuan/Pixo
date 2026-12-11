@@ -1,3 +1,10 @@
+import { Folder } from "lucide-react";
+
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { DockerRequestError, dockerListDirs } from "@plugins/docker/ui/api";
 import type { HostDirListing } from "@plugins/docker/ui/types";
 import { dockerErrorText } from "@plugins/docker/ui/message";
@@ -58,31 +65,33 @@ export default function HostFolder({
   }, [endpointId, open, path, t]);
 
   return (
-    <Modal
-      title={t("zdx.label.docker.chooseFolder")}
+    <Dialog
       open={open}
-      centered
-      width={560}
-      zIndex={1200}
-      okText={t("zdx.label.docker.useFolder")}
-      cancelText={t("zdx.label.docker.cancel")}
-      okButtonProps={{ disabled: !listing || busy }}
-      onOk={() => {
-        if (!listing || busy) return;
-        const next = draft.trim();
-        if (next !== listing.path) {
-          setPath(next);
-          return;
-        }
-        onPick(listing.path);
-      }}
-      onCancel={onClose}
-      destroyOnHidden
-      styles={{ body: { maxHeight: "calc(100vh - 220px)", overflowY: "auto" } }}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      title={t("zdx.label.docker.chooseFolder")}
+      footer={(
+        <>
+          <Button variant="outline" onClick={onClose}>{t("zdx.label.docker.cancel")}</Button>
+          <Button
+            disabled={!listing || busy}
+            onClick={() => {
+              if (!listing || busy) return;
+              const next = draft.trim();
+              if (next !== listing.path) {
+                setPath(next);
+                return;
+              }
+              onPick(listing.path);
+            }}
+          >
+            {t("zdx.label.docker.useFolder")}
+          </Button>
+        </>
+      )}
     >
-      <Flex vertical gap={12}>
-        <Flex gap={8}>
-          <Button disabled={busy || !listing?.parent} onClick={() => listing?.parent && setPath(listing.parent)}>
+      <div className="flex flex-col gap-3">
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={busy || !listing?.parent} onClick={() => listing?.parent && setPath(listing.parent)}>
             {t("zdx.label.docker.parentFolder")}
           </Button>
           <Input
@@ -90,34 +99,35 @@ export default function HostFolder({
             value={draft}
             aria-label={t("zdx.label.docker.hostPath")}
             onChange={(event) => setDraft(event.target.value)}
-            onPressEnter={(event) => {
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
               event.preventDefault();
               event.stopPropagation();
               setPath(draft.trim());
             }}
           />
-        </Flex>
-        {error && <Alert type="error" showIcon message={error} />}
-        {busy && <Spin />}
+        </div>
+        {error && <Alert tone="error">{error}</Alert>}
+        {busy && <Spinner />}
         {!busy && listing && listing.entries.length === 0 && (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.docker.folderEmpty")} />
+          <p className="text-sm text-muted-foreground">{t("zdx.text.docker.folderEmpty")}</p>
         )}
         {!busy && listing && listing.entries.length > 0 && (
-          <Flex vertical gap={2}>
+          <div className="flex flex-col gap-0.5">
             {listing.entries.map((entry) => (
               <Button
                 key={entry.path}
-                type="text"
+                variant="ghost"
                 className="w-full min-w-0 justify-start"
-                icon={<FolderOutlined />}
                 onClick={() => setPath(entry.path)}
               >
+                <Folder />
                 <span className="truncate">{entry.name}</span>
               </Button>
             ))}
-          </Flex>
+          </div>
         )}
-      </Flex>
-    </Modal>
+      </div>
+    </Dialog>
   );
 }

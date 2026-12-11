@@ -1,6 +1,9 @@
+import { History, LayoutGrid, PanelLeft, Scissors, Settings } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 
 import { clipboardStatus, takeClipboardMainRequest } from "@/api/clipboard";
+import { Alert } from "@/components/ui/alert";
+import { Tooltip } from "@/components/ui/tooltip";
 import { screenshotGetSettings } from "@/api/screenshot";
 import FirstRun from "@/components/FirstRun";
 import PermissionPrompt from "@/components/PermissionPrompt";
@@ -33,12 +36,40 @@ function mainWindowTarget(path: string) {
   return { path: "/clipboard", openSettings: false };
 }
 
+function NavButton({
+  item,
+  active,
+  collapsed,
+  onSelect,
+}: {
+  item: { key: string; icon: ReactNode; label: ReactNode };
+  active: boolean;
+  collapsed: boolean;
+  onSelect: () => void;
+}) {
+  const label = typeof item.label === "string" ? item.label : undefined;
+  const className = active
+    ? (collapsed
+      ? "flex h-8 w-full items-center justify-center rounded-md bg-sidebar-accent text-sidebar-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      : "flex h-8 w-full items-center gap-2 rounded-md bg-sidebar-accent px-2 text-left text-sm font-medium text-sidebar-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring")
+    : (collapsed
+      ? "flex h-8 w-full items-center justify-center rounded-md text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      : "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring");
+  const button = (
+    <button type="button" aria-current={active ? "page" : undefined} aria-label={collapsed ? label : undefined} className={className} onClick={onSelect}>
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center">{item.icon}</span>
+      {collapsed ? null : <span className="truncate">{item.label}</span>}
+    </button>
+  );
+  if (!collapsed || !label) return button;
+  return <Tooltip label={label} side="right">{button}</Tooltip>;
+}
+
 export default function AppShell() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const { token } = antdTheme.useToken();
-  const [collapsed, setCollapsed] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
   const [clipboardOn, setClipboardOn] = useState<boolean | null>(null);
   const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
   const [pluginOn, setPluginOn] = useState<Record<string, boolean | null>>({});
@@ -53,9 +84,9 @@ export default function AppShell() {
       : installedPlugins.find((plugin) => plugin.route.length > 1 && location.pathname.startsWith(plugin.route))?.id
       ?? plugins.find((plugin) => location.pathname.startsWith(plugin.route))?.id
       ?? (location.pathname.startsWith("/clipboard") ? "clipboard" : "");
-  const clipboardItem = { key: "clipboard", icon: <HistoryOutlined />, label: t("zdx.label.nav.clipboard") };
-  const screenshotItem = { key: "screenshot", icon: <ScissorOutlined />, label: t("zdx.label.nav.screenshot") };
-  const pluginsItem = { key: "plugins", icon: <AppstoreOutlined />, label: t("zdx.label.nav.plugins") };
+  const clipboardItem = { key: "clipboard", icon: <History className="h-4 w-4" />, label: t("zdx.label.nav.clipboard") };
+  const screenshotItem = { key: "screenshot", icon: <Scissors className="h-4 w-4" />, label: t("zdx.label.nav.screenshot") };
+  const pluginsItem = { key: "plugins", icon: <LayoutGrid className="h-4 w-4" />, label: t("zdx.label.nav.plugins") };
   const availablePlugins = pluginsFor(hostOs);
 
   useEffect(() => {
@@ -156,88 +187,79 @@ export default function AppShell() {
   ];
   const moreItems = placed.more.map(pluginItem);
 
+  function openNav(key: string) {
+    if (key === "clipboard") { navigate("/clipboard"); return; }
+    if (key === "screenshot") { navigate("/screenshot"); return; }
+    if (key === "plugins") { navigate("/plugins"); return; }
+    if (key === "settings") { navigate("/settings"); return; }
+    const plugin = installedPlugins.find((item) => item.id === key) ?? plugins.find((item) => item.id === key);
+    if (plugin) navigate(plugin.route);
+  }
+
+  const settingsItem = { key: "settings", icon: <Settings className="h-4 w-4" />, label: t("zdx.label.nav.settings") };
+
   return (
-    <Layout className="h-full overflow-hidden" style={{ height: "100%" }}>
-      <Layout.Sider
-        theme="light"
-        collapsible
-        collapsed={collapsed}
-        onCollapse={setCollapsed}
-        width={216}
-        collapsedWidth={64}
-        trigger={null}
-        style={{ height: "100%", borderInlineEnd: `1px solid ${token.colorBorder}`, transition: reduceMotion ? "none" : undefined }}
+    <div className="flex h-full min-h-0 overflow-hidden bg-background">
+      <aside
+        className="flex h-full shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
+        style={{ width: collapsed ? 64 : 240, transition: reduceMotion ? "none" : "width 180ms ease" }}
       >
-        <nav aria-label={t("zdx.label.nav.tools")} className="flex h-full flex-col">
-          <div className={collapsed ? "flex shrink-0 justify-center px-0 pb-4 pt-5" : "flex shrink-0 items-center gap-2.5 px-5 pb-4 pt-5"}>
+        <nav aria-label={t("zdx.label.nav.tools")} className="flex h-full min-h-0 flex-col">
+          <div className={collapsed ? "flex shrink-0 justify-center px-2 pb-2 pt-4" : "flex shrink-0 items-center gap-2.5 px-4 pb-2 pt-4"}>
             <img src="/pixo-icon.png" alt="" className="h-8 w-8 shrink-0 rounded-lg" />
-            {!collapsed && (
+            {collapsed ? null : (
               <div className="min-w-0">
-                <div className="truncate text-[15px] font-semibold leading-tight" style={{ color: token.colorText }}>Pixo</div>
-                <div className="truncate text-xs leading-snug" style={{ color: token.colorTextTertiary }}>{t("zdx.text.app.tagline")}</div>
+                <div className="truncate text-sm font-semibold leading-tight text-foreground">Pixo</div>
+                <div className="truncate text-xs leading-snug text-muted-foreground">{t("zdx.text.app.tagline")}</div>
               </div>
             )}
           </div>
-          <Menu
-            mode="inline"
-            inlineCollapsed={collapsed}
-            selectedKeys={selected ? [selected] : []}
-            className="pixo-nav min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
-            style={{ borderInlineEnd: 0, background: "transparent" }}
-            onClick={({ key }) => {
-              if (key === "clipboard") navigate("/clipboard");
-              if (key === "screenshot") navigate("/screenshot");
-              if (key === "plugins") navigate("/plugins");
-              const plugin = installedPlugins.find((item) => item.id === key) ?? plugins.find((item) => item.id === key);
-              if (plugin) navigate(plugin.route);
-            }}
-            items={collapsed ? [...dailyItems, ...moreItems] : [
-              { type: "group", label: t("zdx.label.nav.daily"), children: dailyItems },
-              ...(moreItems.length > 0 ? [{ type: "group" as const, label: t("zdx.label.nav.more"), children: moreItems }] : []),
-            ]}
-          />
-          <div className="shrink-0 pb-3">
-            <Menu
-              mode="inline"
-              inlineCollapsed={collapsed}
-              selectedKeys={onSettings ? ["settings"] : []}
-              className="pixo-nav"
-              style={{ borderInlineEnd: 0, background: "transparent" }}
-              onClick={({ key }) => {
-                if (key === "settings") navigate("/settings");
-              }}
-              items={[
-                { key: "settings", icon: <SettingOutlined />, label: t("zdx.label.nav.settings") },
-              ]}
-            />
-            <div className={collapsed ? "flex justify-center pt-1" : "flex px-3 pt-1"}>
-              <Tooltip title={collapsed ? t("zdx.label.nav.expand") : t("zdx.label.nav.collapse")} placement="right">
-                <Button
-                  type="text"
-                  aria-label={collapsed ? t("zdx.label.nav.expand") : t("zdx.label.nav.collapse")}
-                  icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                  onClick={() => setCollapsed((value) => !value)}
-                  style={{ color: token.colorTextSecondary }}
-                />
-              </Tooltip>
+          <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-2">
+            <div className={collapsed ? "flex flex-col gap-1" : "flex flex-col gap-1 pt-2"}>
+              {collapsed ? null : <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">{t("zdx.label.nav.daily")}</div>}
+              {dailyItems.map((item) => (
+                <NavButton key={item.key} item={item} active={item.key === selected} collapsed={collapsed} onSelect={() => openNav(item.key)} />
+              ))}
             </div>
+            {moreItems.length > 0 && (
+              <div className={collapsed ? "flex flex-col gap-1" : "flex flex-col gap-1 pt-3"}>
+                {collapsed ? <div className="mx-auto my-1 h-px w-6 bg-sidebar-border" /> : <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">{t("zdx.label.nav.more")}</div>}
+                {moreItems.map((item) => (
+                  <NavButton key={item.key} item={item} active={item.key === selected} collapsed={collapsed} onSelect={() => openNav(item.key)} />
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-col gap-1 border-t border-sidebar-border p-2">
+            <NavButton item={settingsItem} active={onSettings} collapsed={collapsed} onSelect={() => openNav("settings")} />
+            <Tooltip label={collapsed ? t("zdx.label.nav.expand") : t("zdx.label.nav.collapse")} side="right">
+              <button
+                type="button"
+                aria-label={collapsed ? t("zdx.label.nav.expand") : t("zdx.label.nav.collapse")}
+                className={collapsed
+                  ? "flex h-8 w-full items-center justify-center rounded-md text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
+                  : "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"}
+                onClick={() => setCollapsed((value) => !value)}
+              >
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center"><PanelLeft className="h-4 w-4" /></span>
+                {collapsed ? null : <span className="truncate">{t("zdx.label.nav.collapse")}</span>}
+              </button>
+            </Tooltip>
           </div>
         </nav>
-      </Layout.Sider>
-      <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: token.colorBgContainer }}>
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <PluginBoundary resetKey={location.pathname} fallback={
-            <div className="flex h-full items-center justify-center p-6">
-              <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
-            </div>
-          }>
-            <Outlet />
-          </PluginBoundary>
-        </main>
-      </Layout.Content>
+      </aside>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <PluginBoundary resetKey={location.pathname} fallback={
+          <div className="flex h-full items-center justify-center p-6">
+            <Alert tone="error">{t("zdx.text.system.plugin.uiFailed")}</Alert>
+          </div>
+        }>
+          <Outlet />
+        </PluginBoundary>
+      </main>
       <PermissionPrompt />
       <UpdatePrompt />
       <FirstRun />
-    </Layout>
+    </div>
   );
 }

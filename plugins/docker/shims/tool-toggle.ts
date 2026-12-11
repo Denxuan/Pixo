@@ -1,4 +1,4 @@
-import { Modal } from "antd";
+import { confirm } from "@/components/ui/confirm";
 
 type Copy = {
   enableTitle: string;
@@ -11,7 +11,7 @@ type Copy = {
 };
 
 export function confirmToolChange(t: (key: string) => string, tool: Copy, enabled: boolean, onOk: () => void | Promise<void>) {
-  Modal.confirm({
+  confirm({
     title: t(enabled ? tool.enableTitle : tool.disableTitle),
     content: t(enabled ? tool.enableBody : tool.disableBody),
     okText: t(enabled ? tool.enableOk : tool.disableOk),

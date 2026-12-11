@@ -1,5 +1,8 @@
 import { SshRequestError, sshForgetKnownHost, sshKnownHosts, sshSetKeepalive, sshStatus } from "@/api/ssh";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { SshStatus, TrustedHost } from "@/types/ssh";
 import { isDesktop } from "@/utils/desktop";
 import { sshErrorText } from "@/utils/sshMessage";
@@ -37,28 +40,31 @@ export default function SshSettingsPage() {
   }
 
   return (
-    <Flex vertical gap={24}>
-      {!desktop && <Alert type="info" showIcon message={t("zdx.text.ssh.desktopOnly")} />}
-      {error && <Alert type="error" showIcon message={error} />}
+    <div className="flex flex-col gap-6">
+      {!desktop && <Alert>{t("zdx.text.ssh.desktopOnly")}</Alert>}
+      {error && <Alert tone="error">{error}</Alert>}
       <SettingGroup title={t("zdx.label.ssh.behavior")}>
         <SettingRow label={t("zdx.label.ssh.keepalive")} description={t("zdx.text.ssh.keepaliveHint")}>
-          <InputNumber
+          <Input
+            type="number"
             min={0}
             max={600}
             aria-label={t("zdx.label.ssh.keepalive")}
-            value={keepalive}
+            className="w-[140px]"
+            value={keepalive ?? ""}
             disabled={!desktop || !status}
-            onChange={(value) => {
-              if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 600) void save(value);
+            onChange={(event) => {
+              const value = Number(event.target.value);
+              if (Number.isInteger(value) && value >= 0 && value <= 600) void save(value);
             }}
           />
         </SettingRow>
         <SettingRow label={t("zdx.label.ssh.authKey")} description={status?.keyringAvailable ? t("zdx.text.system.keyringOn") : t("zdx.text.system.keyringOff")}>
-          <Typography.Text type="secondary">{status?.agentAvailable ? t("zdx.text.system.agentOn") : t("zdx.text.system.agentOff")}</Typography.Text>
+          <span className="text-sm text-muted-foreground">{status?.agentAvailable ? t("zdx.text.system.agentOn") : t("zdx.text.system.agentOff")}</span>
         </SettingRow>
       </SettingGroup>
       <KnownHosts desktop={desktop} />
-    </Flex>
+    </div>
   );
 }
 
@@ -93,25 +99,18 @@ function KnownHosts({ desktop }: { desktop: boolean }) {
 
   return (
     <SettingGroup title={t("zdx.label.ssh.knownHosts")}>
-      <Typography.Paragraph type="secondary">{t("zdx.text.ssh.knownHostsHint")}</Typography.Paragraph>
-      {error && <Alert type="error" showIcon message={error} />}
-      {hosts.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.knownEmpty")} />}
-      {hosts.length > 0 && (
-        <List
-          dataSource={hosts}
-          rowKey={(item) => `${item.host}:${item.port}:${item.fingerprint}`}
-          renderItem={(item) => (
-            <List.Item actions={[
-              <Button key="forget" type="link" danger onClick={() => void forget(item)}>{t("zdx.label.ssh.forgetHost")}</Button>,
-            ]}>
-              <List.Item.Meta
-                title={t("zdx.text.ssh.knownHost", { host: item.host, port: item.port })}
-                description={t("zdx.text.ssh.knownFingerprint", { algorithm: item.algorithm, fingerprint: item.fingerprint })}
-              />
-            </List.Item>
-          )}
-        />
-      )}
+      <p className="px-4 pt-3 text-sm text-muted-foreground">{t("zdx.text.ssh.knownHostsHint")}</p>
+      {error && <div className="px-4"><Alert tone="error">{error}</Alert></div>}
+      {hosts.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">{t("zdx.text.ssh.knownEmpty")}</p>}
+      {hosts.map((item) => (
+        <div key={`${item.host}:${item.port}:${item.fingerprint}`} className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-sm text-foreground">{t("zdx.text.ssh.knownHost", { host: item.host, port: item.port })}</div>
+            <div className="truncate text-xs text-muted-foreground">{t("zdx.text.ssh.knownFingerprint", { algorithm: item.algorithm, fingerprint: item.fingerprint })}</div>
+          </div>
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => void forget(item)}>{t("zdx.label.ssh.forgetHost")}</Button>
+        </div>
+      ))}
     </SettingGroup>
   );
 }

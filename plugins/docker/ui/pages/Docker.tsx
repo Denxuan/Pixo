@@ -1,6 +1,12 @@
 import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
+import { Sheet } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerHosts, dockerRenew, dockerSetEnabled, dockerStatus, dockerSummary } from "@plugins/docker/ui/api";
 import { sshStatus } from "@plugins/docker/shims/ssh";
 import Page from "@/components/Page";
@@ -301,7 +307,7 @@ export default function DockerPage() {
   }, [phase, connectedId, endpoints]);
 
   function remove(endpoint: DockerEndpoint) {
-    Modal.confirm({
+    confirm({
       title: t("zdx.text.docker.deleteConfirm", { name: endpoint.name }),
       okText: t("zdx.label.docker.deleteEndpoint"),
       cancelText: t("zdx.label.docker.cancel"),
@@ -323,7 +329,7 @@ export default function DockerPage() {
   }
 
   if (!isDesktop()) {
-    return <Page title={t("zdx.label.docker.title")} description={t("zdx.text.docker.desktopOnly")}><Alert type="info" showIcon message={t("zdx.text.docker.desktopOnly")} /></Page>;
+    return <Page title={t("zdx.label.docker.title")} description={t("zdx.text.docker.desktopOnly")}><Alert>{t("zdx.text.docker.desktopOnly")}</Alert></Page>;
   }
   if (enabled === null) {
     return <Page title={t("zdx.label.docker.title")} description={t("zdx.text.docker.description")}><ToolState loading description={t("zdx.text.app.opening")} /></Page>;
@@ -331,10 +337,10 @@ export default function DockerPage() {
   if (enabled === false) {
     return (
       <Page title={t("zdx.label.docker.title")} description={t("zdx.text.docker.description")}>
-        {error && <Alert className="mb-4" type="error" showIcon message={error} />}
+        {error && <Alert tone="error" className="mb-4">{error}</Alert>}
         <ToolState
           description={t("zdx.text.docker.disabled")}
-          action={<Button type="primary" onClick={() => confirmToolChange(t, dockerToggle, true, async () => { setEnabled((await dockerSetEnabled(true)).enabled); })}>{t("zdx.label.docker.enable")}</Button>}
+          action={<Button onClick={() => confirmToolChange(t, dockerToggle, true, async () => { setEnabled((await dockerSetEnabled(true)).enabled); })}>{t("zdx.label.docker.enable")}</Button>}
         />
       </Page>
     );
@@ -367,26 +373,26 @@ export default function DockerPage() {
         {!connected && (
           <div className="flex flex-1 items-center justify-center">
             <div className="flex flex-wrap items-center justify-center gap-3 px-6">
-              <Typography.Text type="secondary">{selected ? t("zdx.text.docker.connectSelected", { name: selected.name }) : t("zdx.text.docker.selectEndpoint")}</Typography.Text>
-              {selected && <Button type="primary" onClick={() => void connect(selected)}>{t("zdx.label.docker.connect")}</Button>}
+              <p className="text-sm text-muted-foreground">{selected ? t("zdx.text.docker.connectSelected", { name: selected.name }) : t("zdx.text.docker.selectEndpoint")}</p>
+              {selected && <Button onClick={() => void connect(selected)}>{t("zdx.label.docker.connect")}</Button>}
             </div>
           </div>
         )}
         {connected && phase === "connecting" && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3">
-            <Spin />
+            <Spinner />
             <span>{note || t("zdx.text.docker.connecting")}</span>
           </div>
         )}
         {connected && phase === "closed" && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
-            {note && <Alert className="max-w-md" type="success" showIcon message={note} />}
+            {note && <Alert tone="success" className="max-w-md">{note}</Alert>}
             <div className="flex flex-wrap items-center justify-center gap-3">
-              <Typography.Text type="secondary">{error || t("zdx.text.docker.unreachableTitle")}</Typography.Text>
+              <p className="text-sm text-muted-foreground">{error || t("zdx.text.docker.unreachableTitle")}</p>
               {connected.kind === "ssh" && !sshEnabled ? (
-                <Button onClick={() => navigate("/ssh")}>{t("zdx.label.docker.openSsh")}</Button>
+                <Button variant="outline" onClick={() => navigate("/ssh")}>{t("zdx.label.docker.openSsh")}</Button>
               ) : (
-                <Button onClick={() => void connect(connected)}>{t("zdx.label.docker.connect")}</Button>
+                <Button variant="outline" onClick={() => void connect(connected)}>{t("zdx.label.docker.connect")}</Button>
               )}
             </div>
           </div>
@@ -418,18 +424,18 @@ export default function DockerPage() {
         onHostsChanged={() => { void reload(); }}
       />
       <ImportContexts open={importOpen} onClose={() => setImportOpen(false)} onImported={() => { setImportOpen(false); void reload(); }} />
-      <Drawer title={t("zdx.label.system.docker")} open={settingsOpen} onClose={() => setSettingsOpen(false)} width={480} destroyOnHidden>
-        <Flex vertical gap={24}>
+      <Sheet open={settingsOpen} onOpenChange={setSettingsOpen} title={t("zdx.label.system.docker")}>
+        <div className="flex flex-col gap-6">
           <SettingGroup>
             <SettingRow label={t("zdx.label.system.dockerFeature")} description={t("zdx.text.system.toolOn")}>
-              <Switch aria-label={t("zdx.label.system.dockerFeature")} checked onChange={(value) => {
+              <Switch label={t("zdx.label.system.dockerFeature")} checked onCheckedChange={(value) => {
                 if (!value) confirmToolChange(t, dockerToggle, false, async () => { setEnabled((await dockerSetEnabled(false)).enabled); });
               }} />
             </SettingRow>
           </SettingGroup>
           <DockerSettingsPage onImageUpdates={setImageUpdates} />
-        </Flex>
-      </Drawer>
+        </div>
+      </Sheet>
       <ConnectPrompt
         decision={decision}
         onDone={() => { prompting.current = false; setDecision(null); }}

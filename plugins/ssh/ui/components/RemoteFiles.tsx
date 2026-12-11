@@ -1,4 +1,11 @@
 import { SshRequestError, sshListDir, sshMakeDir, sshRemove, sshRename } from "@/api/ssh";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { confirm } from "@/components/ui/confirm";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import type { SshRemoteListing } from "@/types/ssh";
 import { formatBytes } from "@/utils/sshTransfer";
 import { sshErrorText } from "@/utils/sshMessage";
@@ -27,7 +34,6 @@ export default function RemoteFiles({
   onInsert: (path: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { token } = antdTheme.useToken();
   const [path, setPath] = useState("");
   const [listing, setListing] = useState<SshRemoteListing | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -95,7 +101,7 @@ export default function RemoteFiles({
 
   function removeSelected() {
     const paths = selected;
-    Modal.confirm({
+    confirm({
       title: t("zdx.text.ssh.deletePathTitle"),
       content: t("zdx.text.ssh.deletePathBody"),
       okText: t("zdx.label.ssh.deletePath"),
@@ -113,15 +119,16 @@ export default function RemoteFiles({
   }
 
   return (
-    <Modal
-      title={t("zdx.text.ssh.filesTitle")}
+    <>
+    <Dialog
       open={open}
-      centered
-      width={640}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      title={t("zdx.text.ssh.filesTitle")}
       footer={(
-        <Flex gap={8} wrap="wrap" justify="flex-end">
-          <Button onClick={() => setNaming({ mode: "mkdir", value: "" })}>{t("zdx.label.ssh.mkdir")}</Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={() => setNaming({ mode: "mkdir", value: "" })}>{t("zdx.label.ssh.mkdir")}</Button>
           <Button
+            variant="outline"
             disabled={selected.length !== 1}
             onClick={() => {
               const from = selected[0];
@@ -131,70 +138,67 @@ export default function RemoteFiles({
           >
             {t("zdx.label.ssh.rename")}
           </Button>
-          <Button danger disabled={selected.length === 0} onClick={removeSelected}>{t("zdx.label.ssh.deletePath")}</Button>
-          <Button disabled={!listing?.path} onClick={() => listing && onInsert(listing.path)}>{t("zdx.label.ssh.insertPath")}</Button>
-          <Button onClick={onClose}>{t("zdx.label.ssh.cancel")}</Button>
-          <Button type="primary" disabled={selected.length === 0} onClick={() => onDownload(selected)}>{t("zdx.label.ssh.download")}</Button>
-        </Flex>
+          <Button variant="outline" className="text-destructive" disabled={selected.length === 0} onClick={removeSelected}>{t("zdx.label.ssh.deletePath")}</Button>
+          <Button variant="outline" disabled={!listing?.path} onClick={() => listing && onInsert(listing.path)}>{t("zdx.label.ssh.insertPath")}</Button>
+          <Button variant="outline" onClick={onClose}>{t("zdx.label.ssh.cancel")}</Button>
+          <Button disabled={selected.length === 0} onClick={() => onDownload(selected)}>{t("zdx.label.ssh.download")}</Button>
+        </div>
       )}
-      destroyOnHidden
-      styles={{ body: { maxHeight: "calc(100vh - 220px)", overflowY: "auto" } }}
-      onCancel={onClose}
     >
-      <Flex vertical gap={12}>
-        <Flex gap={8} align="center">
-          <Button size="small" disabled={!listing?.parent} onClick={() => listing?.parent && setPath(listing.parent)}>{t("zdx.label.ssh.parentDir")}</Button>
-          <Typography.Text code className="min-w-0 flex-1 truncate">{listing?.path || path || "/"}</Typography.Text>
-        </Flex>
-        {error && <Alert type="error" showIcon message={error} />}
-        {busy && <Spin />}
-        {!busy && listing && listing.entries.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.filesEmpty")} />}
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!listing?.parent} onClick={() => listing?.parent && setPath(listing.parent)}>{t("zdx.label.ssh.parentDir")}</Button>
+          <code className="min-w-0 flex-1 truncate rounded bg-muted px-1.5 py-0.5 text-xs">{listing?.path || path || "/"}</code>
+        </div>
+        {error && <Alert tone="error">{error}</Alert>}
+        {busy && <Spinner />}
+        {!busy && listing && listing.entries.length === 0 && <p className="text-sm text-muted-foreground">{t("zdx.text.ssh.filesEmpty")}</p>}
         {listing?.entries.map((entry) => {
           const linked = entry.kind === "link" || entry.kind === "other";
           return (
-            <Flex key={entry.path} align="center" gap={8}>
+            <div
+              key={entry.path}
+              className="flex items-center gap-2"
+              onDoubleClick={() => {
+                if (entry.kind === "dir") setPath(entry.path);
+              }}
+            >
               <Checkbox
-                aria-label={entry.name}
+                label={entry.name}
                 disabled={linked}
                 checked={selected.includes(entry.path)}
-                onChange={(event) => toggle(entry.path, event.target.checked)}
+                onCheckedChange={(checked) => toggle(entry.path, checked)}
               />
-              <Button
-                type="text"
-                className="min-w-0 flex-1 justify-start px-1"
-                disabled={entry.kind !== "dir"}
-                onClick={() => {
-                  if (entry.kind === "dir") setPath(entry.path);
-                }}
-              >
-                <span className="truncate">{entry.name}</span>
-              </Button>
-              <span className="shrink-0 text-xs" style={{ color: token.colorTextSecondary }}>
+              <span className="shrink-0 text-xs text-muted-foreground">
                 {entry.kind === "dir" ? t("zdx.label.ssh.kindDir") : linked ? t("zdx.label.ssh.kindLink") : formatBytes(entry.size, i18n.language)}
               </span>
-            </Flex>
+            </div>
           );
         })}
-      </Flex>
-      <Modal
-        title={t(naming?.mode === "rename" ? "zdx.text.ssh.renameTitle" : "zdx.text.ssh.mkdirTitle")}
-        open={naming !== null}
-        okText={t("zdx.label.ssh.confirm")}
-        cancelText={t("zdx.label.ssh.cancel")}
-        confirmLoading={busy}
-        okButtonProps={{ disabled: !naming || !validName(naming.value) }}
-        onCancel={() => setNaming(null)}
-        onOk={() => void applyName()}
-      >
-        <Input
-          autoFocus
-          aria-label={t(naming?.mode === "rename" ? "zdx.placeholder.ssh.newName" : "zdx.placeholder.ssh.dirName")}
-          placeholder={t(naming?.mode === "rename" ? "zdx.placeholder.ssh.newName" : "zdx.placeholder.ssh.dirName")}
-          value={naming?.value ?? ""}
-          onChange={(event) => setNaming((current) => current ? { ...current, value: event.target.value } : current)}
-          onPressEnter={() => void applyName()}
-        />
-      </Modal>
-    </Modal>
+      </div>
+    </Dialog>
+    <Dialog
+      open={naming !== null}
+      onOpenChange={(next) => { if (!next) setNaming(null); }}
+      title={t(naming?.mode === "rename" ? "zdx.text.ssh.renameTitle" : "zdx.text.ssh.mkdirTitle")}
+      footer={(
+        <>
+          <Button variant="outline" onClick={() => setNaming(null)}>{t("zdx.label.ssh.cancel")}</Button>
+          <Button loading={busy} disabled={!naming || !validName(naming.value)} onClick={() => void applyName()}>{t("zdx.label.ssh.confirm")}</Button>
+        </>
+      )}
+    >
+      <Input
+        autoFocus
+        aria-label={t(naming?.mode === "rename" ? "zdx.placeholder.ssh.newName" : "zdx.placeholder.ssh.dirName")}
+        placeholder={t(naming?.mode === "rename" ? "zdx.placeholder.ssh.newName" : "zdx.placeholder.ssh.dirName")}
+        value={naming?.value ?? ""}
+        onChange={(event) => setNaming((current) => current ? { ...current, value: event.target.value } : current)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") void applyName();
+        }}
+      />
+    </Dialog>
+    </>
   );
 }

@@ -2,6 +2,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import { exportBundle, importBundle, type BundleReport } from "@/api/system";
 import { SettingRow } from "@/components/SettingGroup";
+import { Button } from "@/components/ui/button";
 import { isDesktop } from "@/utils/desktop";
 
 type ToolData = { id: string; dbPath: string; linkCount: number };
@@ -70,17 +71,17 @@ export function DockerDataSection({
   if (slot === "place") {
     return (
       <SettingRow label={t("zdx.label.system.dataDocker")} description={tool?.dbPath}>
-        {tool && <Button onClick={() => void reveal(tool.dbPath)}>{t("zdx.label.system.reveal")}</Button>}
+        {tool && <Button variant="outline" onClick={() => void reveal(tool.dbPath)}>{t("zdx.label.system.reveal")}</Button>}
       </SettingRow>
     );
   }
 
   return (
     <SettingRow label={t("zdx.label.system.exportEndpoints")} description={t("zdx.text.system.exportEndpoints")}>
-      <Space>
-        <Button onClick={() => void exportConnections()} loading={busy === "out"} disabled={!desktop || busy === "in"}>{t("zdx.label.system.exportEndpoints")}</Button>
-        <Button onClick={() => void importConnections()} loading={busy === "in"} disabled={!desktop || busy === "out"}>{t("zdx.label.system.importEndpoints")}</Button>
-      </Space>
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={() => void exportConnections()} loading={busy === "out"} disabled={!desktop || busy === "in"}>{t("zdx.label.system.exportEndpoints")}</Button>
+        <Button variant="outline" onClick={() => void importConnections()} loading={busy === "in"} disabled={!desktop || busy === "out"}>{t("zdx.label.system.importEndpoints")}</Button>
+      </div>
     </SettingRow>
   );
 }

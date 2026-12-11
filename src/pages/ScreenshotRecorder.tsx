@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { Tooltip } from "@/components/ui/tooltip";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
 import { screenshotRecordClose, screenshotRecordCopy, screenshotRecordDownload, screenshotRecordPreview, screenshotRecordStop, toScreenshotError } from "@/api/screenshot";
@@ -335,7 +336,7 @@ function PreviewButton({
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip title={label} placement={placement} mouseEnterDelay={0.2}>
+    <Tooltip label={label} side={placement}>
       <span className="inline-flex">
         <button
           type="button"

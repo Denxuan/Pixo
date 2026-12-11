@@ -1,4 +1,9 @@
 import { SshRequestError, sshConfigImport, sshConfigPreview } from "@/api/ssh";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import type { SshConfigPreview } from "@/types/ssh";
 import { sshErrorText } from "@/utils/sshMessage";
 
@@ -56,42 +61,41 @@ export default function ImportConfig({
   }
 
   return (
-    <Modal
-      title={t("zdx.text.ssh.importTitle")}
+    <Dialog
       open={open}
-      centered
-      confirmLoading={busy}
-      okText={t("zdx.label.ssh.import")}
-      cancelText={t("zdx.label.ssh.cancel")}
-      okButtonProps={{ disabled: selected.length === 0 }}
-      destroyOnHidden
-      styles={{ body: { maxHeight: "calc(100vh - 220px)", overflowY: "auto" } }}
-      onCancel={onClose}
-      onOk={() => void submit()}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      title={t("zdx.text.ssh.importTitle")}
+      footer={(
+        <>
+          <Button variant="outline" onClick={onClose}>{t("zdx.label.ssh.cancel")}</Button>
+          <Button loading={busy} disabled={selected.length === 0} onClick={() => void submit()}>{t("zdx.label.ssh.import")}</Button>
+        </>
+      )}
     >
-      <Flex vertical gap={12}>
-        <Typography.Paragraph type="secondary" className="!mb-0">{t("zdx.text.ssh.importHint")}</Typography.Paragraph>
-        {error && <Alert type="error" showIcon message={error} />}
-        {busy && rows.length === 0 && !error && <Spin />}
-        {!busy && rows.length === 0 && !error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.importEmpty")} />}
-        <Checkbox.Group className="w-full" value={selected} onChange={(value) => setSelected(value.map(Number))}>
-          <Flex vertical gap={8} className="w-full">
-            {rows.map((row) => (
-              <Checkbox key={row.index} value={row.index} className="w-full">
-                <div className="min-w-0">
-                  <div className="font-medium">{row.name}</div>
-                  <div className="text-xs" style={{ opacity: 0.7 }}>{row.username}@{row.host}:{row.port}</div>
-                  {row.jumpNames.length > 0 && <div className="text-xs">{t("zdx.text.ssh.importJumps", { names: row.jumpNames.join(", ") })}</div>}
-                  {row.warnings.map((warning) => (
-                    <div key={warning} className="text-xs" style={{ opacity: 0.75 }}>{warningText(t, warning)}</div>
-                  ))}
-                </div>
-              </Checkbox>
-            ))}
-          </Flex>
-        </Checkbox.Group>
-      </Flex>
-    </Modal>
+      <div className="flex max-h-[60vh] flex-col gap-3 overflow-auto">
+        <p className="text-sm text-muted-foreground">{t("zdx.text.ssh.importHint")}</p>
+        {error && <Alert tone="error">{error}</Alert>}
+        {busy && rows.length === 0 && !error && <Spinner />}
+        {!busy && rows.length === 0 && !error && <p className="text-sm text-muted-foreground">{t("zdx.text.ssh.importEmpty")}</p>}
+        {rows.map((row) => (
+          <Checkbox
+            key={row.index}
+            checked={selected.includes(row.index)}
+            onCheckedChange={(checked) => setSelected((current) => checked ? [...current, row.index] : current.filter((index) => index !== row.index))}
+            label={(
+              <span className="min-w-0">
+                <span className="block font-medium">{row.name}</span>
+                <span className="block text-xs text-muted-foreground">{row.username}@{row.host}:{row.port}</span>
+                {row.jumpNames.length > 0 && <span className="block text-xs">{t("zdx.text.ssh.importJumps", { names: row.jumpNames.join(", ") })}</span>}
+                {row.warnings.map((warning) => (
+                  <span key={warning} className="block text-xs text-muted-foreground">{warningText(t, warning)}</span>
+                ))}
+              </span>
+            )}
+          />
+        ))}
+      </div>
+    </Dialog>
   );
 }
 

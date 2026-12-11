@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { Tooltip } from "@/components/ui/tooltip";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
 import { screenshotPinClose, screenshotPinCopy, screenshotPinImage, screenshotPinReady, toScreenshotError } from "@/api/screenshot";
@@ -195,7 +196,7 @@ function PinButton({
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip title={label} placement="bottom" mouseEnterDelay={0.2}>
+    <Tooltip label={label} side="bottom">
       <span className="inline-flex">
         <button
           type="button"

@@ -1,4 +1,9 @@
 import { SshRequestError } from "@/api/ssh";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import type { SshSessionEvent } from "@/types/ssh";
 import { sshErrorText } from "@/utils/sshMessage";
 
@@ -55,94 +60,88 @@ export default function SessionPrompt({
     }
   }
 
+  function submitPrompt() {
+    if (!decision || !prompt) return;
+    void run(() => onAnswer(decision.sessionId, prompt.promptId, secret, remember, false));
+  }
+
   return (
     <>
-      <Modal
-        title={t("zdx.text.ssh.hostkeyTitle", { name: decision?.hostName ?? "" })}
+      <Dialog
         open={hostkey !== null}
-        okText={hostkey?.status === "unknown" ? t("zdx.label.ssh.trust") : t("zdx.label.ssh.confirm")}
-        cancelText={t("zdx.label.ssh.cancel")}
-        confirmLoading={busy}
-        cancelButtonProps={{ style: hostkey?.status === "changed" ? { display: "none" } : undefined }}
-        onCancel={() => {
-          if (!decision || !hostkey) return;
-          if (hostkey.status !== "unknown") {
-            onDone();
-            return;
-          }
-          void run(() => onHostKey(decision.sessionId, false));
-        }}
-        onOk={() => {
-          if (!decision || hostkey?.status !== "unknown") {
-            onDone();
-            return;
-          }
-          void run(() => onHostKey(decision.sessionId, true));
-        }}
+        dismissable={false}
+        onOpenChange={() => undefined}
+        title={t("zdx.text.ssh.hostkeyTitle", { name: decision?.hostName ?? "" })}
+        footer={(
+          <>
+            {hostkey?.status !== "changed" && (
+              <Button variant="outline" loading={busy} onClick={() => {
+                if (!decision || !hostkey) return;
+                if (hostkey.status !== "unknown") {
+                  onDone();
+                  return;
+                }
+                void run(() => onHostKey(decision.sessionId, false));
+              }}>{t("zdx.label.ssh.cancel")}</Button>
+            )}
+            <Button loading={busy} onClick={() => {
+              if (!decision || hostkey?.status !== "unknown") {
+                onDone();
+                return;
+              }
+              void run(() => onHostKey(decision.sessionId, true));
+            }}>{hostkey?.status === "unknown" ? t("zdx.label.ssh.trust") : t("zdx.label.ssh.confirm")}</Button>
+          </>
+        )}
       >
         {hostkey && (
-          <Flex vertical gap={8}>
+          <div className="flex flex-col gap-2 text-sm">
             <div>{hostkey.status === "unknown" ? t("zdx.text.ssh.hostkeyUnknown") : hostkey.revoked ? t("zdx.text.ssh.hostkeyRevoked") : t("zdx.text.ssh.hostkeyChanged")}</div>
-            <Typography.Text code>{hostkey.algorithm}</Typography.Text>
-            <Typography.Text code>{hostkey.fingerprint}</Typography.Text>
-            {hostkey.previous && hostkey.previous !== hostkey.fingerprint && <Typography.Text code>{hostkey.previous}</Typography.Text>}
+            <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{hostkey.algorithm}</code>
+            <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{hostkey.fingerprint}</code>
+            {hostkey.previous && hostkey.previous !== hostkey.fingerprint && <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{hostkey.previous}</code>}
             {hostkey.source === "user" && <div>{t("zdx.text.ssh.hostkeyUserFile")}</div>}
-            {error && <Alert type="error" showIcon message={error} />}
-          </Flex>
+            {error && <Alert tone="error">{error}</Alert>}
+          </div>
         )}
-      </Modal>
-      <Modal
-        title={promptHeading(t, prompt, decision?.hostName)}
+      </Dialog>
+      <Dialog
         open={prompt !== null}
-        okText={t("zdx.label.ssh.confirm")}
-        cancelText={t("zdx.label.ssh.cancel")}
-        confirmLoading={busy}
-        onCancel={() => {
-          if (!decision || !prompt) return;
-          void run(() => onAnswer(decision.sessionId, prompt.promptId, "", false, true));
-        }}
-        onOk={() => {
-          if (!decision || !prompt) return;
-          void run(() => onAnswer(decision.sessionId, prompt.promptId, secret, remember, false));
-        }}
+        dismissable={false}
+        onOpenChange={() => undefined}
+        title={promptHeading(t, prompt, decision?.hostName)}
+        footer={(
+          <>
+            <Button variant="outline" loading={busy} onClick={() => {
+              if (!decision || !prompt) return;
+              void run(() => onAnswer(decision.sessionId, prompt.promptId, "", false, true));
+            }}>{t("zdx.label.ssh.cancel")}</Button>
+            <Button loading={busy} onClick={submitPrompt}>{t("zdx.label.ssh.confirm")}</Button>
+          </>
+        )}
       >
-        <Flex vertical gap={12}>
+        <div className="flex flex-col gap-3 text-sm">
           {prompt?.title && prompt.title !== prompt.label && <div>{prompt.title}</div>}
           {prompt?.instructions && <div>{prompt.instructions}</div>}
-          {prompt?.echo ? (
-            <Input
-              autoFocus
-              aria-label={prompt.label || t("zdx.label.ssh.secret")}
-              value={secret}
-              onChange={(event) => setSecret(event.target.value)}
-              onPressEnter={() => {
-                if (!decision || !prompt) return;
-                void run(() => onAnswer(decision.sessionId, prompt.promptId, secret, remember, false));
-              }}
-            />
-          ) : (
-            <Input.Password
-              autoFocus
-              aria-label={prompt?.label || t("zdx.label.ssh.secret")}
-              value={secret}
-              onChange={(event) => setSecret(event.target.value)}
-              onCopy={(event) => event.preventDefault()}
-              onCut={(event) => event.preventDefault()}
-              onPressEnter={() => {
-                if (!decision || !prompt) return;
-                void run(() => onAnswer(decision.sessionId, prompt.promptId, secret, remember, false));
-              }}
-            />
-          )}
+          <Input
+            autoFocus
+            type={prompt?.echo ? "text" : "password"}
+            aria-label={prompt?.label || t("zdx.label.ssh.secret")}
+            value={secret}
+            onChange={(event) => setSecret(event.target.value)}
+            onCopy={prompt?.echo ? undefined : (event) => event.preventDefault()}
+            onCut={prompt?.echo ? undefined : (event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") submitPrompt();
+            }}
+          />
           {prompt?.canRemember && (
-            <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)}>
-              {t(prompt.kind === "passphrase" ? "zdx.label.ssh.rememberPassphrase" : "zdx.label.ssh.rememberPassword")}
-            </Checkbox>
+            <Checkbox checked={remember} label={t(prompt.kind === "passphrase" ? "zdx.label.ssh.rememberPassphrase" : "zdx.label.ssh.rememberPassword")} onCheckedChange={setRemember} />
           )}
-          {prompt?.canRemember && <Typography.Text type="secondary">{t("zdx.text.ssh.rememberHint")}</Typography.Text>}
-          {error && <Alert type="error" showIcon message={error} />}
-        </Flex>
-      </Modal>
+          {prompt?.canRemember && <p className="text-xs text-muted-foreground">{t("zdx.text.ssh.rememberHint")}</p>}
+          {error && <Alert tone="error">{error}</Alert>}
+        </div>
+      </Dialog>
     </>
   );
 }

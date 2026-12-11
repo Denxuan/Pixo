@@ -1,5 +1,13 @@
+import { ChevronRight, Ellipsis, Search } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
+
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 
 import {
   BrewRequestError,
@@ -164,7 +172,7 @@ export default function BrewPage() {
   }
 
   if (!isDesktop()) {
-    return <Page title={t("zdx.label.brew.title")} description={t("zdx.text.brew.desktopOnly")}><Alert type="info" showIcon message={t("zdx.text.brew.desktopOnly")} /></Page>;
+    return <Page title={t("zdx.label.brew.title")} description={t("zdx.text.brew.desktopOnly")}><Alert>{t("zdx.text.brew.desktopOnly")}</Alert></Page>;
   }
   if (hostOs && hostOs !== "macos") {
     return null;
@@ -181,7 +189,7 @@ export default function BrewPage() {
       <Page title={t("zdx.label.brew.title")} description={t("zdx.text.brew.description")}>
         <ToolState
           description={t("zdx.text.brew.disabled")}
-          action={<Button type="primary" onClick={() => confirmToolChange(t, brewToggle, true, async () => { checkAfterEnable.current = true; await brewSetEnabled(true); })}>{t("zdx.label.brew.enable")}</Button>}
+          action={<Button onClick={() => confirmToolChange(t, brewToggle, true, async () => { checkAfterEnable.current = true; await brewSetEnabled(true); })}>{t("zdx.label.brew.enable")}</Button>}
         />
       </Page>
     );
@@ -206,90 +214,101 @@ export default function BrewPage() {
       extra={view.status.missing ? undefined : (
         <>
           {phaseText !== phaseKey && <StatusDot tone="busy" label={phaseText} />}
-          <Button onClick={() => void run(brewCheckUpdates)} loading={view.status.phase === "checking"} disabled={busy}>{t("zdx.label.brew.check")}</Button>
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              items: [{ key: "disable", label: t("zdx.label.brew.disable") }],
-              onClick: () => confirmToolChange(t, brewToggle, false, async () => { await brewSetEnabled(false); }),
-            }}
-          >
-            <Button aria-label={t("zdx.label.nav.moreActions")} icon={<EllipsisOutlined />} />
-          </Dropdown>
+          <Button variant="outline" onClick={() => void run(brewCheckUpdates)} loading={view.status.phase === "checking"} disabled={busy}>{t("zdx.label.brew.check")}</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon" aria-label={t("zdx.label.nav.moreActions")}>
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem onSelect={() => confirmToolChange(t, brewToggle, false, async () => { await brewSetEnabled(false); })}>{t("zdx.label.brew.disable")}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </>
       )}
     >
-      <Flex vertical gap={20}>
-        {error && <Alert type="error" showIcon message={error} />}
+      <div className="flex flex-col gap-6">
+        {error && <Alert tone="error">{error}</Alert>}
         {view.status.missing && (
           <Alert
-            type="warning"
-            showIcon
-            message={t("zdx.text.brew.missing")}
-            description={t("zdx.text.brew.missingHelp")}
-            action={<Button onClick={() => void openUrl("https://brew.sh")}>{t("zdx.label.brew.installDocs")}</Button>}
-          />
+            tone="warning"
+            action={<Button variant="outline" size="sm" onClick={() => void openUrl("https://brew.sh")}>{t("zdx.label.brew.installDocs")}</Button>}
+          >
+            <div>{t("zdx.text.brew.missing")}</div>
+            <div className="mt-1 text-muted-foreground">{t("zdx.text.brew.missingHelp")}</div>
+          </Alert>
         )}
         {!view.status.missing && (
           <>
             <section aria-label={t("zdx.label.brew.updatable")}>
-              <Flex justify="space-between" align="center" gap={12} className="mb-2">
-                <Flex align="center" gap={8}>
-                  <Typography.Title level={5} style={{ margin: 0 }}>{t("zdx.label.brew.updatable")}</Typography.Title>
-                  <Typography.Text type="secondary">{updatable.length}</Typography.Text>
-                </Flex>
-                <Button type="primary" loading={view.status.phase === "upgrading"} disabled={busy || updatable.length === 0} onClick={() => confirmAll(t, () => run(() => brewUpgradeAll(prompt)))}>{t("zdx.label.brew.updateAll")}</Button>
-              </Flex>
-              {updatable.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptyUpdatable")}</Typography.Text>}
-              <Flex vertical gap={8}>
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-medium text-foreground">{t("zdx.label.brew.updatable")}</h2>
+                  <span className="text-sm text-muted-foreground">{updatable.length}</span>
+                </div>
+                <Button size="sm" loading={view.status.phase === "upgrading"} disabled={busy || updatable.length === 0} onClick={() => confirmAll(t, () => run(() => brewUpgradeAll(prompt)))}>{t("zdx.label.brew.updateAll")}</Button>
+              </div>
+              {updatable.length === 0 && <p className="text-sm text-muted-foreground">{t("zdx.text.brew.emptyUpdatable")}</p>}
+              <div className="flex flex-col gap-1">
                 {updatable.map((item) => (
                   <PackageRow key={item.id} item={item} active={item.id === target} busy={busy} t={t} onUpdate={() => void run(() => brewUpgrade(item.kind, item.name, prompt))} />
                 ))}
-              </Flex>
+              </div>
             </section>
             {selfUpdating.length > 0 && (
               <section aria-label={t("zdx.label.brew.selfUpdating")}>
-                <Typography.Title level={5}>{t("zdx.label.brew.selfUpdating")}</Typography.Title>
-                <Flex vertical gap={8}>
+                <h2 className="mb-2 text-sm font-medium text-foreground">{t("zdx.label.brew.selfUpdating")}</h2>
+                <div className="flex flex-col gap-1">
                   {selfUpdating.map((item) => (
-                    <div key={item.id} className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate">{item.displayName}</span>
-                      <Tag>{t(`zdx.label.brew.kind.${item.kind}`)}</Tag>
+                    <div key={item.id} className="flex items-center gap-2 rounded-md px-2 py-1.5">
+                      <span className="min-w-0 flex-1 truncate text-sm">{item.displayName}</span>
+                      <KindTag label={t(`zdx.label.brew.kind.${item.kind}`)} />
                     </div>
                   ))}
-                </Flex>
+                </div>
               </section>
             )}
             <section aria-label={t("zdx.label.brew.installed")}>
-              <Flex justify="space-between" align="center" gap={12} wrap className="mb-2">
-                <Typography.Title level={5} style={{ margin: 0 }}>{t("zdx.label.brew.installed")}</Typography.Title>
-                <Flex gap={8} wrap>
-                  <Segmented
-                    aria-label={t("zdx.label.brew.installed")}
-                    value={filter}
-                    onChange={(value) => {
-                      if (value === "all" || value === "formula" || value === "cask") setFilter(value);
-                    }}
-                    options={[
-                      { value: "all", label: t("zdx.label.brew.all") },
-                      { value: "formula", label: t("zdx.label.brew.formula") },
-                      { value: "cask", label: t("zdx.label.brew.cask") },
-                    ]}
-                  />
-                  <Input
-                    allowClear
-                    value={query}
-                    placeholder={t("zdx.placeholder.brew.search")}
-                    aria-label={t("zdx.placeholder.brew.search")}
-                    onChange={(event) => setQuery(event.target.value)}
-                    style={{ width: 220 }}
-                  />
-                </Flex>
-              </Flex>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-sm font-medium text-foreground">{t("zdx.label.brew.installed")}</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div role="radiogroup" aria-label={t("zdx.label.brew.installed")} className="inline-flex rounded-md border border-input p-0.5">
+                    {([
+                      ["all", t("zdx.label.brew.all")],
+                      ["formula", t("zdx.label.brew.formula")],
+                      ["cask", t("zdx.label.brew.cask")],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={filter === value}
+                        onClick={() => setFilter(value)}
+                        className={filter === value
+                          ? "h-7 rounded-sm bg-primary px-2.5 text-xs font-medium text-primary-foreground"
+                          : "h-7 rounded-sm px-2.5 text-xs text-muted-foreground hover:text-foreground"}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="relative w-[220px]">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      value={query}
+                      placeholder={t("zdx.placeholder.brew.search")}
+                      aria-label={t("zdx.placeholder.brew.search")}
+                      onChange={(event) => setQuery(event.target.value)}
+                      className="pl-8"
+                    />
+                  </div>
+                </div>
+              </div>
               {query.trim() ? (
                 <>
-                  {installedHits.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.noMatch")}</Typography.Text>}
-                  <Flex vertical gap={8}>
+                  {installedHits.length === 0 && <p className="text-sm text-muted-foreground">{t("zdx.text.brew.noMatch")}</p>}
+                  <div className="flex flex-col gap-1">
                     {installedHits.map((item) => (
                       <PackageRow
                         key={item.id}
@@ -302,27 +321,27 @@ export default function BrewPage() {
                         onUninstall={() => confirmRemove(t, item.displayName, () => run(() => brewUninstall(item.kind, item.name, prompt)))}
                       />
                     ))}
-                  </Flex>
+                  </div>
                   <div className="mt-4">
-                    <Typography.Title level={5}>{t("zdx.label.brew.available")}</Typography.Title>
-                    {searching && <Spin size="small" />}
-                    {searchError && <Alert type="warning" showIcon message={searchError} />}
-                    {!searching && !searchError && visibleHits.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptySearch")}</Typography.Text>}
-                    <Flex vertical gap={8} className="mt-2">
+                    <h2 className="text-sm font-medium text-foreground">{t("zdx.label.brew.available")}</h2>
+                    {searching && <Spinner className="mt-2" />}
+                    {searchError && <Alert tone="warning" className="mt-2">{searchError}</Alert>}
+                    {!searching && !searchError && visibleHits.length === 0 && <p className="mt-2 text-sm text-muted-foreground">{t("zdx.text.brew.emptySearch")}</p>}
+                    <div className="mt-2 flex flex-col gap-1">
                       {visibleHits.map((item) => (
-                        <div key={`${item.kind}:${item.name}`} className="flex items-center gap-2">
-                          <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                          <Tag>{t(`zdx.label.brew.kind.${item.kind}`)}</Tag>
-                          <Button size="small" disabled={busy} onClick={() => void run(() => brewInstall(item.kind, item.name, prompt))}>{t("zdx.label.brew.install")}</Button>
+                        <div key={`${item.kind}:${item.name}`} className="flex items-center gap-2 rounded-md px-2 py-1.5">
+                          <span className="min-w-0 flex-1 truncate text-sm">{item.name}</span>
+                          <KindTag label={t(`zdx.label.brew.kind.${item.kind}`)} />
+                          <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => brewInstall(item.kind, item.name, prompt))}>{t("zdx.label.brew.install")}</Button>
                         </div>
                       ))}
-                    </Flex>
+                    </div>
                   </div>
                 </>
               ) : (
                 <>
-                  {tree.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptyInstalled")}</Typography.Text>}
-                  {tree.length > 0 && <Typography.Text type="secondary">{t("zdx.text.brew.treeHint")}</Typography.Text>}
+                  {tree.length === 0 && <p className="text-sm text-muted-foreground">{t("zdx.text.brew.emptyInstalled")}</p>}
+                  {tree.length > 0 && <p className="mb-2 text-sm text-muted-foreground">{t("zdx.text.brew.treeHint")}</p>}
                   <InstalledTree
                     nodes={tree}
                     depth={0}
@@ -339,12 +358,12 @@ export default function BrewPage() {
               )}
             </section>
             <div>
-              {checked && <div>{checked}</div>}
-              <Typography.Text type="secondary">{t("zdx.text.brew.localHint")}</Typography.Text>
+              {checked && <div className="text-sm text-foreground">{checked}</div>}
+              <p className="text-sm text-muted-foreground">{t("zdx.text.brew.localHint")}</p>
             </div>
           </>
         )}
-      </Flex>
+      </div>
     </Page>
   );
 }
@@ -376,7 +395,7 @@ function InstalledTree({
 }) {
   const { t } = useTranslation();
   return (
-    <Flex vertical gap={8}>
+    <div className="flex flex-col gap-1">
       {nodes.map((node) => {
         const here = path ? `${path}/${node.item.id}` : node.item.id;
         const open = Boolean(query.trim()) || !collapsed[here];
@@ -391,7 +410,7 @@ function InstalledTree({
                   aria-label={t(open ? "zdx.label.brew.collapse" : "zdx.label.brew.expand")}
                   onClick={() => onToggle(here)}
                 >
-                  <RightOutlined style={{ transform: open ? "rotate(90deg)" : undefined }} />
+                  <ChevronRight className={open ? "h-4 w-4 rotate-90" : "h-4 w-4"} />
                 </button>
               ) : (
                 <span className="mt-1 inline-flex h-8 w-8 shrink-0" />
@@ -427,8 +446,12 @@ function InstalledTree({
           </div>
         );
       })}
-    </Flex>
+    </div>
   );
+}
+
+function KindTag({ label }: { label: string }) {
+  return <span className="inline-flex h-5 items-center rounded-md border border-border bg-muted px-1.5 text-xs text-muted-foreground">{label}</span>;
 }
 
 function PackageRow({
@@ -457,43 +480,39 @@ function PackageRow({
     : item.installedVersion;
   const quietActions = !onUpdate;
   return (
-    <div id={anchor ? `brew-${item.id}` : undefined} className="group flex flex-wrap items-center gap-2 rounded-lg px-1 py-1" style={active ? { outline: "1px solid var(--pixo-primary)" } : undefined}>
-      <span className="min-w-0 flex-1 truncate">{item.displayName}</span>
-      <Typography.Text type="secondary">{version}</Typography.Text>
-      <Tag>{t(`zdx.label.brew.kind.${item.kind}`)}</Tag>
-      {item.pinned && <Tag>{t("zdx.label.brew.pinned")}</Tag>}
-      {!item.requested && <Tag>{t("zdx.label.brew.pulledIn")}</Tag>}
-      <div className={quietActions && !active ? "flex flex-wrap items-center gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" : "flex flex-wrap items-center gap-2"}>
-        {onUpdate && <Button size="small" disabled={busy} onClick={onUpdate}>{t("zdx.label.brew.update")}</Button>}
-        {onOpen && <Button size="small" disabled={busy} onClick={onOpen}>{t("zdx.label.brew.open")}</Button>}
-        {onPin && <Button size="small" disabled={busy} onClick={onPin}>{t(item.pinned ? "zdx.label.brew.unpin" : "zdx.label.brew.pin")}</Button>}
-        {onUninstall && <Button size="small" danger disabled={busy} onClick={onUninstall}>{t("zdx.label.brew.uninstall")}</Button>}
+    <div id={anchor ? `brew-${item.id}` : undefined} className={active ? "group flex flex-wrap items-center gap-2 rounded-md bg-accent px-2 py-1.5" : "group flex flex-wrap items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"}>
+      <span className="min-w-0 flex-1 truncate text-sm text-foreground">{item.displayName}</span>
+      <span className="text-xs text-muted-foreground">{version}</span>
+      <KindTag label={t(`zdx.label.brew.kind.${item.kind}`)} />
+      {item.pinned && <KindTag label={t("zdx.label.brew.pinned")} />}
+      {!item.requested && <KindTag label={t("zdx.label.brew.pulledIn")} />}
+      <div className={quietActions && !active ? "flex flex-wrap items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" : "flex flex-wrap items-center gap-1"}>
+        {onUpdate && <Button variant="outline" size="sm" disabled={busy} onClick={onUpdate}>{t("zdx.label.brew.update")}</Button>}
+        {onOpen && <Button variant="outline" size="sm" disabled={busy} onClick={onOpen}>{t("zdx.label.brew.open")}</Button>}
+        {onPin && <Button variant="ghost" size="sm" disabled={busy} onClick={onPin}>{t(item.pinned ? "zdx.label.brew.unpin" : "zdx.label.brew.pin")}</Button>}
+        {onUninstall && <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={onUninstall}>{t("zdx.label.brew.uninstall")}</Button>}
       </div>
     </div>
   );
 }
 
 function confirmAll(t: (key: string) => string, onOk: () => void | Promise<void>) {
-  Modal.confirm({
+  confirm({
     title: t("zdx.text.brew.updateAllTitle"),
     content: t("zdx.text.brew.updateAllBody"),
     okText: t("zdx.label.brew.updateAll"),
     cancelText: t("zdx.label.brew.cancel"),
-    onOk: () => {
-      void onOk();
-    },
+    onOk,
   });
 }
 
 function confirmRemove(t: (key: string, options?: Record<string, unknown>) => string, name: string, onOk: () => void | Promise<void>) {
-  Modal.confirm({
+  confirm({
     title: t("zdx.text.brew.uninstallTitle", { name }),
     content: t("zdx.text.brew.uninstallBody"),
     okText: t("zdx.label.brew.uninstall"),
     cancelText: t("zdx.label.brew.cancel"),
     okButtonProps: { danger: true },
-    onOk: () => {
-      void onOk();
-    },
+    onOk,
   });
 }

@@ -1,6 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
 
 import { DockerRequestError, dockerComposeLogs, dockerContainerLogs, dockerTaskStop } from "@plugins/docker/ui/api";
+import { Dialog } from "@/components/ui/dialog";
 import type { DockerLogEvent } from "@plugins/docker/ui/types";
 import { dockerErrorText } from "@plugins/docker/ui/message";
 
@@ -75,20 +76,11 @@ export default function LogsDialog({
   }, [lines, error]);
 
   return (
-    <Modal
+    <Dialog
       title={t("zdx.text.docker.logsTitle", { name: target?.name ?? "" })}
       open={target !== null}
-      centered
-      width={960}
-      footer={null}
-      onCancel={onClose}
-      destroyOnHidden
-      styles={{
-        wrapper: { overflow: "hidden" },
-        container: { display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 48px)" },
-        header: { flexShrink: 0 },
-        body: { flex: "1 1 auto", minHeight: 0, overflow: "hidden", padding: 0 },
-      }}
+      wide
+      onOpenChange={(next) => { if (!next) onClose(); }}
     >
       <div
         ref={scroller}
@@ -105,7 +97,7 @@ export default function LogsDialog({
         ))}
         {error && <div className="whitespace-pre-wrap break-words" style={{ color: "#f48771" }}>{error}</div>}
       </div>
-    </Modal>
+    </Dialog>
   );
 }
 

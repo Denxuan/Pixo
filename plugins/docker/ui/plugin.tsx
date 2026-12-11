@@ -1,3 +1,5 @@
+import { Container } from "lucide-react";
+
 import zhCN from "@plugins/docker/ui/lang/zh-CN.json";
 import en from "@plugins/docker/ui/lang/en.json";
 import { dockerSetEnabled, dockerStatus } from "@plugins/docker/ui/api";
@@ -11,7 +13,7 @@ export const dockerPlugin: PixoPlugin = {
   platforms: ["macos", "windows", "linux"],
   route: "/docker",
   order: 20,
-  nav: { group: "more", labelKey: "zdx.label.nav.docker", icon: <DockerOutlined /> },
+  nav: { group: "more", labelKey: "zdx.label.nav.docker", icon: <Container className="h-4 w-4" /> },
   Page: DockerPage,
   status: () => dockerStatus(),
   setEnabled: async (enabled) => {

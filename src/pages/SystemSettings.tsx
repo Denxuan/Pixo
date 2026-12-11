@@ -11,9 +11,13 @@ import { screenshotReasonText } from "@/utils/screenshotMessage";
 import { TRAY_ICONS, TrayMarkGlyph, type TrayIconId } from "@/components/icons/TrayMark";
 import Page from "@/components/Page";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import DataSettingsPage from "@/pages/DataSettings";
 import { plugins } from "@/plugins/registry";
-import { useSettingsStore, useTrayIcon, type Language, type ThemeMode } from "@/stores/settings";
+import { useSettingsStore, useTrayIcon, type Language } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { isDesktop } from "@/utils/desktop";
 
@@ -31,16 +35,16 @@ function VersionCheck({ desktop }: { desktop: boolean }) {
       description={
         <>
           <div>{t("zdx.text.system.versionHelp")}</div>
-          {update?.updateAvailable && <Typography.Text type="success" style={{ fontSize: "inherit" }}>{t("zdx.text.system.updateAvailable", { version: update.latest })}</Typography.Text>}
+          {update?.updateAvailable && <div className="text-green-600 dark:text-green-400">{t("zdx.text.system.updateAvailable", { version: update.latest })}</div>}
           {update && !update.updateAvailable && <div>{t("zdx.text.system.upToDate")}</div>}
-          {updateError && <Typography.Text type="warning" style={{ fontSize: "inherit" }}>{t("zdx.text.system.updateError")}</Typography.Text>}
+          {updateError && <div className="text-amber-600 dark:text-amber-400">{t("zdx.text.system.updateError")}</div>}
         </>
       }
     >
-      <Space>
-        <Button onClick={() => void check()} loading={checking} disabled={!desktop}>{t("zdx.label.system.checkUpdate")}</Button>
-        {update?.updateAvailable && <Button type="primary" onClick={() => void openUrl(update.url)}>{t("zdx.label.system.install")}</Button>}
-      </Space>
+      <div className="flex items-center gap-2">
+        <Button variant="outline" onClick={() => void check()} loading={checking} disabled={!desktop}>{t("zdx.label.system.checkUpdate")}</Button>
+        {update?.updateAvailable && <Button onClick={() => void openUrl(update.url)}>{t("zdx.label.system.install")}</Button>}
+      </div>
     </SettingRow>
   );
 }
@@ -67,10 +71,9 @@ function SessionCapabilities({ desktop }: { desktop: boolean }) {
     ? [screenshot.canCapture ? t("zdx.text.system.canCapture") : t("zdx.text.system.cannotCapture"), screenshot.canOcr ? t("zdx.text.system.canOcr") : t("zdx.text.system.cannotOcr"), screenshot.canRecord ? t("zdx.text.system.canRecord") : t("zdx.text.system.cannotRecord"), screenshotReasonText(t, screenshot.captureReason)].filter(Boolean)
     : [pending];
 
-  const { token } = antdTheme.useToken();
   return (
     <details>
-      <summary className="cursor-pointer px-1" style={{ fontSize: token.fontSizeSM, fontWeight: 600, color: token.colorTextSecondary }}>{t("zdx.label.system.session")}</summary>
+      <summary className="cursor-pointer px-1 text-xs font-semibold text-muted-foreground">{t("zdx.label.system.session")}</summary>
       <div className="pt-2">
         <SettingGroup>
           <SettingRow label={t("zdx.label.system.clipboardFeature")} description={<CapabilityLines lines={desktop ? clipboardLines : [t("zdx.text.system.desktopOnly")]} />} />
@@ -93,10 +96,6 @@ function CapabilityLines({ lines }: { lines: string[] }) {
   );
 }
 
-function isThemeMode(value: string | number): value is ThemeMode {
-  return value === "system" || value === "light" || value === "dark";
-}
-
 function isLanguage(value: string): value is Language {
   return value === "zh-CN" || value === "en";
 }
@@ -111,25 +110,32 @@ function AppearanceSettings() {
   return (
     <SettingGroup title={t("zdx.label.system.appearance")}>
       <SettingRow label={t("zdx.label.theme.title")} description={t("zdx.text.system.theme")}>
-        <Segmented
-          aria-label={t("zdx.label.theme.title")}
-          value={mode}
-          onChange={(value) => {
-            if (isThemeMode(value)) setMode(value);
-          }}
-          options={[
-            { value: "system", label: t("zdx.label.theme.system") },
-            { value: "light", label: t("zdx.label.theme.light") },
-            { value: "dark", label: t("zdx.label.theme.dark") },
-          ]}
-        />
+        <div role="radiogroup" aria-label={t("zdx.label.theme.title")} className="inline-flex rounded-md border border-input p-0.5">
+          {([
+            ["system", t("zdx.label.theme.system")],
+            ["light", t("zdx.label.theme.light")],
+            ["dark", t("zdx.label.theme.dark")],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={mode === value}
+              onClick={() => setMode(value)}
+              className={mode === value
+                ? "h-7 rounded-sm bg-primary px-2.5 text-xs font-medium text-primary-foreground"
+                : "h-7 rounded-sm px-2.5 text-xs text-muted-foreground hover:text-foreground"}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </SettingRow>
       <SettingRow label={t("zdx.label.language.title")} description={t("zdx.text.system.language")}>
         <Select
-          aria-label={t("zdx.label.language.title")}
+          label={t("zdx.label.language.title")}
           value={language}
-          style={{ width: 160 }}
-          onChange={(value) => {
+          onValueChange={(value) => {
             if (isLanguage(value)) setLanguage(value);
           }}
           options={[
@@ -144,7 +150,6 @@ function AppearanceSettings() {
 
 function TrayIconPicker() {
   const { t } = useTranslation();
-  const { token } = antdTheme.useToken();
   const trayIcon = useTrayIcon();
   const saveTrayIcon = useSettingsStore((state) => state.setTrayIcon);
   const [failed, setFailed] = useState(false);
@@ -183,24 +188,17 @@ function TrayIconPicker() {
               aria-label={t(icon.label)}
               tabIndex={selected ? 0 : -1}
               onClick={() => choose(icon.id)}
-              className="flex cursor-pointer flex-col items-center justify-center gap-1 bg-transparent"
-              style={{
-                minWidth: 72,
-                height: 68,
-                padding: "0 8px",
-                background: selected ? token.colorPrimaryBg : token.colorFillQuaternary,
-                color: selected ? token.colorPrimary : token.colorText,
-                border: `1px solid ${selected ? token.colorPrimary : token.colorBorderSecondary}`,
-                borderRadius: token.borderRadius,
-              }}
+              className={selected
+                ? "flex h-[68px] min-w-[72px] cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-foreground bg-accent px-2 text-foreground"
+                : "flex h-[68px] min-w-[72px] cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-border bg-muted px-2 text-foreground"}
             >
               <TrayMarkGlyph id={icon.id} />
-              <span style={{ fontSize: 12 }}>{t(icon.label)}</span>
+              <span className="text-xs">{t(icon.label)}</span>
             </button>
           );
         })}
       </div>
-      {failed && <Typography.Text type="danger">{t("zdx.text.system.error")}</Typography.Text>}
+      {failed && <p className="text-sm text-destructive">{t("zdx.text.system.error")}</p>}
     </SettingRow>
   );
 }
@@ -216,7 +214,6 @@ export default function SystemSettingsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const desktop = isDesktop();
-  const { token } = antdTheme.useToken();
   const toolPath: Record<string, string> = {
     "/settings/clipboard": "/clipboard",
     "/settings/screenshot": "/screenshot",
@@ -259,7 +256,7 @@ export default function SystemSettingsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      <nav aria-label={t("zdx.label.nav.settings")} className="flex w-[188px] shrink-0 flex-col gap-0.5 overflow-y-auto px-3 py-4" style={{ borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
+      <nav aria-label={t("zdx.label.nav.settings")} className="flex w-52 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-sidebar px-3 py-4">
         {sections.map((item) => {
           const active = item.key === section;
           return (
@@ -267,13 +264,9 @@ export default function SystemSettingsPage() {
               key={item.key}
               type="button"
               aria-current={active ? "page" : undefined}
-              className="pixo-rail-item flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-3 py-2 text-left"
-              style={{
-                background: active ? token.colorBgElevated : undefined,
-                color: active ? token.colorText : token.colorTextSecondary,
-                fontWeight: active ? 600 : 400,
-                boxShadow: active ? `inset 2px 0 0 ${token.colorPrimary}` : undefined,
-              }}
+              className={active
+                ? "flex h-8 w-full cursor-pointer items-center rounded-md bg-sidebar-accent px-2 text-left text-sm font-medium text-sidebar-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                : "flex h-8 w-full cursor-pointer items-center rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"}
               onClick={() => navigate(item.key === "general" ? "/settings" : `/settings/${item.key}`)}
             >
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
@@ -284,16 +277,16 @@ export default function SystemSettingsPage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Page title={heading.title} description={heading.description}>
           {section === "general" && (
-            <Flex vertical gap={24}>
-              {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
-              {error && <Alert type="error" showIcon message={t("zdx.text.system.error")} />}
+            <div className="flex flex-col gap-6">
+              {!desktop && <Alert>{t("zdx.text.system.desktopOnly")}</Alert>}
+              {error && <Alert tone="error">{t("zdx.text.system.error")}</Alert>}
               <AppearanceSettings />
               <SettingGroup title={t("zdx.label.system.startup")}>
                 <SettingRow label={t("zdx.label.system.autostart")} description={t("zdx.text.system.autostart")}>
-                  <Switch aria-label={t("zdx.label.system.autostart")} checked={autostart} disabled={!desktop || loading || busy} onChange={(enabled) => void update("autostart", enabled)} />
+                  <Switch label={t("zdx.label.system.autostart")} checked={autostart} disabled={!desktop || loading || busy} onCheckedChange={(enabled) => void update("autostart", enabled)} />
                 </SettingRow>
                 <SettingRow label={t("zdx.label.system.background")} description={t("zdx.text.system.background")}>
-                  <Switch aria-label={t("zdx.label.system.background")} checked={background} disabled={!desktop || busy} onChange={(enabled) => void update("background", enabled)} />
+                  <Switch label={t("zdx.label.system.background")} checked={background} disabled={!desktop || busy} onCheckedChange={(enabled) => void update("background", enabled)} />
                 </SettingRow>
                 <TrayIconPicker />
               </SettingGroup>
@@ -301,7 +294,7 @@ export default function SystemSettingsPage() {
               <SettingGroup title={t("zdx.label.system.about")}>
                 <VersionCheck desktop={desktop} />
               </SettingGroup>
-            </Flex>
+            </div>
           )}
           {section === "data" && <DataSettingsPage />}
         </Page>

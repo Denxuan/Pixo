@@ -1,19 +1,23 @@
+import { Ellipsis, ScanText, Scissors, UnfoldVertical, Video } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 
 import { ScreenshotRequestError, openScreenRecordingSettings, screenshotGetSettings, screenshotLibrary, screenshotRequestAccess, screenshotSetEnabled, screenshotStartMode, screenshotStatus, toScreenshotError } from "@/api/screenshot";
-import Page from "@/components/Page";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import ShotLibrary from "@/components/screenshot/ShotLibrary";
 import { StatusDot } from "@/components/ToolState";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Sheet } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import ScreenshotSettingsPage from "@/pages/ScreenshotSettings";
 import type { ShotFile, ShotStatus } from "@/types/screenshot";
 import { isDesktop } from "@/utils/desktop";
 import { screenshotErrorText, screenshotReasonText } from "@/utils/screenshotMessage";
-import { inkFrameStyle } from "@/utils/theme";
 import { confirmToolChange } from "@/utils/toolToggle";
 
 function ActionCard({ icon, title, description, primary, loading, disabled, onClick }: { icon: ReactNode; title: string; description: string; primary?: boolean; loading?: boolean; disabled?: boolean; onClick: () => void }) {
-  const { token } = antdTheme.useToken();
   const unavailable = disabled || loading;
   return (
     <button
@@ -23,29 +27,17 @@ function ActionCard({ icon, title, description, primary, loading, disabled, onCl
       disabled={unavailable}
       onClick={onClick}
       className={primary
-        ? "flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left font-inherit disabled:cursor-not-allowed"
-        : "flex w-full min-w-0 items-start gap-3 px-3 py-3 text-left font-inherit disabled:cursor-not-allowed"}
-      style={primary ? {
-        background: token.colorPrimary,
-        color: token.colorTextLightSolid,
-        border: 0,
-        borderRadius: token.borderRadiusLG,
-        cursor: unavailable ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.45 : 1,
-      } : {
-        background: token.colorBgContainer,
-        color: token.colorText,
-        cursor: unavailable ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.45 : 1,
-        ...inkFrameStyle(token, token.borderRadiusLG),
-      }}
+        ? "flex min-h-[88px] w-full items-start gap-3 rounded-lg bg-primary px-4 py-3 text-left text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+        : "flex min-h-[88px] w-full items-start gap-3 rounded-lg border border-border bg-card px-4 py-3 text-left text-foreground disabled:cursor-not-allowed disabled:opacity-50 hover:bg-accent"}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center" style={{ borderRadius: token.borderRadius, background: primary ? "rgba(255,255,255,0.16)" : token.colorPrimaryBg, color: primary ? token.colorTextLightSolid : token.colorPrimary }} aria-hidden="true">{icon}</span>
+      <span className={primary
+        ? "flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-white/15 text-primary-foreground dark:bg-black/10"
+        : "flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground"} aria-hidden="true">{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold">{title}</span>
-        <span className="mt-0.5 block text-xs leading-5" style={{ color: primary ? token.colorTextLightSolid : token.colorTextSecondary }}>{description}</span>
+        <span className="block text-sm font-medium">{title}</span>
+        <span className={primary ? "mt-0.5 block text-xs leading-5 opacity-80" : "mt-0.5 block text-xs leading-5 text-muted-foreground"}>{description}</span>
       </span>
-      {loading && <Spin size="small" />}
+      {loading && <Spinner className={primary ? "text-primary-foreground" : undefined} />}
     </button>
   );
 }
@@ -152,109 +144,111 @@ export default function ScreenshotPage() {
 
   return (
     <>
-    <Page
-      fill
-      title={t("zdx.label.screenshot.title")}
-      description={t("zdx.text.screenshot.description")}
-      extra={desktop && (
-        <>
-          {enabled === true && status && <StatusDot tone={status.canCapture ? "ok" : "warn"} label={status.canCapture ? t("zdx.text.screenshot.ready") : t("zdx.text.screenshot.unavailable")} />}
-          {enabled === false && <StatusDot tone="off" label={t("zdx.text.screenshot.disabled")} />}
-          {enabled === false && <Button type="primary" onClick={turnOn}>{t("zdx.label.screenshot.enable")}</Button>}
-          {enabled != null && (
-            <Dropdown
-              trigger={["click"]}
-              menu={{
-                items: [
-                  { key: "settings", icon: <SettingOutlined />, label: t("zdx.label.screenshot.settings") },
-                  ...(enabled ? [{ key: "disable", label: t("zdx.label.screenshot.disable") }] : []),
-                ],
-                onClick: ({ key }) => {
-                  if (key === "settings") setSettingsOpen(true);
-                  if (key === "disable") {
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-border px-6 py-4">
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">{t("zdx.label.screenshot.title")}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{t("zdx.text.screenshot.description")}</p>
+          </div>
+          {desktop && (
+            <div className="flex items-center gap-2">
+              {enabled === true && status && <StatusDot tone={status.canCapture ? "ok" : "warn"} label={status.canCapture ? t("zdx.text.screenshot.ready") : t("zdx.text.screenshot.unavailable")} />}
+              {enabled === false && <StatusDot tone="off" label={t("zdx.text.screenshot.disabled")} />}
+              {enabled === false && <Button size="sm" onClick={turnOn}>{t("zdx.label.screenshot.enable")}</Button>}
+              {enabled != null && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="icon-sm" aria-label={t("zdx.label.nav.moreActions")}>
+                      <Ellipsis />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent>
+                    <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>{t("zdx.label.screenshot.settings")}</DropdownMenuItem>
+                    {enabled ? <DropdownMenuItem onSelect={() => { setSettingsOpen(false); turnOff(); }}>{t("zdx.label.screenshot.disable")}</DropdownMenuItem> : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+          )}
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-6 py-4">
+          {desktop && !ready && (
+            <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+              <Spinner />
+              {t("zdx.text.screenshot.loading")}
+            </div>
+          )}
+          {ready && !desktop && <Alert>{t("zdx.text.screenshot.desktopOnly")}</Alert>}
+          {ready && desktop && enabled !== false && status && !status.canCapture && (
+            <Alert tone="warning">{reason ? `${t("zdx.text.screenshot.unavailable")} ${reason}` : t("zdx.text.screenshot.unavailable")}</Alert>
+          )}
+          {ready && desktop && enabled !== false && status?.platform === "macos" && !status.screenRecording && (
+            <Alert
+              tone="warning"
+              action={relaunch ? undefined : <Button size="sm" variant="outline" onClick={() => void allow()} disabled={busyMode !== null}>{t("zdx.label.screenshot.allow")}</Button>}
+            >
+              {relaunch ? t("zdx.text.screenshot.relaunch") : t("zdx.text.screenshot.permission")}
+            </Alert>
+          )}
+          {ready && notice && <Alert tone="error">{notice}</Alert>}
+          {ready && desktop && enabled === true && (
+            <div className="grid shrink-0 grid-cols-1 gap-2 min-[720px]:grid-cols-2 min-[1100px]:grid-cols-4">
+              <ActionCard
+                icon={<Scissors className="h-4 w-4" />}
+                title={t("zdx.label.screenshot.cardCapture")}
+                description={t("zdx.text.screenshot.cardCapture")}
+                primary
+                loading={busyMode === "capture"}
+                disabled={blocked || (busyMode !== null && busyMode !== "capture")}
+                onClick={() => void start("capture")}
+              />
+              <ActionCard
+                icon={<Video className="h-4 w-4" />}
+                title={t("zdx.label.screenshot.cardRecord")}
+                description={t("zdx.text.screenshot.cardRecord")}
+                loading={busyMode === "record"}
+                disabled={blocked || !status?.canRecord || (busyMode !== null && busyMode !== "record")}
+                onClick={() => void start("record")}
+              />
+              <ActionCard
+                icon={<UnfoldVertical className="h-4 w-4" />}
+                title={t("zdx.label.screenshot.scroll")}
+                description={t("zdx.text.screenshot.cardScroll")}
+                loading={busyMode === "scroll"}
+                disabled={blocked || !status?.canScroll || (busyMode !== null && busyMode !== "scroll")}
+                onClick={() => void start("scroll")}
+              />
+              <ActionCard
+                icon={<ScanText className="h-4 w-4" />}
+                title={t("zdx.label.screenshot.cardOcr")}
+                description={t("zdx.text.screenshot.cardOcr")}
+                loading={busyMode === "ocr"}
+                disabled={blocked || !status?.canOcr || (busyMode !== null && busyMode !== "ocr")}
+                onClick={() => void start("ocr")}
+              />
+            </div>
+          )}
+          {ready && desktop && <ShotLibrary initialItems={libraryItems} />}
+          {ready && <p className="shrink-0 text-xs text-muted-foreground">{t("zdx.text.screenshot.local")}</p>}
+        </div>
+      </div>
+      <Sheet open={settingsOpen} onOpenChange={setSettingsOpen} title={t("zdx.label.system.screenshot")}>
+        <div className="flex flex-col gap-6">
+          {enabled && (
+            <SettingGroup>
+              <SettingRow label={t("zdx.label.system.screenshotFeature")} description={t("zdx.text.system.toolOn")}>
+                <Switch label={t("zdx.label.system.screenshotFeature")} checked onCheckedChange={(value) => {
+                  if (!value) {
                     setSettingsOpen(false);
                     turnOff();
                   }
-                },
-              }}
-            >
-              <Button aria-label={t("zdx.label.nav.moreActions")} icon={<EllipsisOutlined />} />
-            </Dropdown>
+                }} />
+              </SettingRow>
+            </SettingGroup>
           )}
-        </>
-      )}
-    >
-      {desktop && !ready && (
-        <div className="flex min-h-0 flex-1 items-center justify-center" role="status" aria-live="polite">
-          <Flex vertical align="center" gap={12}>
-            <Spin />
-            <Typography.Text type="secondary">{t("zdx.text.screenshot.loading")}</Typography.Text>
-          </Flex>
+          <ScreenshotSettingsPage />
         </div>
-      )}
-      {ready && !desktop && <Alert type="info" showIcon message={t("zdx.text.screenshot.desktopOnly")} />}
-      {ready && desktop && enabled !== false && status && !status.canCapture && (
-        <Alert type="warning" showIcon message={t("zdx.text.screenshot.unavailable")} description={reason || undefined} />
-      )}
-      {ready && desktop && enabled !== false && status?.platform === "macos" && !status.screenRecording && (
-        <Alert
-          type="warning"
-          showIcon
-          message={relaunch ? t("zdx.text.screenshot.relaunch") : t("zdx.text.screenshot.permission")}
-          action={relaunch ? undefined : <Button size="small" onClick={() => void allow()} disabled={busyMode !== null}>{t("zdx.label.screenshot.allow")}</Button>}
-        />
-      )}
-      {ready && notice && <Alert type="error" showIcon message={notice} />}
-      {ready && desktop && enabled === true && (
-        <div className="flex shrink-0 flex-col gap-2">
-          <ActionCard
-            icon={<ScissorOutlined />}
-            title={t("zdx.label.screenshot.cardCapture")}
-            description={t("zdx.text.screenshot.cardCapture")}
-            primary
-            loading={busyMode === "capture"}
-            disabled={blocked || (busyMode !== null && busyMode !== "capture")}
-            onClick={() => void start("capture")}
-          />
-          <div className="grid grid-cols-1 gap-2 min-[880px]:grid-cols-3">
-            {([
-              { mode: "record" as const, icon: <VideoCameraOutlined />, title: t("zdx.label.screenshot.cardRecord"), description: t("zdx.text.screenshot.cardRecord"), disabled: blocked || !status?.canRecord },
-              { mode: "scroll" as const, icon: <ColumnHeightOutlined />, title: t("zdx.label.screenshot.scroll"), description: t("zdx.text.screenshot.cardScroll"), disabled: blocked || !status?.canScroll },
-              { mode: "ocr" as const, icon: <ScanOutlined />, title: t("zdx.label.screenshot.cardOcr"), description: t("zdx.text.screenshot.cardOcr"), disabled: blocked || !status?.canOcr },
-            ]).map((item) => (
-              <ActionCard
-                key={item.mode}
-                icon={item.icon}
-                title={item.title}
-                description={item.description}
-                loading={busyMode === item.mode}
-                disabled={item.disabled || (busyMode !== null && busyMode !== item.mode)}
-                onClick={() => void start(item.mode)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-      {ready && desktop && <div className="min-h-0 flex-1 overflow-auto"><ShotLibrary initialItems={libraryItems} /></div>}
-      {ready && <Typography.Text type="secondary" className="shrink-0 text-xs">{t("zdx.text.screenshot.local")}</Typography.Text>}
-    </Page>
-    <Drawer title={t("zdx.label.system.screenshot")} open={settingsOpen} onClose={() => setSettingsOpen(false)} width={480} destroyOnHidden>
-      <Flex vertical gap={24}>
-        {enabled && (
-          <SettingGroup>
-            <SettingRow label={t("zdx.label.system.screenshotFeature")} description={t("zdx.text.system.toolOn")}>
-              <Switch aria-label={t("zdx.label.system.screenshotFeature")} checked onChange={(value) => {
-                if (!value) {
-                  setSettingsOpen(false);
-                  turnOff();
-                }
-              }} />
-            </SettingRow>
-          </SettingGroup>
-        )}
-        <ScreenshotSettingsPage />
-      </Flex>
-    </Drawer>
+      </Sheet>
     </>
   );
 }

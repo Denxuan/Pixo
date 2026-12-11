@@ -1,8 +1,6 @@
 export type PixoExternals = {
   react: typeof import("react");
   jsx: typeof import("react/jsx-runtime");
-  antd: typeof import("antd");
-  icons: typeof import("@ant-design/icons");
   useTranslation: typeof import("react-i18next").useTranslation;
   useLocation: typeof import("react-router").useLocation;
   useNavigate: typeof import("react-router").useNavigate;
@@ -17,6 +15,7 @@ export type PixoExternals = {
   useSettingsStore: typeof import("@/stores/settings").useSettingsStore;
   isDarkTheme: typeof import("@/utils/theme").isDarkTheme;
   inkFrameStyle: typeof import("@/utils/theme").inkFrameStyle;
+  confirm: typeof import("@/components/ui/confirm").confirm;
 };
 
 export function externals(): PixoExternals {

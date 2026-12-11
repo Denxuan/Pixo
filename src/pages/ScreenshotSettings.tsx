@@ -1,6 +1,11 @@
 import { ScreenshotRequestError, screenshotGetSettings, screenshotPickSaveDir, screenshotStatus, screenshotUpdateSettings, toScreenshotError } from "@/api/screenshot";
 import ShortcutField from "@/components/clipboard/ShortcutField";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { useAutosave } from "@/hooks/useAutosave";
 import type { ShotSettings, ShotStatus } from "@/types/screenshot";
 import { isDesktop } from "@/utils/desktop";
@@ -99,17 +104,17 @@ export default function ScreenshotSettingsPage() {
   }
 
   return (
-    <Flex vertical gap={16}>
-      {error && <Alert type="error" showIcon message={error} />}
-      {!desktop && <Alert type="info" showIcon message={t("zdx.text.screenshot.desktopOnly")} />}
+    <div className="flex flex-col gap-4">
+      {error && <Alert tone="error">{error}</Alert>}
+      {!desktop && <Alert>{t("zdx.text.screenshot.desktopOnly")}</Alert>}
       {desktop && loading && (
-        <Flex align="center" gap={8}>
-          <Spin size="small" />
-          <Typography.Text type="secondary">{t("zdx.text.screenshot.loading")}</Typography.Text>
-        </Flex>
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner />
+          <span>{t("zdx.text.screenshot.loading")}</span>
+        </div>
       )}
       {desktop && draft && (
-        <Flex vertical gap={24}>
+        <div className="flex flex-col gap-6">
             <SettingGroup title={t("zdx.label.screenshot.groupShortcuts")}>
               <SettingRow label={t("zdx.label.screenshot.shortcut")} description={t("zdx.text.screenshot.shortcutHelp")}>
                 <ShortcutField
@@ -135,34 +140,39 @@ export default function ScreenshotSettingsPage() {
 
             <SettingGroup title={t("zdx.label.screenshot.groupOutput")}>
               <SettingRow stacked label={t("zdx.label.screenshot.saveDir")} description={t("zdx.text.screenshot.saveDir")}>
-                <Flex gap={8}>
+                <div className="flex gap-2">
                   <Input className="min-w-0 flex-1" value={draft.saveDir} aria-label={t("zdx.label.screenshot.saveDir")} placeholder={t("zdx.placeholder.screenshot.saveDir")} onChange={(event) => setDraft({ ...draft, saveDir: event.target.value })} />
-                  <Button htmlType="button" loading={choosing} onClick={() => void chooseFolder()}>{t("zdx.label.screenshot.chooseSaveDir")}</Button>
-                </Flex>
+                  <Button type="button" variant="outline" loading={choosing} onClick={() => void chooseFolder()}>{t("zdx.label.screenshot.chooseSaveDir")}</Button>
+                </div>
               </SettingRow>
               <SettingRow label={t("zdx.label.screenshot.format")}>
-                <Segmented
-                  aria-label={t("zdx.label.screenshot.format")}
-                  value={draft.format}
-                  onChange={(format) => {
-                    if (format === "png" || format === "jpeg") setDraft({ ...draft, format });
-                  }}
-                  options={[
-                    { value: "png", label: t("zdx.label.screenshot.png") },
-                    { value: "jpeg", label: t("zdx.label.screenshot.jpeg") },
-                  ]}
-                />
+                <div className="inline-flex rounded-md border border-input p-0.5" role="radiogroup" aria-label={t("zdx.label.screenshot.format")}>
+                  {(["png", "jpeg"] as const).map((format) => (
+                    <button
+                      key={format}
+                      type="button"
+                      role="radio"
+                      aria-checked={draft.format === format}
+                      className={draft.format === format ? "h-7 rounded-sm bg-primary px-2.5 text-xs font-medium text-primary-foreground" : "h-7 rounded-sm px-2.5 text-xs text-muted-foreground hover:text-foreground"}
+                      onClick={() => setDraft({ ...draft, format })}
+                    >
+                      {t(format === "png" ? "zdx.label.screenshot.png" : "zdx.label.screenshot.jpeg")}
+                    </button>
+                  ))}
+                </div>
               </SettingRow>
               <SettingRow label={t("zdx.label.screenshot.jpegQuality")}>
-                <InputNumber
+                <Input
+                  type="number"
                   aria-label={t("zdx.label.screenshot.jpegQuality")}
                   min={60}
                   max={100}
                   disabled={draft.format !== "jpeg"}
-                  style={{ width: 140 }}
+                  className="w-[140px]"
                   value={draft.jpegQuality}
-                  onChange={(value) => {
-                    if (typeof value === "number") setDraft({ ...draft, jpegQuality: value });
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (Number.isFinite(value)) setDraft({ ...draft, jpegQuality: value });
                   }}
                 />
               </SettingRow>
@@ -170,26 +180,28 @@ export default function ScreenshotSettingsPage() {
 
             <SettingGroup title={t("zdx.label.screenshot.groupCapture")}>
               <SettingRow label={t("zdx.label.screenshot.hideSelf")} description={t("zdx.text.screenshot.hideSelf")}>
-                <Switch aria-label={t("zdx.label.screenshot.hideSelf")} checked={draft.hideSelf} onChange={(hideSelf) => setDraft({ ...draft, hideSelf })} />
+                <Switch label={t("zdx.label.screenshot.hideSelf")} checked={draft.hideSelf} onCheckedChange={(hideSelf) => setDraft({ ...draft, hideSelf })} />
               </SettingRow>
               <SettingRow label={t("zdx.label.screenshot.scrollAuto")} description={t("zdx.text.screenshot.scrollAuto")}>
-                <Switch aria-label={t("zdx.label.screenshot.scrollAuto")} checked={draft.scrollAuto} onChange={(scrollAuto) => setDraft({ ...draft, scrollAuto })} />
+                <Switch label={t("zdx.label.screenshot.scrollAuto")} checked={draft.scrollAuto} onCheckedChange={(scrollAuto) => setDraft({ ...draft, scrollAuto })} />
               </SettingRow>
               <SettingRow label={t("zdx.label.screenshot.scrollHeight")} description={t("zdx.text.screenshot.scrollHeight")}>
-                <InputNumber
+                <Input
+                  type="number"
                   aria-label={t("zdx.label.screenshot.scrollHeight")}
                   min={2000}
                   max={60000}
-                  style={{ width: 140 }}
+                  className="w-[140px]"
                   value={draft.scrollMaxHeight}
-                  onChange={(value) => {
-                    if (typeof value === "number") setDraft({ ...draft, scrollMaxHeight: value });
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (Number.isFinite(value)) setDraft({ ...draft, scrollMaxHeight: value });
                   }}
                 />
               </SettingRow>
             </SettingGroup>
-          </Flex>
+          </div>
       )}
-    </Flex>
+    </div>
   );
 }
