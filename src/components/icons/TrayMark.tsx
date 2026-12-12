@@ -12,9 +12,19 @@ export function isTrayIcon(value: unknown): value is TrayIconId {
   return typeof value === "string" && TRAY_ICONS.some((icon) => icon.id === value);
 }
 
-function Glyph({ children }: { children: ReactNode }) {
+function Glyph({ children, strokeWidth = 1.7 }: { children: ReactNode; strokeWidth?: number }) {
   return (
-    <svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+    <svg
+      width={28}
+      height={28}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       {children}
     </svg>
   );
@@ -24,57 +34,42 @@ export function TrayMarkGlyph({ id }: { id: TrayIconId }) {
   if (id === "clip") {
     return (
       <Glyph>
-        <path
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M6.8 7.6V14.6A4.8 4.8 0 0 1 16.4 14.6V6.6A3.1 3.1 0 0 0 10.2 6.6V14.8A1.5 1.5 0 0 1 13.2 14.8V9.6"
-        />
+        <path d="M7.2 8.2V14.4A4.8 4.8 0 0 0 16.8 14.4V7.2A3.1 3.1 0 0 0 10.6 7.2V14.6A1.5 1.5 0 0 0 13.6 14.6V10.2" />
       </Glyph>
     );
   }
   if (id === "mark") {
     return (
-      <Glyph>
-        <path
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M6.9 19.6V4.4H12.1a5 5 0 0 1 0 10H6.9"
-        />
+      <Glyph strokeWidth={2}>
+        <path d="M8.35 20.2V4.15h5.05a2.35 2.35 0 0 1 2.35 2.35v5.2a2.35 2.35 0 0 1-2.35 2.35H8.35" />
       </Glyph>
     );
   }
   if (id === "pages") {
     return (
       <Glyph>
-        <path
-          strokeWidth="2"
-          strokeLinejoin="round"
-          d="M7.8 15.2H6.5A2 2 0 0 1 4.5 13.2V6A2 2 0 0 1 6.5 4H13A2 2 0 0 1 15 6V7.4"
-        />
-        <rect x="8.8" y="8.4" width="10.5" height="11.2" rx="2" strokeWidth="2" />
-        <path strokeWidth="1.6" strokeLinecap="round" d="M11.4 12.6h5M11.4 15.5h2.8" />
+        <mask id="pixo-tray-pages">
+          <rect width="24" height="24" fill="white" stroke="none" />
+          <rect x="7.65" y="7.25" width="12.4" height="13.3" rx="2.45" fill="black" stroke="none" />
+        </mask>
+        <rect x="4.45" y="3.45" width="11.9" height="12.7" rx="2.05" mask="url(#pixo-tray-pages)" />
+        <rect x="8.05" y="7.55" width="11.9" height="12.7" rx="2.05" />
       </Glyph>
     );
   }
   if (id === "pin") {
     return (
       <Glyph>
-        <rect x="6.9" y="3.6" width="10.2" height="5.6" rx="2.8" strokeWidth="2" />
-        <path strokeWidth="2" strokeLinecap="round" d="M12 9.2v11.2" />
+        <circle cx="12" cy="6.9" r="3.05" />
+        <path d="M12 10.05v10.1" />
       </Glyph>
     );
   }
   return (
     <Glyph>
-      <path
-        strokeWidth="2"
-        strokeLinejoin="round"
-        d="M8.8 6.4H7.2A2.2 2.2 0 0 0 5 8.6V17.8A2.2 2.2 0 0 0 7.2 20H16.8A2.2 2.2 0 0 0 19 17.8V8.6A2.2 2.2 0 0 0 16.8 6.4H15.2"
-      />
-      <rect x="8.8" y="3.6" width="6.4" height="4.6" rx="1.5" strokeWidth="2" />
-      <path strokeWidth="1.65" strokeLinecap="round" d="M8.3 12.2h7.4M8.3 15.4h4.9" />
+      <path d="M8.55 6.35H6.55A1.55 1.55 0 0 0 5 7.9v10.2a1.55 1.55 0 0 0 1.55 1.55h10.9A1.55 1.55 0 0 0 19 18.1V7.9a1.55 1.55 0 0 0-1.55-1.55H15.45" />
+      <rect x="8.7" y="3.45" width="6.6" height="4.35" rx="1.3" />
+      <rect x="10.15" y="11.15" width="3.7" height="3.7" rx="0.75" fill="currentColor" stroke="none" />
     </Glyph>
   );
 }

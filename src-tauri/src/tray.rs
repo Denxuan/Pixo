@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::CStr;
-use std::sync::{LazyLock, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 #[cfg(target_os = "macos")]
 use dispatch2::DispatchQueue;
@@ -282,12 +282,9 @@ fn on_primary(app: &AppHandle, rect: tauri::Rect) {
 }
 
 fn on_menu(app: &AppHandle, event: &MenuEvent) {
-    let plugin_labels = app.try_state::<TrayHost>().and_then(|host| {
-        host.labels
-            .lock()
-            .ok()
-            .map(|labels| labels.plugins.clone())
-    });
+    let plugin_labels = app
+        .try_state::<TrayHost>()
+        .and_then(|host| host.labels.lock().ok().map(|labels| labels.plugins.clone()));
     if crate::plugins::handle_tray(
         app,
         event.id.as_ref(),
@@ -409,10 +406,13 @@ impl RefreshCycle {
 }
 
 static REFRESH_CYCLE: RefreshCycle = RefreshCycle::new();
-static PLUGIN_MENU_EVENTS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static PLUGIN_MENU_EVENTS: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 
 fn watch_plugin_menus(app: &AppHandle) {
-    let mut known = PLUGIN_MENU_EVENTS.lock().unwrap_or_else(|error| error.into_inner());
+    let mut known = PLUGIN_MENU_EVENTS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     for name in crate::plugins::tray_events(app) {
         if !known.insert(name.clone()) {
             continue;
@@ -798,7 +798,8 @@ fn glyph_image(kind: Glyph) -> Image<'static> {
     let (red, green, blue) = if cfg!(target_os = "macos") {
         (0, 0, 0)
     } else {
-        (22, 119, 255)
+        // Product accent #2457C5. macOS uses a template image and tints it.
+        (0x24, 0x57, 0xC5)
     };
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -817,77 +818,104 @@ fn glyph_image(kind: Glyph) -> Image<'static> {
 }
 
 fn glyph_alpha(kind: Glyph, mark: TrayMark, x: u32, y: u32) -> u8 {
-    let px = f64::from(x) + 0.5;
-    let py = f64::from(y) + 0.5;
+    const SAMPLES: usize = 4;
+    let mut hits = 0;
+    for row in 0..SAMPLES {
+        for column in 0..SAMPLES {
+            let px = f64::from(x) + (f64::from(column as u32) + 0.5) / SAMPLES as f64;
+            let py = f64::from(y) + (f64::from(row as u32) + 0.5) / SAMPLES as f64;
+            if glyph_covers(kind, mark, px, py) {
+                hits += 1;
+            }
+        }
+    }
+    if hits == 0 {
+        return 0;
+    }
+    let coverage = hits as f64 / (SAMPLES * SAMPLES) as f64;
+    let peak = if kind == Glyph::Disabled { 96.0 } else { 255.0 };
+    (coverage * peak).round() as u8
+}
+
+fn glyph_covers(kind: Glyph, mark: TrayMark, px: f64, py: f64) -> bool {
     let mut on = mark_shape(mark, px, py);
     if kind == Glyph::Paused {
         on = on || dist_to_segment(px, py, 9.0, 7.0, 35.0, 37.0) <= 2.4;
     }
-    if !on {
-        0
-    } else if kind == Glyph::Disabled {
-        96
-    } else {
-        255
-    }
+    on
 }
 
 fn mark_shape(mark: TrayMark, px: f64, py: f64) -> bool {
     // The menu-bar image is 44px. Icons are drawn on the same 24-unit grid as the settings preview.
     let x = px * 24.0 / 44.0;
     let y = py * 24.0 / 44.0;
+    // Half of the 1.7 stroke used by the settings preview, except the letter,
+    // which is drawn at 2 so it keeps the app icon's weight.
+    const STROKE: f64 = 0.85;
     match mark {
         TrayMark::Board => {
-            let board = svg_stroke_round(x, y, 5.0, 6.4, 19.0, 20.0, 2.2, 2.0)
-                && !(x >= 8.8 && x <= 15.2 && y <= 7.4);
-            let clip = svg_stroke_round(x, y, 8.8, 3.6, 15.2, 8.2, 1.5, 2.0);
-            board
-                || clip
-                || on_stroke(x, y, &[(8.3, 12.2), (15.7, 12.2)], 0.825)
-                || on_stroke(x, y, &[(8.3, 15.4), (13.2, 15.4)], 0.825)
+            let body = svg_stroke_round(x, y, 5.0, 6.35, 19.0, 19.65, 1.55, 1.7)
+                && !(x >= 8.55 && x <= 15.45 && y <= 7.2);
+            let tab = svg_stroke_round(x, y, 8.7, 3.45, 15.3, 7.8, 1.3, 1.7);
+            let pixel = inside_round(x, y, 10.15, 11.15, 13.85, 14.85, 0.75);
+            body || tab || pixel
         }
-        TrayMark::Clip => on_stroke(x, y, &paperclip(), 1.0),
-        TrayMark::Mark => on_stroke(x, y, &letter_p(), 1.2),
+        TrayMark::Clip => on_stroke(x, y, &paperclip(), STROKE),
+        TrayMark::Mark => on_stroke(x, y, &letter_p(), 1.0),
         TrayMark::Pages => {
-            let covered = inside_round(x, y, 7.8, 7.4, 20.3, 20.6, 3.0);
-            let back = svg_stroke_round(x, y, 4.5, 4.0, 15.0, 15.2, 2.0, 2.0) && !covered;
-            let front = svg_stroke_round(x, y, 8.8, 8.4, 19.3, 19.6, 2.0, 2.0);
+            let covered = inside_round(x, y, 7.65, 7.25, 20.05, 20.55, 2.45);
+            let back = svg_stroke_round(x, y, 4.45, 3.45, 16.35, 16.15, 2.05, 1.7) && !covered;
+            let front = svg_stroke_round(x, y, 8.05, 7.55, 19.95, 20.25, 2.05, 1.7);
             back || front
-                || on_stroke(x, y, &[(11.4, 12.6), (16.4, 12.6)], 0.8)
-                || on_stroke(x, y, &[(11.4, 15.5), (14.2, 15.5)], 0.8)
         }
         TrayMark::Pin => {
-            let head = svg_stroke_round(x, y, 6.9, 3.6, 17.1, 9.2, 2.8, 2.0);
-            let needle = on_stroke(x, y, &[(12.0, 9.2), (12.0, 20.4)], 1.0);
+            let head = on_circle(x, y, 12.0, 6.9, 3.05, STROKE);
+            let needle = on_stroke(x, y, &[(12.0, 10.05), (12.0, 20.15)], STROKE);
             head || needle
         }
     }
 }
 
 fn paperclip() -> Vec<(f64, f64)> {
-    let mut points = vec![(6.8, 7.6), (6.8, 14.6)];
-    arc(&mut points, 11.6, 14.6, 4.8, std::f64::consts::PI, 0.0, 12);
-    points.push((16.4, 6.6));
-    arc(&mut points, 13.3, 6.6, 3.1, 0.0, -std::f64::consts::PI, 10);
-    points.push((10.2, 14.8));
-    arc(&mut points, 11.7, 14.8, 1.5, std::f64::consts::PI, 0.0, 8);
-    points.push((13.2, 9.6));
+    let mut points = vec![(7.2, 8.2), (7.2, 14.4)];
+    arc(&mut points, 12.0, 14.4, 4.8, std::f64::consts::PI, 0.0, 12);
+    points.push((16.8, 7.2));
+    arc(&mut points, 13.7, 7.2, 3.1, 0.0, -std::f64::consts::PI, 10);
+    points.push((10.6, 14.6));
+    arc(&mut points, 12.1, 14.6, 1.5, std::f64::consts::PI, 0.0, 8);
+    points.push((13.6, 10.2));
     points
 }
 
 fn letter_p() -> Vec<(f64, f64)> {
-    let mut points = vec![(6.9, 19.6), (6.9, 4.4), (12.1, 4.4)];
+    let mut points = vec![(8.35, 20.2), (8.35, 4.15), (13.4, 4.15)];
     arc(
         &mut points,
-        12.1,
-        9.4,
-        5.0,
+        13.4,
+        6.5,
+        2.35,
         -std::f64::consts::FRAC_PI_2,
-        std::f64::consts::FRAC_PI_2,
-        16,
+        0.0,
+        6,
     );
-    points.push((6.9, 14.4));
+    points.push((15.75, 11.7));
+    arc(
+        &mut points,
+        13.4,
+        11.7,
+        2.35,
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+        6,
+    );
+    points.push((8.35, 14.05));
     points
+}
+
+fn on_circle(px: f64, py: f64, cx: f64, cy: f64, radius: f64, half: f64) -> bool {
+    let dx = px - cx;
+    let dy = py - cy;
+    ((dx * dx + dy * dy).sqrt() - radius).abs() <= half
 }
 
 fn svg_stroke_round(
@@ -1235,9 +1263,7 @@ fn dist_to_segment(px: f64, py: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f64 
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Glyph, TrayEntry, TrayMark, glyph_alpha, main_request_path, tray_entries,
-    };
+    use super::{Glyph, TrayEntry, TrayMark, glyph_alpha, main_request_path, tray_entries};
 
     #[test]
     fn paused_slash_appears_only_on_the_paused_icon() {
@@ -1252,10 +1278,10 @@ mod tests {
                 if live == 0 && paused > 200 {
                     slash += 1;
                 }
-                if live > 0 {
-                    assert_eq!(off, 96);
-                } else {
+                if live == 0 {
                     assert_eq!(off, 0);
+                } else if live == 255 {
+                    assert_eq!(off, 96);
                 }
                 recording = recording.max(live);
                 disabled = disabled.max(off);
@@ -1497,7 +1523,13 @@ mod tests {
             "正在记录剪贴板"
         );
         assert_eq!(
-            super::tooltip_for(&labels, false, false, true, &["SSH 2".into(), "Docker 1".into()]),
+            super::tooltip_for(
+                &labels,
+                false,
+                false,
+                true,
+                &["SSH 2".into(), "Docker 1".into()]
+            ),
             "正在录屏 · SSH 2 · Docker 1 · 剪贴板记录未开启"
         );
         assert_eq!(
