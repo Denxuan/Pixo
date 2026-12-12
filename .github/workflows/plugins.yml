@@ -1,0 +1,104 @@
+name: Plugins
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin id or all
+        required: true
+        type: string
+
+concurrency:
+  group: plugin-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate plugin selection
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+        run: node .github/scripts/package-plugins.mjs validate --repo "$GITHUB_REPOSITORY" --plugin "$PLUGIN"
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macos
+            arch: arm64
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            platform: macos
+            arch: x64
+            target: x86_64-apple-darwin
+          - os: ubuntu-24.04
+            platform: linux
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
+          - os: windows-latest
+            platform: windows
+            arch: x64
+          - os: windows-11-arm
+            platform: windows
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target || '' }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+          key: plugins-${{ matrix.platform }}-${{ matrix.arch }}
+      - name: Install Linux dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libwayland-dev libxkbcommon-dev libssl-dev libfuse2 libpipewire-0.3-dev libasound2-dev libgbm-dev libdrm-dev libegl1-mesa-dev
+      - run: pnpm install --frozen-lockfile
+      - name: Package selected plugins
+        shell: bash
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+        run: node .github/scripts/package-plugins.mjs pack --system "${{ matrix.platform }}" --arch "${{ matrix.arch }}" --out release-plugins --plugin "$PLUGIN"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-packages-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release-plugins/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-packages-*
+          path: plugin-assets
+          merge-multiple: true
+      - name: Publish plugin release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN: ${{ inputs.plugin }}
+        run: bash .github/scripts/publish-plugins.sh

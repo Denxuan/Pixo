@@ -1,10 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
 
-import { invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRemove, type CatalogEntry, type InstalledPlugin } from "@/api/plugins";
+import { invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRemove, pluginUpdates, type CatalogEntry, type InstalledPlugin, type PluginUpdate } from "@/api/plugins";
 import Page from "@/components/Page";
 import PluginNavIcon from "@/plugins/navIcon";
 import { isDesktop } from "@/utils/desktop";
 import { groupPluginCards } from "@/utils/pluginCards";
+import { membersChanged } from "@/utils/pluginUpdate";
 
 const PERMISSION_KEYS: Record<string, string> = {
   "dialog:allow-open": "zdx.text.system.plugin.permission.dialog",
@@ -33,6 +34,7 @@ export default function PluginSettings() {
   const desktop = isDesktop();
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
+  const [updates, setUpdates] = useState<PluginUpdate[]>([]);
   const [errorCode, setErrorCode] = useState("");
   const [busy, setBusy] = useState("");
   const [catalogPhase, setCatalogPhase] = useState<"loading" | "ready">(desktop ? "loading" : "ready");
@@ -44,6 +46,9 @@ export default function PluginSettings() {
     const nextInstalled = await pluginInstalled(language).catch(() => [] as InstalledPlugin[]);
     if (ticket !== request.current) return;
     setInstalled(nextInstalled);
+    const nextUpdates = await pluginUpdates(language).catch(() => [] as PluginUpdate[]);
+    if (ticket !== request.current) return;
+    setUpdates(nextUpdates);
     try {
       const nextCatalog = await pluginCatalog(language);
       if (ticket !== request.current) return;
@@ -69,6 +74,34 @@ export default function PluginSettings() {
       void unlisten.then((stop) => stop());
     };
   }, [desktop, load]);
+
+  function updatePlugin(item: { id: string; name: string; permissions: string[]; process: string[] }) {
+    const entry = catalog.find((candidate) => candidate.id === item.id);
+    const pending = updates.find((candidate) => candidate.id === item.id);
+    if (!entry || !pending) return;
+    const changed = membersChanged(item.permissions, entry.permissions) || membersChanged(item.process, entry.process);
+    const versionText = t("zdx.text.system.plugin.updateConfirm", { name: item.name, version: pending.latest });
+    const granted = changed ? describe(t, "", entry.permissions, entry.process) : "";
+    Modal.confirm({
+      title: t("zdx.label.plugin.update"),
+      content: [versionText, granted].filter(Boolean).join(" "),
+      okText: t("zdx.label.plugin.update"),
+      cancelText: t("zdx.label.plugin.cancel"),
+      onOk: async () => {
+        setBusy(item.id);
+        setErrorCode("");
+        try {
+          await pluginInstall(item.id, i18n.language || "zh-CN");
+          invalidatePluginInstalled();
+          await load();
+        } catch {
+          setErrorCode("update");
+        } finally {
+          setBusy("");
+        }
+      },
+    });
+  }
 
   function install(entry: CatalogEntry) {
     Modal.confirm({
@@ -133,7 +166,9 @@ export default function PluginSettings() {
       ? t("zdx.text.system.plugin.installFailed")
       : errorCode === "remove"
         ? t("zdx.text.system.plugin.removeFailed")
-        : "";
+        : errorCode === "update"
+          ? t("zdx.text.system.plugin.updateFailed")
+          : "";
 
   return (
     <Page title={t("zdx.label.nav.plugins")} description={t("zdx.text.system.sectionPlugins")}>
@@ -146,7 +181,9 @@ export default function PluginSettings() {
           <section key={group.id} className="flex flex-col gap-2" aria-label={group.title}>
             <Typography.Text className="px-1" style={{ fontSize: token.fontSizeSM, fontWeight: 600, color: token.colorTextSecondary }}>{group.title}</Typography.Text>
             <div className="grid grid-cols-2 gap-2">
-              {group.items.map((item) => (
+              {group.items.map((item) => {
+                const update = item.installed ? updates.find((candidate) => candidate.id === item.id) : undefined;
+                return (
                 <Card key={item.id} size="small">
                   <Flex gap={8} align="center">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center" style={{ borderRadius: token.borderRadiusSM, background: token.colorPrimaryBg, color: token.colorPrimary }} aria-hidden="true">
@@ -158,9 +195,17 @@ export default function PluginSettings() {
                       {item.installed && !item.ready && (
                         <Typography.Text type="warning" className="block truncate" style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.unavailable")}</Typography.Text>
                       )}
+                      {update && (
+                        <Typography.Text className="block truncate" style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.updateVersion", { current: update.current, latest: update.latest })}</Typography.Text>
+                      )}
                     </div>
                     {item.installed ? (
-                      <Button size="small" danger loading={busy === item.id} onClick={() => confirmRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
+                      <Flex gap={4} className="shrink-0">
+                        {update && (
+                          <Button size="small" type="primary" disabled={busy === item.id} loading={busy === item.id} onClick={() => updatePlugin(item)}>{t("zdx.label.plugin.update")}</Button>
+                        )}
+                        <Button size="small" danger disabled={busy === item.id} loading={busy === item.id} onClick={() => confirmRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
+                      </Flex>
                     ) : (
                       <Button size="small" type="primary" loading={busy === item.id} disabled={!desktop} onClick={() => {
                         const entry = catalog.find((candidate) => candidate.id === item.id);
@@ -169,7 +214,8 @@ export default function PluginSettings() {
                     )}
                   </Flex>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           </section>
         ))}

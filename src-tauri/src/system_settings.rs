@@ -206,31 +206,11 @@ fn update_from_release(
 }
 
 fn is_stable(version: &str) -> bool {
-    version_parts(version).is_some()
+    crate::semver::parse_release(version).is_some()
 }
 
 fn is_newer(current: &str, latest: &str) -> bool {
-    match (version_parts(current), version_parts(latest)) {
-        (Some(current), Some(latest)) => latest > current,
-        (None, Some(_)) => true,
-        _ => false,
-    }
-}
-
-fn version_parts(version: &str) -> Option<[u64; 3]> {
-    let mut numbers = [0; 3];
-    let mut parts = version.split('.');
-    for number in &mut numbers {
-        let text = parts.next()?;
-        if text.len() > 1 && text.starts_with('0') {
-            return None;
-        }
-        *number = text.parse().ok()?;
-    }
-    if parts.next().is_some() {
-        return None;
-    }
-    Some(numbers)
+    crate::semver::is_newer(current, latest)
 }
 
 #[cfg(test)]

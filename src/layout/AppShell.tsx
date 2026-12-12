@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 
 import { clipboardStatus, takeClipboardMainRequest } from "@/api/clipboard";
+import { pluginUpdates } from "@/api/plugins";
 import { screenshotGetSettings } from "@/api/screenshot";
 import FirstRun from "@/components/FirstRun";
 import PermissionPrompt from "@/components/PermissionPrompt";
@@ -34,7 +35,7 @@ function mainWindowTarget(path: string) {
 }
 
 export default function AppShell() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = antdTheme.useToken();
@@ -42,6 +43,7 @@ export default function AppShell() {
   const [clipboardOn, setClipboardOn] = useState<boolean | null>(null);
   const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
   const [pluginOn, setPluginOn] = useState<Record<string, boolean | null>>({});
+  const [pluginUpdateCount, setPluginUpdateCount] = useState(0);
   const hostOs = useHostOs();
   const installedPlugins = useInstalledPlugins();
   const reduceMotion = useSyncExternalStore(subscribeMotion, () => motionQuery.matches);
@@ -55,8 +57,34 @@ export default function AppShell() {
       ?? (location.pathname.startsWith("/clipboard") ? "clipboard" : "");
   const clipboardItem = { key: "clipboard", icon: <HistoryOutlined />, label: t("zdx.label.nav.clipboard") };
   const screenshotItem = { key: "screenshot", icon: <ScissorOutlined />, label: t("zdx.label.nav.screenshot") };
-  const pluginsItem = { key: "plugins", icon: <AppstoreOutlined />, label: t("zdx.label.nav.plugins") };
+  const pluginsItem = {
+    key: "plugins",
+    icon: pluginUpdateCount > 0
+      ? <span className="inline-flex" aria-label={t("zdx.label.nav.pluginUpdate")}><Badge dot><AppstoreOutlined /></Badge></span>
+      : <AppstoreOutlined />,
+    label: t("zdx.label.nav.plugins"),
+  };
   const availablePlugins = pluginsFor(hostOs);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let alive = true;
+    const load = () => {
+      void pluginUpdates(i18n.language || "zh-CN").then((items) => {
+        if (alive) setPluginUpdateCount(items.length);
+      }).catch(() => {
+        if (alive) setPluginUpdateCount(0);
+      });
+    };
+    load();
+    const unlisten = listen("plugin://changed", () => {
+      load();
+    });
+    return () => {
+      alive = false;
+      void unlisten.then((stop) => stop());
+    };
+  }, [i18n.language]);
 
   useEffect(() => {
     if (!isDesktop()) return;

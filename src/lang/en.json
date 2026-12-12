@@ -22,11 +22,13 @@
         "clipboard": "Clipboard",
         "screenshot": "Screenshot",
         "plugins": "Plugins",
+        "pluginUpdate": "Plugin updates available",
         "collapse": "Collapse menu",
         "expand": "Expand menu"
       },
       "plugin": {
         "install": "Install",
+        "update": "Update",
         "remove": "Remove",
         "cancel": "Cancel",
         "other": "Other"
@@ -430,6 +432,9 @@
           "uiFailed": "This tool's interface did not open.",
           "installFailed": "Install did not finish. The package address or checksum was rejected.",
           "removeFailed": "Remove did not finish.",
+          "updateFailed": "The update did not finish.",
+          "updateVersion": "{{current}} → {{latest}}",
+          "updateConfirm": "Update {{name}} to {{version}}.",
           "removeTitle": "Remove {{name}}",
           "removeBody": "This unloads the tool and deletes its data and package on this computer. Installing it again downloads the package.",
           "process": "It will run {{names}}.",
