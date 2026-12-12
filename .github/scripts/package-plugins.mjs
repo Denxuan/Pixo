@@ -61,7 +61,7 @@ export function nativeLibrary(manifest, system) {
 
 export function buildCatalog({ root, repo, tag, archivesDir }) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(`Invalid repository: ${repo}`);
-  if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag)) throw new Error(`Invalid tag: ${tag}`);
+  if (!/^(plugins|v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*))$/.test(tag)) throw new Error(`Invalid tag: ${tag}`);
   const archives = readdirSync(archivesDir).filter((name) => !name.startsWith(".")).sort();
   const plugins = packageablePlugins(root);
   const expected = new Map();
@@ -117,6 +117,110 @@ function catalogEntry(manifest, files) {
     ...(validCategory(view?.category) ? { category: view.category } : {}),
     downloads,
   };
+}
+
+const RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const RELEASE_ASSET = /^[a-z][a-z0-9-]{0,31}-(macos|linux|windows)-(arm64|x64|amd64)\.tar\.gz$/;
+
+function parseRelease(version) {
+  if (!RELEASE_VERSION.test(version)) return null;
+  return version.split(".").map((part) => Number(part));
+}
+
+function isNewerRelease(current, latest) {
+  const next = parseRelease(latest);
+  if (!next) return false;
+  const previous = parseRelease(current);
+  if (!previous) return true;
+  for (let index = 0; index < next.length; index += 1) {
+    if (next[index] !== previous[index]) return next[index] > previous[index];
+  }
+  return false;
+}
+
+function sameRelease(left, right) {
+  const current = parseRelease(left);
+  const latest = parseRelease(right);
+  return Boolean(current && latest && current.every((part, index) => part === latest[index]));
+}
+
+function archiveBasename(url) {
+  return String(url).split("?")[0].split("/").pop();
+}
+
+function sameDownloads(previous, files) {
+  const keys = Object.keys(previous ?? {}).sort();
+  const nextKeys = files.map((file) => file.key).sort();
+  if (keys.join("\n") !== nextKeys.join("\n")) return false;
+  return files.every((file) => previous[file.key]?.sha256 === file.sha256);
+}
+
+export function planPluginRelease({ root, repo, previous, selected, archivesDir, assets = [] }) {
+  if (repo !== "Denxuan/Pixo") throw new Error(`Refusing to publish plugins from ${repo}`);
+  const packageable = packageablePlugins(root);
+  if (selected !== "all" && !packageable.includes(selected)) throw new Error(`Unknown plugin: ${selected}`);
+  const selectedIds = selected === "all" ? packageable : [selected];
+  const archives = readdirSync(archivesDir).filter((name) => name.endsWith(".tar.gz")).sort();
+  const required = new Map();
+  const manifests = new Map();
+  for (const id of selectedIds) {
+    const manifest = readManifest(join(root, "plugins", id, "plugin.json"), id);
+    if (!parseRelease(manifest.version)) throw new Error(`${id} has an invalid version`);
+    manifests.set(id, manifest);
+    for (const name of requiredArchiveNames(manifest)) required.set(name, id);
+  }
+  for (const name of archives) {
+    if (!required.has(name)) throw new Error(`Unexpected plugin archive: ${name}`);
+  }
+  for (const name of required.keys()) {
+    if (!archives.includes(name)) throw new Error(`Missing plugin archive: ${name}`);
+  }
+  const previousPlugins = Array.isArray(previous?.plugins) ? previous.plugins : [];
+  const previousByName = new Map(previousPlugins.map((item) => [item.name, item]));
+  const upload = [];
+  const selectedEntries = [];
+  for (const id of selectedIds) {
+    const manifest = manifests.get(id);
+    const names = requiredArchiveNames(manifest);
+    const files = names.map((name) => {
+      const bytes = readFileSync(join(archivesDir, name));
+      if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) throw new Error(`${name} is not a gzip archive`);
+      return {
+        key: name.slice(id.length + 1, -".tar.gz".length),
+        url: `https://github.com/${repo}/releases/download/plugins/${name}`,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      };
+    });
+    const prior = previousByName.get(id);
+    if (!prior || isNewerRelease(prior.version, manifest.version)) {
+      selectedEntries.push(catalogEntry(manifest, files));
+      upload.push(...names);
+      continue;
+    }
+    if (sameRelease(prior.version, manifest.version) && sameDownloads(prior.downloads, files)) {
+      selectedEntries.push(prior);
+      continue;
+    }
+    throw new Error(`bump plugin.json version for ${id}`);
+  }
+  const kept = previousPlugins.filter((item) => packageable.includes(item.name) && !selectedIds.includes(item.name));
+  const plugins = [...selectedEntries, ...kept].sort((left, right) => left.order - right.order || left.name.localeCompare(right.name));
+  const referenced = new Set();
+  for (const plugin of plugins) {
+    for (const file of Object.values(plugin.downloads ?? {})) referenced.add(archiveBasename(file.url));
+  }
+  const removed = new Set();
+  for (const plugin of previousPlugins) {
+    if (plugins.includes(plugin)) continue;
+    for (const file of Object.values(plugin.downloads ?? {})) {
+      const name = archiveBasename(file.url);
+      if (name && !referenced.has(name)) removed.add(name);
+    }
+  }
+  for (const name of assets) {
+    if (RELEASE_ASSET.test(name) && !referenced.has(name)) removed.add(name);
+  }
+  return { catalog: { manifestVersion: 1, plugins }, upload: [...upload].sort(), delete: [...removed].sort() };
 }
 
 function readManifest(path, id) {
@@ -193,15 +297,28 @@ function validProcess(name) {
     && /^[A-Za-z0-9._-]+$/.test(name);
 }
 
-export function packPlugins({ root, system, arch, out }) {
+export function packPlugins({ root, system, arch, out, ids }) {
   if (!RELEASE_ARCHES[system]?.includes(arch)) throw new Error(`Unknown target: ${system} ${arch}`);
-  const native = system === "macos" ? null : arch === "amd64" ? "x64" : arch;
-  if (native && hostArch() !== native) throw new Error(`Refusing to package ${system} ${arch} on ${hostArch()}`);
-  const selected = packageablePlugins(root).filter((id) => {
+  const packageable = packageablePlugins(root);
+  if (ids) {
+    for (const id of ids) {
+      if (!packageable.includes(id)) throw new Error(`Unknown plugin: ${id}`);
+    }
+  }
+  const selected = packageable.filter((id) => {
+    if (ids && !ids.includes(id)) return false;
     const manifest = JSON.parse(readFileSync(join(root, "plugins", id, "plugin.json"), "utf8"));
     return Array.isArray(manifest.platforms) && manifest.platforms.includes(system);
   });
-  if (selected.length === 0) throw new Error(`No plugins to package for ${system}`);
+  if (selected.length === 0) {
+    if (!ids) throw new Error(`No plugins to package for ${system}`);
+    mkdirSync(out, { recursive: true });
+    const marker = `none-${system}-${arch}`;
+    writeFileSync(join(out, marker), "");
+    return [marker];
+  }
+  const native = system === "macos" ? null : arch === "amd64" ? "x64" : arch;
+  if (native && hostArch() !== native) throw new Error(`Refusing to package ${system} ${arch} on ${hostArch()}`);
   const skipped = unpackagedPlugins(root);
   if (skipped.length > 0) console.log(`Skipping plugins without a native crate: ${skipped.join(", ")}`);
   mkdirSync(out, { recursive: true });
@@ -263,6 +380,11 @@ function writeArchive(files, dest) {
   if (size === 0 || size > MAX_BYTES) throw new Error(`${basename(dest)} is ${size} bytes`);
 }
 
+function writeNameList(path, names) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, names.length > 0 ? `${names.join("\n")}\n` : "");
+}
+
 function argValue(argv, name) {
   const index = argv.indexOf(name);
   if (index === -1 || argv[index + 1] === undefined) throw new Error(`Missing ${name}`);
@@ -272,13 +394,42 @@ function argValue(argv, name) {
 function main(argv) {
   const command = argv[0];
   if (command === "pack") {
+    const plugin = argv.includes("--plugin") ? argValue(argv, "--plugin") : undefined;
     const names = packPlugins({
       root: repoRoot,
       system: argValue(argv, "--system"),
       arch: argValue(argv, "--arch"),
       out: argValue(argv, "--out"),
+      ids: plugin && plugin !== "all" ? [plugin] : undefined,
     });
     process.stdout.write(`${names.join("\n")}\n`);
+    return;
+  }
+  if (command === "validate") {
+    const repo = argValue(argv, "--repo");
+    const plugin = argValue(argv, "--plugin");
+    if (repo !== "Denxuan/Pixo") throw new Error(`Refusing to publish plugins from ${repo}`);
+    if (plugin !== "all" && !packageablePlugins(repoRoot).includes(plugin)) throw new Error(`Unknown plugin: ${plugin}`);
+    return;
+  }
+  if (command === "release") {
+    const previousPath = argValue(argv, "--previous");
+    const assetsPath = argValue(argv, "--assets");
+    const previous = existsSync(previousPath) ? JSON.parse(readFileSync(previousPath, "utf8")) : null;
+    const assets = existsSync(assetsPath) ? readFileSync(assetsPath, "utf8").split(/\r?\n/).filter((line) => line.length > 0) : [];
+    const result = planPluginRelease({
+      root: repoRoot,
+      repo: argValue(argv, "--repo"),
+      previous,
+      selected: argValue(argv, "--plugin"),
+      archivesDir: argValue(argv, "--archives"),
+      assets,
+    });
+    const out = argValue(argv, "--out");
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, `${JSON.stringify(result.catalog, null, 2)}\n`);
+    writeNameList(argValue(argv, "--upload-list"), result.upload);
+    writeNameList(argValue(argv, "--delete-list"), result.delete);
     return;
   }
   if (command === "catalog") {
@@ -293,7 +444,7 @@ function main(argv) {
     writeFileSync(out, `${JSON.stringify(document, null, 2)}\n`);
     return;
   }
-  throw new Error("Usage: package-plugins.mjs <pack|catalog> ...");
+  throw new Error("Usage: package-plugins.mjs <pack|catalog|validate|release> ...");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
