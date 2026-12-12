@@ -3,7 +3,7 @@
   "name": "brew",
   "displayName": { "zh-CN": "Homebrew", "en": "Homebrew" },
   "description": { "zh-CN": "查看、安装和更新本机的 Homebrew 软件", "en": "See, install, and update Homebrew packages on this Mac" },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "order": 30,
   "engines": { "pixo": "^1.0.0" },
   "activationEvents": ["onStartupFinished"],

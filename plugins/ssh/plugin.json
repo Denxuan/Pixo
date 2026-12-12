@@ -9,7 +9,7 @@
     "zh-CN": "连接远程主机，打开终端并传输文件",
     "en": "Connect to a remote host, open a terminal, and transfer files"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "order": 10,
   "engines": {
     "pixo": "^1.0.0"
