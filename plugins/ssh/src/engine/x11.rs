@@ -56,8 +56,6 @@ async fn connect(endpoint: &Endpoint) -> std::io::Result<LocalStream> {
         Endpoint::Tcp(host, port) => Ok(LocalStream::Tcp(TcpStream::connect((host.as_str(), *port)).await?)),
         #[cfg(unix)]
         Endpoint::Unix(path) => Ok(LocalStream::Unix(tokio::net::UnixStream::connect(path).await?)),
-        #[cfg(not(unix))]
-        Endpoint::Unix(_) => Err(std::io::Error::other("x11 unix socket")),
     }
 }
 
@@ -210,10 +208,14 @@ fn real_cookie(display: &str) -> Option<[u8; 16]> {
 }
 
 fn xauth_programs() -> Vec<&'static str> {
-    let mut programs = vec!["xauth"];
     #[cfg(target_os = "macos")]
-    programs.push("/opt/X11/bin/xauth");
-    programs
+    {
+        vec!["xauth", "/opt/X11/bin/xauth"]
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        vec!["xauth"]
+    }
 }
 
 fn cookie_from_xauth(text: &str) -> Option<[u8; 16]> {
