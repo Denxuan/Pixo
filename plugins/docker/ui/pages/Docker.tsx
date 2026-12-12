@@ -25,7 +25,6 @@ export default function DockerPage() {
   const [endpoints, setEndpoints] = useState<DockerEndpoint[]>([]);
   const [hosts, setHosts] = useState<DockerHost[]>([]);
   const [sshEnabled, setSshEnabled] = useState(false);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const { token } = antdTheme.useToken();
   const [connectedId, setConnectedId] = useState<number | null>(null);
@@ -111,7 +110,6 @@ export default function DockerPage() {
         ticket.current += 1;
         setPhase("");
         setSummary(null);
-        setSelectedId(null);
         setOpenId(null);
         setDecision(null);
       }
@@ -166,17 +164,13 @@ export default function DockerPage() {
   }
 
   async function connect(endpoint: DockerEndpoint) {
-    if (connectedRef.current === endpoint.id && (phaseRef.current === "connecting" || phaseRef.current === "ready")) {
-      setSelectedId(endpoint.id);
-      return;
-    }
+    if (connectedRef.current === endpoint.id && (phaseRef.current === "connecting" || phaseRef.current === "ready")) return;
     stopConnectWatch();
     const current = ++ticket.current;
     const previous = connectedRef.current;
     connectedRef.current = endpoint.id;
     phaseRef.current = "connecting";
     prompting.current = false;
-    setSelectedId(endpoint.id);
     setConnectedId(endpoint.id);
     setSummary(null);
     setDecision(null);
@@ -311,7 +305,6 @@ export default function DockerPage() {
       okButtonProps: { danger: true },
       onOk: async () => {
         await dockerDeleteEndpoint(endpoint.id);
-        if (selectedId === endpoint.id) setSelectedId(null);
         if (openId === endpoint.id) setOpenId(null);
         if (connectedId === endpoint.id) {
           ticket.current += 1;
@@ -353,11 +346,9 @@ export default function DockerPage() {
       {openId === null ? (
           <EndpointList
             endpoints={endpoints}
-            selectedId={selectedId}
             connectedId={connectedId}
             sshEnabled={sshEnabled}
             phase={phase}
-            onSelect={(endpoint) => setSelectedId(endpoint.id)}
             onConnect={enter}
             onCreate={() => { setEditing(null); setFormOpen(true); }}
             onEdit={(endpoint) => { setEditing(endpoint); setFormOpen(true); }}

@@ -27,6 +27,31 @@ type FormValues = {
   icon?: string;
 };
 
+const tabPaneStyle = { minHeight: 280, maxHeight: "min(440px, calc(100vh - 240px))" };
+
+const fieldTab: Record<string, string> = {
+  name: "general",
+  groupName: "general",
+  icon: "general",
+  host: "general",
+  port: "general",
+  username: "general",
+  note: "general",
+  auth: "auth",
+  keyPath: "auth",
+  remember: "auth",
+  agentForward: "auth",
+  term: "terminal",
+  encoding: "terminal",
+  startDir: "terminal",
+  loginCommand: "terminal",
+  remoteCommand: "terminal",
+  jumps: "connection",
+  proxyCommand: "connection",
+  compression: "connection",
+  x11Forward: "connection",
+};
+
 export default function HostForm({
   host,
   hosts,
@@ -51,11 +76,13 @@ export default function HostForm({
   const [form] = Form.useForm<FormValues>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [tab, setTab] = useState("general");
   const auth = Form.useWatch("auth", form);
 
   useEffect(() => {
     if (!open) return;
     setError("");
+    setTab("general");
     form.setFieldsValue({
       name: host?.name ?? "",
       groupName: host?.groupName ?? "",
@@ -155,6 +182,7 @@ export default function HostForm({
     <Modal
       title={host ? t("zdx.label.ssh.editHost") : t("zdx.label.ssh.newHost")}
       open={open}
+      width={600}
       zIndex={zIndex}
       centered
       confirmLoading={busy}
@@ -168,8 +196,9 @@ export default function HostForm({
         body: {
           flex: "1 1 auto",
           minHeight: 0,
-          overflowY: "auto",
-          overscrollBehavior: "contain",
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
         },
         footer: { flexShrink: 0 },
       }}
@@ -177,6 +206,7 @@ export default function HostForm({
       onOk={() => form.submit()}
     >
       <Form
+        className="flex min-h-0 flex-1 flex-col"
         form={form}
         layout="vertical"
         requiredMark={(label, { required }) => (
@@ -186,131 +216,171 @@ export default function HostForm({
           </>
         )}
         onFinish={(values) => void submit(values)}
+        onFinishFailed={(info) => {
+          const field = info.errorFields[0]?.name?.[0];
+          if (typeof field === "string") setTab(fieldTab[field] ?? "general");
+        }}
       >
-        {error && <Alert type="error" showIcon className="mb-3" message={error} />}
-        <Form.Item name="name" label={t("zdx.label.ssh.name")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
-          <Input placeholder={t("zdx.placeholder.ssh.name")} />
-        </Form.Item>
-        <Form.Item name="groupName" label={t("zdx.label.ssh.group")}>
-          <Input placeholder={t("zdx.placeholder.ssh.group")} />
-        </Form.Item>
-        <Flex gap={12}>
-          <Form.Item className="min-w-0 flex-1" name="host" label={t("zdx.label.ssh.host")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
-            <Input placeholder={t("zdx.placeholder.ssh.host")} />
-          </Form.Item>
-          <Form.Item name="port" label={t("zdx.label.ssh.port")} rules={[{ required: true, type: "number", min: 1, max: 65535, message: t("zdx.text.ssh.required") }]}>
-            <InputNumber min={1} max={65535} className="w-28" />
-          </Form.Item>
-        </Flex>
-        <Form.Item name="username" label={t("zdx.label.ssh.username")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
-          <Input placeholder={t("zdx.placeholder.ssh.username")} />
-        </Form.Item>
-        <Form.Item name="auth" label={t("zdx.label.ssh.auth")}>
-          <Select
-            aria-label={t("zdx.label.ssh.auth")}
-            options={[
-              { value: "password", label: t("zdx.label.ssh.authPassword") },
-              { value: "key", label: t("zdx.label.ssh.authKey") },
-              { value: "agent", label: t("zdx.label.ssh.authAgent") },
-            ]}
-          />
-        </Form.Item>
-        <Button htmlType="button" className="mb-3" icon={<KeyOutlined />} onClick={() => void generateKey()}>{t("zdx.label.ssh.generateKey")}</Button>
-        <Typography.Paragraph type="secondary">{t("zdx.text.ssh.generateKey")}</Typography.Paragraph>
-        {auth === "key" && (
-          <Form.Item name="keyPath" label={t("zdx.label.ssh.keyPath")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
-            <Input
-              readOnly
-              placeholder={t("zdx.placeholder.ssh.keyPath")}
-              addonAfter={<Button htmlType="button" type="link" size="small" icon={<KeyOutlined />} aria-label={t("zdx.label.ssh.chooseKey")} onClick={() => void chooseKey()}>{t("zdx.label.ssh.chooseKey")}</Button>}
-            />
-          </Form.Item>
-        )}
-        {auth === "agent" ? (
-          <Typography.Paragraph type="secondary">{t(agentAvailable ? "zdx.text.ssh.agentHint" : "zdx.text.ssh.agentMissing")}</Typography.Paragraph>
-        ) : keyringAvailable ? (
-          <Form.Item name="remember" valuePropName="checked" extra={t("zdx.text.ssh.rememberHint")}>
-            <Checkbox>{t(auth === "key" ? "zdx.label.ssh.rememberPassphrase" : "zdx.label.ssh.rememberPassword")}</Checkbox>
-          </Form.Item>
-        ) : (
-          <Typography.Paragraph type="secondary">{t("zdx.text.ssh.keyringUnavailable")}</Typography.Paragraph>
-        )}
-        <Form.Item name="agentForward" valuePropName="checked" extra={t("zdx.text.ssh.agentForwardHint")}>
-          <Checkbox>{t("zdx.label.ssh.agentForward")}</Checkbox>
-        </Form.Item>
-        <Form.Item name="jumps" label={t("zdx.label.ssh.jumps")} extra={t("zdx.text.ssh.jumpsHint")}>
-          <Select
-            mode="multiple"
-            allowClear
-            aria-label={t("zdx.label.ssh.jumps")}
-            placeholder={t("zdx.placeholder.ssh.jumps")}
-            options={hosts.filter((item) => item.id !== host?.id).map((item) => ({
-              value: item.id,
-              label: `${item.name} (${item.username}@${item.host})`,
-            }))}
-          />
-        </Form.Item>
-        <Form.Item name="startDir" label={t("zdx.label.ssh.startDir")}>
-          <Input placeholder={t("zdx.placeholder.ssh.startDir")} />
-        </Form.Item>
-        <Form.Item name="loginCommand" label={t("zdx.label.ssh.loginCommand")} extra={t("zdx.text.ssh.loginCommand")}>
-          <Input.TextArea aria-label={t("zdx.label.ssh.loginCommand")} placeholder={t("zdx.placeholder.ssh.loginCommand")} autoSize={{ minRows: 2, maxRows: 6 }} />
-        </Form.Item>
-        <Collapse
-          ghost
-          items={[{
-            key: "more",
-            forceRender: true,
-            label: t("zdx.label.ssh.more"),
-            children: (
-              <Flex vertical>
-                <Form.Item name="icon" label={t("zdx.label.ssh.icon")}>
-                  <Select
-                    aria-label={t("zdx.label.ssh.icon")}
-                    options={[
-                      { value: "server", label: t("zdx.label.ssh.iconServer") },
-                      { value: "cloud", label: t("zdx.label.ssh.iconCloud") },
-                      { value: "database", label: t("zdx.label.ssh.iconDatabase") },
-                      { value: "code", label: t("zdx.label.ssh.iconCode") },
-                      { value: "desktop", label: t("zdx.label.ssh.iconDesktop") },
-                    ]}
-                  />
-                </Form.Item>
-                <Form.Item name="note" label={t("zdx.label.ssh.note")} extra={t("zdx.text.ssh.note")}>
-                  <Input.TextArea aria-label={t("zdx.label.ssh.note")} placeholder={t("zdx.placeholder.ssh.note")} autoSize={{ minRows: 2, maxRows: 4 }} />
-                </Form.Item>
-                <Form.Item name="encoding" label={t("zdx.label.ssh.encoding")}>
-                  <Select
-                    aria-label={t("zdx.label.ssh.encoding")}
-                    options={[
-                      { value: "utf-8", label: t("zdx.label.ssh.encodingUtf8") },
-                      { value: "gbk", label: t("zdx.label.ssh.encodingGbk") },
-                    ]}
-                  />
-                </Form.Item>
-                <Form.Item name="x11Forward" valuePropName="checked" extra={t("zdx.text.ssh.x11")}>
-                  <Checkbox>{t("zdx.label.ssh.x11")}</Checkbox>
-                </Form.Item>
-                <Form.Item name="compression" valuePropName="checked" extra={t("zdx.text.ssh.compression")}>
-                  <Checkbox>{t("zdx.label.ssh.compression")}</Checkbox>
-                </Form.Item>
-                <Form.Item name="remoteCommand" label={t("zdx.label.ssh.remoteCommand")} extra={t("zdx.text.ssh.remoteCommand")}>
-                  <Input aria-label={t("zdx.label.ssh.remoteCommand")} placeholder={t("zdx.placeholder.ssh.remoteCommand")} />
-                </Form.Item>
-                <Form.Item name="proxyCommand" label={t("zdx.label.ssh.proxyCommand")} extra={t("zdx.text.ssh.proxyCommand")}>
-                  <Input aria-label={t("zdx.label.ssh.proxyCommand")} placeholder={t("zdx.placeholder.ssh.proxyCommand")} />
-                </Form.Item>
-                {host ? <HostForwards hostId={host.id} /> : <Typography.Paragraph type="secondary">{t("zdx.text.ssh.forwardsAfterSave")}</Typography.Paragraph>}
-              </Flex>
-            ),
-          }]}
+        {error && <Alert type="error" showIcon className="mb-3 shrink-0" message={error} />}
+        <Tabs
+          activeKey={tab}
+          destroyOnHidden={false}
+          className="min-h-0 flex-1"
+          onChange={setTab}
+          items={[
+            {
+              key: "general",
+              forceRender: true,
+              label: t("zdx.label.ssh.tabGeneral"),
+              children: (
+                <div className="overflow-y-auto pt-1" style={tabPaneStyle}>
+                  <Form.Item name="name" label={t("zdx.label.ssh.name")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
+                    <Input placeholder={t("zdx.placeholder.ssh.name")} />
+                  </Form.Item>
+                  <Flex gap={12}>
+                    <Form.Item className="min-w-0 flex-1" name="groupName" label={t("zdx.label.ssh.group")}>
+                      <Input placeholder={t("zdx.placeholder.ssh.group")} />
+                    </Form.Item>
+                    <Form.Item className="w-36" name="icon" label={t("zdx.label.ssh.icon")}>
+                      <Select
+                        aria-label={t("zdx.label.ssh.icon")}
+                        options={[
+                          { value: "server", label: t("zdx.label.ssh.iconServer") },
+                          { value: "cloud", label: t("zdx.label.ssh.iconCloud") },
+                          { value: "database", label: t("zdx.label.ssh.iconDatabase") },
+                          { value: "code", label: t("zdx.label.ssh.iconCode") },
+                          { value: "desktop", label: t("zdx.label.ssh.iconDesktop") },
+                        ]}
+                      />
+                    </Form.Item>
+                  </Flex>
+                  <Flex gap={12}>
+                    <Form.Item className="min-w-0 flex-1" name="host" label={t("zdx.label.ssh.host")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
+                      <Input placeholder={t("zdx.placeholder.ssh.host")} />
+                    </Form.Item>
+                    <Form.Item name="port" label={t("zdx.label.ssh.port")} rules={[{ required: true, type: "number", min: 1, max: 65535, message: t("zdx.text.ssh.required") }]}>
+                      <InputNumber min={1} max={65535} className="w-28" />
+                    </Form.Item>
+                  </Flex>
+                  <Form.Item name="username" label={t("zdx.label.ssh.username")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
+                    <Input placeholder={t("zdx.placeholder.ssh.username")} />
+                  </Form.Item>
+                  <Form.Item name="note" label={t("zdx.label.ssh.note")} extra={t("zdx.text.ssh.note")}>
+                    <Input.TextArea aria-label={t("zdx.label.ssh.note")} placeholder={t("zdx.placeholder.ssh.note")} autoSize={{ minRows: 2, maxRows: 4 }} />
+                  </Form.Item>
+                </div>
+              ),
+            },
+            {
+              key: "auth",
+              forceRender: true,
+              label: t("zdx.label.ssh.tabAuth"),
+              children: (
+                <div className="overflow-y-auto pt-1" style={tabPaneStyle}>
+                  <Form.Item name="auth" label={t("zdx.label.ssh.auth")}>
+                    <Select
+                      aria-label={t("zdx.label.ssh.auth")}
+                      options={[
+                        { value: "password", label: t("zdx.label.ssh.authPassword") },
+                        { value: "key", label: t("zdx.label.ssh.authKey") },
+                        { value: "agent", label: t("zdx.label.ssh.authAgent") },
+                      ]}
+                    />
+                  </Form.Item>
+                  <Button htmlType="button" className="mb-3" icon={<KeyOutlined />} onClick={() => void generateKey()}>{t("zdx.label.ssh.generateKey")}</Button>
+                  <Typography.Paragraph type="secondary">{t("zdx.text.ssh.generateKey")}</Typography.Paragraph>
+                  {auth === "key" && (
+                    <Form.Item name="keyPath" label={t("zdx.label.ssh.keyPath")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
+                      <Input
+                        readOnly
+                        placeholder={t("zdx.placeholder.ssh.keyPath")}
+                        addonAfter={<Button htmlType="button" type="link" size="small" icon={<KeyOutlined />} aria-label={t("zdx.label.ssh.chooseKey")} onClick={() => void chooseKey()}>{t("zdx.label.ssh.chooseKey")}</Button>}
+                      />
+                    </Form.Item>
+                  )}
+                  {auth === "agent" ? (
+                    <Typography.Paragraph type="secondary">{t(agentAvailable ? "zdx.text.ssh.agentHint" : "zdx.text.ssh.agentMissing")}</Typography.Paragraph>
+                  ) : keyringAvailable ? (
+                    <Form.Item name="remember" valuePropName="checked" extra={t("zdx.text.ssh.rememberHint")}>
+                      <Checkbox>{t(auth === "key" ? "zdx.label.ssh.rememberPassphrase" : "zdx.label.ssh.rememberPassword")}</Checkbox>
+                    </Form.Item>
+                  ) : (
+                    <Typography.Paragraph type="secondary">{t("zdx.text.ssh.keyringUnavailable")}</Typography.Paragraph>
+                  )}
+                  <Form.Item name="agentForward" valuePropName="checked" extra={t("zdx.text.ssh.agentForwardHint")}>
+                    <Checkbox>{t("zdx.label.ssh.agentForward")}</Checkbox>
+                  </Form.Item>
+                  {host && (
+                    <Button htmlType="button" onClick={() => void forget()} disabled={busy}>{t("zdx.label.ssh.forgetKey")}</Button>
+                  )}
+                </div>
+              ),
+            },
+            {
+              key: "terminal",
+              forceRender: true,
+              label: t("zdx.label.ssh.tabTerminal"),
+              children: (
+                <div className="overflow-y-auto pt-1" style={tabPaneStyle}>
+                  <Flex gap={12}>
+                    <Form.Item className="min-w-0 flex-1" name="term" label={t("zdx.label.ssh.term")}>
+                      <Input placeholder="xterm-256color" />
+                    </Form.Item>
+                    <Form.Item className="w-36" name="encoding" label={t("zdx.label.ssh.encoding")}>
+                      <Select
+                        aria-label={t("zdx.label.ssh.encoding")}
+                        options={[
+                          { value: "utf-8", label: t("zdx.label.ssh.encodingUtf8") },
+                          { value: "gbk", label: t("zdx.label.ssh.encodingGbk") },
+                        ]}
+                      />
+                    </Form.Item>
+                  </Flex>
+                  <Form.Item name="startDir" label={t("zdx.label.ssh.startDir")}>
+                    <Input placeholder={t("zdx.placeholder.ssh.startDir")} />
+                  </Form.Item>
+                  <Form.Item name="loginCommand" label={t("zdx.label.ssh.loginCommand")} extra={t("zdx.text.ssh.loginCommand")}>
+                    <Input.TextArea aria-label={t("zdx.label.ssh.loginCommand")} placeholder={t("zdx.placeholder.ssh.loginCommand")} autoSize={{ minRows: 2, maxRows: 6 }} />
+                  </Form.Item>
+                  <Form.Item name="remoteCommand" label={t("zdx.label.ssh.remoteCommand")} extra={t("zdx.text.ssh.remoteCommand")}>
+                    <Input aria-label={t("zdx.label.ssh.remoteCommand")} placeholder={t("zdx.placeholder.ssh.remoteCommand")} />
+                  </Form.Item>
+                </div>
+              ),
+            },
+            {
+              key: "connection",
+              forceRender: true,
+              label: t("zdx.label.ssh.tabConnection"),
+              children: (
+                <div className="overflow-y-auto pt-1" style={tabPaneStyle}>
+                  <Form.Item name="jumps" label={t("zdx.label.ssh.jumps")} extra={t("zdx.text.ssh.jumpsHint")}>
+                    <Select
+                      mode="multiple"
+                      allowClear
+                      aria-label={t("zdx.label.ssh.jumps")}
+                      placeholder={t("zdx.placeholder.ssh.jumps")}
+                      options={hosts.filter((item) => item.id !== host?.id).map((item) => ({
+                        value: item.id,
+                        label: `${item.name} (${item.username}@${item.host})`,
+                      }))}
+                    />
+                  </Form.Item>
+                  <Form.Item name="proxyCommand" label={t("zdx.label.ssh.proxyCommand")} extra={t("zdx.text.ssh.proxyCommand")}>
+                    <Input aria-label={t("zdx.label.ssh.proxyCommand")} placeholder={t("zdx.placeholder.ssh.proxyCommand")} />
+                  </Form.Item>
+                  <Form.Item name="compression" valuePropName="checked" extra={t("zdx.text.ssh.compression")}>
+                    <Checkbox>{t("zdx.label.ssh.compression")}</Checkbox>
+                  </Form.Item>
+                  <Form.Item name="x11Forward" valuePropName="checked" extra={t("zdx.text.ssh.x11")}>
+                    <Checkbox>{t("zdx.label.ssh.x11")}</Checkbox>
+                  </Form.Item>
+                  {host ? <HostForwards hostId={host.id} /> : <Typography.Paragraph type="secondary">{t("zdx.text.ssh.forwardsAfterSave")}</Typography.Paragraph>}
+                </div>
+              ),
+            },
+          ]}
         />
-        <Form.Item name="term" label={t("zdx.label.ssh.term")}>
-          <Input placeholder="xterm-256color" />
-        </Form.Item>
-        {host && (
-          <Button htmlType="button" onClick={() => void forget()} disabled={busy}>{t("zdx.label.ssh.forgetKey")}</Button>
-        )}
       </Form>
     </Modal>
   );

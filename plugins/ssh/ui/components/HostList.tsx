@@ -5,9 +5,7 @@ import type { SshHost } from "@/types/ssh";
 export default function HostList({
   hosts,
   query,
-  selectedId,
   onQuery,
-  onSelect,
   onConnect,
   onEdit,
   onDelete,
@@ -19,9 +17,7 @@ export default function HostList({
 }: {
   hosts: SshHost[];
   query: string;
-  selectedId: number | null;
   onQuery: (query: string) => void;
-  onSelect: (id: number) => void;
   onConnect: (host: SshHost) => void;
   onEdit: (host: SshHost) => void;
   onDelete: (host: SshHost) => void;
@@ -75,31 +71,29 @@ export default function HostList({
             <Typography.Text type="secondary">{hosts.length === 0 ? t("zdx.text.ssh.emptyHosts") : t("zdx.text.ssh.noMatch")}</Typography.Text>
           </div>
         )}
-        {recent.length > 0 && (
-          <section className="mb-5">
-            <div className="pb-2 text-xs" style={{ color: token.colorTextSecondary }}>{t("zdx.label.ssh.recent")}</div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {recent.length > 0 && hosts.length > recent.length && (
+          <section className="mb-4">
+            <div className="pb-1.5 text-xs" style={{ color: token.colorTextSecondary }}>{t("zdx.label.ssh.recent")}</div>
+            <div className="grid gap-2" style={cardGrid}>
               {recent.map((host) => (
-                <HostCard key={`recent-${host.id}`} host={host} selected={host.id === selectedId} phase={phases[host.id]} token={token} t={t} onSelect={onSelect} onConnect={onConnect} onEdit={onEdit} onDelete={onDelete} />
+                <HostCard key={`recent-${host.id}`} host={host} phase={phases[host.id]} token={token} t={t} onConnect={onConnect} onEdit={onEdit} onDelete={onDelete} />
               ))}
             </div>
           </section>
         )}
         {sections.map(([group, items]) => (
-          <section key={group || "ungrouped"} className="mb-5">
-            <div className="pb-2 text-xs" style={{ color: token.colorTextSecondary }}>{group || t("zdx.text.ssh.ungrouped")}</div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <section key={group || "ungrouped"} className="mb-4">
+            <div className="pb-1.5 text-xs" style={{ color: token.colorTextSecondary }}>{group || t("zdx.text.ssh.ungrouped")}</div>
+            <div className="grid gap-2" style={cardGrid}>
             {items.map((host) => (
               <HostCard
                 key={host.id}
                 host={host}
-                selected={host.id === selectedId}
                 phase={phases[host.id]}
                 token={token}
                 t={t}
                 draggable
                 dragging={dragId === host.id}
-                onSelect={onSelect}
                 onConnect={onConnect}
                 onEdit={onEdit}
                 onDelete={onDelete}
@@ -141,13 +135,11 @@ export default function HostList({
 
 function HostCard({
   host,
-  selected,
   phase,
   token,
   t,
   draggable = false,
   dragging = false,
-  onSelect,
   onConnect,
   onEdit,
   onDelete,
@@ -157,13 +149,11 @@ function HostCard({
   onDrop,
 }: {
   host: SshHost;
-  selected: boolean;
   phase?: string;
-  token: { colorBgElevated: string; colorBorderSecondary: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string };
+  token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string; colorSuccess: string; colorError: string; colorWarning: string };
   t: (key: string, options?: Record<string, unknown>) => string;
   draggable?: boolean;
   dragging?: boolean;
-  onSelect: (id: number) => void;
   onConnect: (host: SshHost) => void;
   onEdit: (host: SshHost) => void;
   onDelete: (host: SshHost) => void;
@@ -172,65 +162,82 @@ function HostCard({
   onDragOver?: (event: DragEvent<HTMLDivElement>) => void;
   onDrop?: (event: DragEvent<HTMLDivElement>) => void;
 }) {
+  const [hot, setHot] = useState(false);
   const status = phaseText(t, phase);
+  const subtitle = [
+    `${host.username}@${host.host}:${host.port}`,
+    (host.jumps?.length ?? 0) > 0 ? t("zdx.text.ssh.viaJump", { count: host.jumps.length }) : "",
+    host.note ?? "",
+  ].filter(Boolean).join(" · ");
   return (
     <div
       role="button"
       aria-label={host.name}
       tabIndex={0}
       draggable={draggable}
-      className="group flex h-full cursor-pointer flex-col gap-3 rounded-xl p-3 text-left outline-none"
-      style={{ background: token.colorBgElevated, boxShadow: `inset 0 0 0 1px ${selected ? token.colorPrimary : token.colorBorderSecondary}`, opacity: dragging ? 0.55 : 1 }}
-      onClick={() => { onSelect(host.id); onConnect(host); }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") { onSelect(host.id); onConnect(host); }
+      className="relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none"
+      style={{ background: hot ? token.colorFillSecondary : token.colorFillQuaternary, opacity: dragging ? 0.55 : 1 }}
+      onClick={() => onConnect(host)}
+      onKeyDown={(event) => { if (event.key === "Enter") onConnect(host); }}
+      onMouseEnter={() => setHot(true)}
+      onMouseLeave={() => setHot(false)}
+      onFocus={() => setHot(true)}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (!(next instanceof Node) || !event.currentTarget.contains(next)) setHot(false);
       }}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg" style={{ background: token.colorFillQuaternary, color: token.colorPrimary }}>
-          <HostMark name={host.icon} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium" style={{ color: token.colorText }}>{host.name}</div>
-          <div className="truncate text-xs" style={{ color: token.colorTextTertiary }}>{host.username}@{host.host}:{host.port}</div>
-        </div>
-        <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={(event) => event.stopPropagation()}>
-          <Tooltip title={t("zdx.label.ssh.editHost")}>
-            <Button type="text" size="small" aria-label={t("zdx.label.ssh.editHost")} icon={<EditOutlined />} onClick={() => onEdit(host)} />
-          </Tooltip>
-          <Popconfirm
-            title={t("zdx.text.ssh.deleteConfirm", { name: host.name })}
-            okText={t("zdx.label.ssh.deleteHost")}
-            cancelText={t("zdx.label.ssh.cancel")}
-            okButtonProps={{ danger: true }}
-            onConfirm={() => onDelete(host)}
-          >
-            <Button type="text" size="small" danger aria-label={t("zdx.label.ssh.deleteHost")} icon={<DeleteOutlined />} onClick={(event) => event.stopPropagation()} />
-          </Popconfirm>
-        </div>
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-base" style={{ background: token.colorBgElevated, color: token.colorPrimary }}>
+        <HostMark name={host.icon} />
       </div>
-      {host.note && <div className="truncate text-xs" style={{ color: token.colorTextTertiary }}>{host.note}</div>}
-      {((host.jumps?.length ?? 0) > 0 || status) && (
-        <div className="mt-auto flex flex-wrap items-center gap-1">
-          {(host.jumps?.length ?? 0) > 0 && <Tag style={badgeStyle}>{t("zdx.text.ssh.viaJump", { count: host.jumps.length })}</Tag>}
-          {status && <Tag color={phase === "ready" ? "success" : phase === "closed" ? "error" : undefined} style={badgeStyle}>{status}</Tag>}
-        </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{host.name}</div>
+        <div className="truncate text-xs leading-4" style={{ color: token.colorTextTertiary }}>{subtitle}</div>
+      </div>
+      {status && (
+        <Tooltip title={status}>
+          <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: phaseColor(token, phase) }} aria-label={status} />
+        </Tooltip>
       )}
+      <div
+        className="absolute inset-y-0 right-0 flex items-center pr-1.5"
+        style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: token.colorFillSecondary }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <Tooltip title={t("zdx.label.ssh.editHost")}>
+          <Button type="text" size="small" aria-label={t("zdx.label.ssh.editHost")} icon={<EditOutlined />} onClick={() => onEdit(host)} />
+        </Tooltip>
+        <Popconfirm
+          title={t("zdx.text.ssh.deleteConfirm", { name: host.name })}
+          okText={t("zdx.label.ssh.deleteHost")}
+          cancelText={t("zdx.label.ssh.cancel")}
+          okButtonProps={{ danger: true }}
+          onConfirm={() => onDelete(host)}
+        >
+          <Button type="text" size="small" danger aria-label={t("zdx.label.ssh.deleteHost")} icon={<DeleteOutlined />} onClick={(event) => event.stopPropagation()} />
+        </Popconfirm>
+      </div>
     </div>
   );
 }
 
-const badgeStyle = { margin: 0, fontSize: 12, lineHeight: "16px", paddingInline: 6 };
+const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" };
 
 function phaseText(t: (key: string) => string, phase?: string) {
   if (phase === "ready") return t("zdx.text.ssh.ready");
   if (phase === "closed") return t("zdx.text.ssh.closed");
   if (phase === "connecting" || phase === "authenticating" || phase === "verifying") return t("zdx.text.ssh.connecting");
   return "";
+}
+
+function phaseColor(token: { colorSuccess: string; colorError: string; colorWarning: string }, phase?: string) {
+  if (phase === "ready") return token.colorSuccess;
+  if (phase === "closed") return token.colorError;
+  return token.colorWarning;
 }
 
 function HostMark({ name }: { name?: string | null }) {

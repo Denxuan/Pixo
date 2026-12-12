@@ -2,11 +2,9 @@ import type { DockerEndpoint, DockerKind } from "@plugins/docker/ui/types";
 
 export default function EndpointList({
   endpoints,
-  selectedId,
   connectedId,
   sshEnabled,
   phase,
-  onSelect,
   onConnect,
   onCreate,
   onEdit,
@@ -15,11 +13,9 @@ export default function EndpointList({
   onSettings,
 }: {
   endpoints: DockerEndpoint[];
-  selectedId: number | null;
   connectedId: number | null;
   sshEnabled: boolean;
   phase: string;
-  onSelect: (endpoint: DockerEndpoint) => void;
   onConnect: (endpoint: DockerEndpoint) => void;
   onCreate: () => void;
   onEdit: (endpoint: DockerEndpoint) => void;
@@ -63,57 +59,110 @@ export default function EndpointList({
         {endpoints.length > 0 && visible.length === 0 && (
           <div className="py-6"><Typography.Text type="secondary">{t("zdx.text.docker.noMatch")}</Typography.Text></div>
         )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {visible.map((endpoint) => {
-            const selected = endpoint.id === selectedId;
-            const sshOff = endpoint.kind === "ssh" && !sshEnabled;
-            const detail = endpointDetail(endpoint);
-            const live = endpoint.id === connectedId;
-            return (
-              <div
-                key={endpoint.id}
-                role="button"
-                tabIndex={0}
-                aria-label={endpoint.name}
-                className="group flex h-full cursor-pointer flex-col gap-3 rounded-xl p-3 text-left outline-none"
-                style={{ background: token.colorBgElevated, boxShadow: `inset 0 0 0 1px ${selected ? token.colorPrimary : token.colorBorderSecondary}` }}
-                onClick={() => { onSelect(endpoint); onConnect(endpoint); }}
-                onKeyDown={(event) => { if (event.key === "Enter") { onSelect(endpoint); onConnect(endpoint); } }}
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg" style={{ background: token.colorFillQuaternary, color: token.colorPrimary }}>
-                    <CloudServerOutlined />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium" style={{ color: token.colorText }}>{endpoint.name}</div>
-                    {detail && <div className="truncate text-xs" style={{ color: token.colorTextTertiary }}>{detail}</div>}
-                  </div>
-                  <div className="flex shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={(event) => event.stopPropagation()}>
-                    <Tooltip title={t("zdx.label.docker.editEndpoint")}>
-                      <Button type="text" size="small" aria-label={t("zdx.label.docker.editEndpoint")} icon={<EditOutlined />} onClick={() => onEdit(endpoint)} />
-                    </Tooltip>
-                    <Tooltip title={t("zdx.label.docker.deleteEndpoint")}>
-                      <Button type="text" size="small" danger aria-label={t("zdx.label.docker.deleteEndpoint")} icon={<DeleteOutlined />} onClick={() => onDelete(endpoint)} />
-                    </Tooltip>
-                  </div>
-                </div>
-                <div className="mt-auto flex flex-wrap items-center gap-1">
-                  <Tag style={badgeStyle}>{kindLabel(t, endpoint.kind)}</Tag>
-                  {live && phase === "ready" && <Tag color="success" style={badgeStyle}>{t("zdx.text.docker.ready")}</Tag>}
-                  {live && phase === "connecting" && <Tag style={badgeStyle}>{t("zdx.text.docker.connecting")}</Tag>}
-                  {live && phase === "closed" && <Tag color="error" style={badgeStyle}>{t("zdx.text.docker.unreachableTitle")}</Tag>}
-                </div>
-                {sshOff && <div className="text-xs" style={{ color: token.colorWarning }}>{t("zdx.text.docker.sshOff")}</div>}
-              </div>
-            );
-          })}
+        <div className="grid gap-2" style={cardGrid}>
+          {visible.map((endpoint) => (
+            <EndpointCard
+              key={endpoint.id}
+              endpoint={endpoint}
+              live={endpoint.id === connectedId}
+              phase={phase}
+              sshOff={endpoint.kind === "ssh" && !sshEnabled}
+              token={token}
+              t={t}
+              onConnect={onConnect}
+              onEdit={onEdit}
+              onDelete={onDelete}
+            />
+          ))}
         </div>
       </div>
     </div>
   );
 }
 
-const badgeStyle = { margin: 0, fontSize: 12, lineHeight: "16px", paddingInline: 6 };
+const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" };
+
+function EndpointCard({
+  endpoint,
+  live,
+  phase,
+  sshOff,
+  token,
+  t,
+  onConnect,
+  onEdit,
+  onDelete,
+}: {
+  endpoint: DockerEndpoint;
+  live: boolean;
+  phase: string;
+  sshOff: boolean;
+  token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorWarning: string; colorFillQuaternary: string; colorFillSecondary: string; colorSuccess: string; colorError: string };
+  t: (key: string, options?: Record<string, unknown>) => string;
+  onConnect: (endpoint: DockerEndpoint) => void;
+  onEdit: (endpoint: DockerEndpoint) => void;
+  onDelete: (endpoint: DockerEndpoint) => void;
+}) {
+  const [hot, setHot] = useState(false);
+  const detail = endpointDetail(endpoint);
+  const subtitle = [kindLabel(t, endpoint.kind), detail].filter(Boolean).join(" · ");
+  const status = sshOff ? t("zdx.text.docker.sshOff") : live ? phaseText(t, phase) : "";
+  const dot = sshOff || (live && phase !== "ready" && phase !== "closed")
+    ? token.colorWarning
+    : phase === "closed"
+      ? token.colorError
+      : token.colorSuccess;
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={endpoint.name}
+      className="relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none"
+      style={{ background: hot ? token.colorFillSecondary : token.colorFillQuaternary }}
+      onClick={() => onConnect(endpoint)}
+      onKeyDown={(event) => { if (event.key === "Enter") onConnect(endpoint); }}
+      onMouseEnter={() => setHot(true)}
+      onMouseLeave={() => setHot(false)}
+      onFocus={() => setHot(true)}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (!(next instanceof Node) || !event.currentTarget.contains(next)) setHot(false);
+      }}
+    >
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-base" style={{ background: token.colorBgElevated, color: token.colorPrimary }}>
+        <CloudServerOutlined />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{endpoint.name}</div>
+        <div className="truncate text-xs leading-4" style={{ color: token.colorTextTertiary }}>{subtitle}</div>
+      </div>
+      {status && (
+        <Tooltip title={status}>
+          <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} aria-label={status} />
+        </Tooltip>
+      )}
+      <div
+        className="absolute inset-y-0 right-0 flex items-center pr-1.5"
+        style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: token.colorFillSecondary }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <Tooltip title={t("zdx.label.docker.editEndpoint")}>
+          <Button type="text" size="small" aria-label={t("zdx.label.docker.editEndpoint")} icon={<EditOutlined />} onClick={() => onEdit(endpoint)} />
+        </Tooltip>
+        <Tooltip title={t("zdx.label.docker.deleteEndpoint")}>
+          <Button type="text" size="small" danger aria-label={t("zdx.label.docker.deleteEndpoint")} icon={<DeleteOutlined />} onClick={() => onDelete(endpoint)} />
+        </Tooltip>
+      </div>
+    </div>
+  );
+}
+
+function phaseText(t: (key: string) => string, phase: string) {
+  if (phase === "ready") return t("zdx.text.docker.ready");
+  if (phase === "closed") return t("zdx.text.docker.unreachableTitle");
+  if (phase === "connecting") return t("zdx.text.docker.connecting");
+  return "";
+}
 
 function kindLabel(t: (key: string) => string, kind: DockerKind) {
   if (kind === "local") return t("zdx.label.docker.kindLocal");

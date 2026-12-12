@@ -3,7 +3,7 @@
   "name": "docker",
   "displayName": { "zh-CN": "Docker", "en": "Docker" },
   "description": { "zh-CN": "管理本机和远程的容器", "en": "Manage local and remote containers" },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "order": 20,
   "engines": { "pixo": "^1.0.0" },
   "activationEvents": ["onStartupFinished"],

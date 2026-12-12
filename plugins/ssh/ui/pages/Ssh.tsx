@@ -52,7 +52,6 @@ export default function SshPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hosts, setHosts] = useState<SshHost[]>([]);
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [editing, setEditing] = useState<SshHost | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
@@ -155,7 +154,6 @@ export default function SshPage() {
       const key = `ssh-${host.id}-${(tabSerial += 1)}`;
       setTabs([{ key, host, generation: 0, sessionId: null, phase: "connecting", suspended: false }]);
       setActive(key);
-      setSelectedId(host.id);
       setReadyForLaunch(true);
       return;
     }
@@ -183,7 +181,6 @@ export default function SshPage() {
     skipEmptySave.current = true;
     setTabs(next);
     setActive(next[next.length - 1]?.key ?? "");
-    setSelectedId(next[next.length - 1]?.host.id ?? null);
     setReadyForLaunch(true);
   }, [enabled, hosts, t]);
 
@@ -211,7 +208,6 @@ export default function SshPage() {
   function connect(host: SshHost, fresh = false) {
     rememberHost(host.id);
     setError("");
-    setSelectedId(host.id);
     setBoard(false);
     const existing = fresh ? null : focusExistingSession(tabsRef.current.map((tab) => ({ key: tab.key, hostId: tab.host.id, phase: tab.phase })), host.id);
     if (existing) {
@@ -486,10 +482,8 @@ export default function SshPage() {
           <HostList
             hosts={hosts}
             query={query}
-            selectedId={selectedId}
             phases={phases}
             onQuery={setQuery}
-            onSelect={setSelectedId}
             onConnect={connect}
             onEdit={(host) => { setEditing(host); setFormOpen(true); }}
             onDelete={(host) => void removeHost(host)}
