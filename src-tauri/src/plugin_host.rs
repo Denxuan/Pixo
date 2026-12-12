@@ -1522,13 +1522,23 @@ fn view_record(root: &Path, record: &InstalledRecord, language: &str, ready: boo
         permissions: record.permissions.clone(),
         process: record.process.clone(),
         route: record.route.clone(),
-        nav_group: record.nav_group.clone(),
+        nav_group: view_group(root, record),
         icon,
         category_id,
         category,
         ui_path: root.join(&record.id).join(if record.browser.is_empty() { "ui.js" } else { &record.browser }).to_string_lossy().into_owned(),
         ready,
     }
+}
+
+fn view_group(root: &Path, record: &InstalledRecord) -> String {
+    workspace_manifest(&record.id)
+        .or_else(|| read_manifest(&root.join(&record.id)).ok())
+        .as_ref()
+        .and_then(|manifest| manifest.get("contributes")?.get("views")?.as_array()?.first()?.get("group")?.as_str())
+        .filter(|group| *group == "common" || *group == "more")
+        .map(str::to_string)
+        .unwrap_or_else(|| record.nav_group.clone())
 }
 
 fn presented(root: &Path, record: &InstalledRecord, zh: bool) -> (String, String, String) {
@@ -2022,7 +2032,9 @@ mod tests {
         }
         let ssh = std::fs::read_to_string(root.join("ssh/plugin.json")).unwrap();
         let ssh: serde_json::Value = serde_json::from_str(&ssh).unwrap();
-        assert_eq!(super::read_package(&ssh, "macos").unwrap().tray, ["ssh.tray"]);
+        let package = super::read_package(&ssh, "macos").unwrap();
+        assert_eq!(package.tray, ["ssh.tray"]);
+        assert_eq!(package.group, "more");
         let docker = std::fs::read_to_string(root.join("docker/plugin.json")).unwrap();
         let docker: serde_json::Value = serde_json::from_str(&docker).unwrap();
         assert!(super::read_package(&docker, "macos").unwrap().commands.iter().any(|command| command == "docker.dependents"));

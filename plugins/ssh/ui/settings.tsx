@@ -86,51 +86,6 @@ export function SshExport({ onNotice, onError }: Slot) {
   );
 }
 
-export function SshSession() {
-  const { t } = useTranslation();
-  return <SettingRow label={t("zdx.label.nav.ssh")} description={t("zdx.text.ssh.sessionNote")} />;
-}
-
-export function SshCapability({ desktop }: { desktop: boolean }) {
-  const { t } = useTranslation();
-  const [lines, setLines] = useState<string[]>([t("zdx.text.system.sessionPending")]);
-
-  useEffect(() => {
-    if (!desktop) return;
-    let alive = true;
-    void sshStatus()
-      .then((status) => {
-        if (!alive) return;
-        setLines([
-          status.keyringAvailable ? t("zdx.text.system.keyringOn") : t("zdx.text.system.keyringOff"),
-          status.agentAvailable ? t("zdx.text.system.agentOn") : t("zdx.text.system.agentOff"),
-        ]);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [desktop, t]);
-
-  const shown = desktop ? lines : [t("zdx.text.system.desktopOnly")];
-  return (
-    <SettingRow
-      label={t("zdx.label.system.sshFeature")}
-      description={<>{shown.map((line) => <div key={line}>{line}</div>)}</>}
-    />
-  );
-}
-
-export async function sshActivity(_profile: unknown, t: (key: string, options?: Record<string, unknown>) => string) {
-  if (!isDesktop()) return "";
-  try {
-    const status = await sshStatus();
-    return status.sessions > 0 ? t("zdx.text.system.activitySsh", { count: status.sessions }) : "";
-  } catch {
-    return "";
-  }
-}
-
 function importNotice(t: (key: string, options?: Record<string, unknown>) => string, report: HostImportReport) {
   const parts = [
     report.imported > 0 ? t("zdx.text.system.importDone", { imported: report.imported }) : "",

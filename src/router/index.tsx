@@ -18,13 +18,6 @@ function HomeRedirect() {
 
   useEffect(() => {
     let alive = true;
-    const sshHost = new URLSearchParams(window.location.search).get("sshHost");
-    if (sshHost && /^[1-9]\d*$/.test(sshHost)) {
-      navigate("/ssh", { replace: true });
-      return () => {
-        alive = false;
-      };
-    }
     if (!isDesktop()) {
       navigate("/clipboard", { replace: true });
       return () => {
@@ -75,8 +68,12 @@ function GuardedShell() {
   );
 }
 
+function RouteHold() {
+  return <div className="flex h-full items-center justify-center"><Spin /></div>;
+}
+
 export default function AppRouter() {
-  const installed = useInstalledPlugins();
+  const { plugins: installed, loaded } = useInstalledPlugins();
   return (
     <HashRouter>
       <Routes>
@@ -89,7 +86,7 @@ export default function AppRouter() {
           {installed.filter((plugin) => plugin.route.length > 1).map((plugin) => <Route key={plugin.id} path={plugin.route} element={<InstalledPluginPage plugin={plugin} />} />)}
           <Route path="/clipboard/settings" element={<Navigate to="/clipboard" replace state={{ openSettings: true }} />} />
           <Route path="/settings/:section?" element={<SystemSettingsPage />} />
-          <Route path="*" element={<HomeRedirect />} />
+          <Route path="*" element={loaded ? <HomeRedirect /> : <RouteHold />} />
         </Route>
       </Routes>
     </HashRouter>

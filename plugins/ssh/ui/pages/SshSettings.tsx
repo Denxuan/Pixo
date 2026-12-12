@@ -1,5 +1,6 @@
 import { SshRequestError, sshForgetKnownHost, sshKnownHosts, sshSetKeepalive, sshStatus } from "@/api/ssh";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { SshExport, SshPlace } from "../settings";
 import type { SshStatus, TrustedHost } from "@/types/ssh";
 import { isDesktop } from "@/utils/desktop";
 import { sshErrorText } from "@/utils/sshMessage";
@@ -10,6 +11,7 @@ export default function SshSettingsPage() {
   const [status, setStatus] = useState<SshStatus | null>(null);
   const [keepalive, setKeepalive] = useState<number | null>(30);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (!desktop) return;
@@ -40,6 +42,7 @@ export default function SshSettingsPage() {
     <Flex vertical gap={24}>
       {!desktop && <Alert type="info" showIcon message={t("zdx.text.ssh.desktopOnly")} />}
       {error && <Alert type="error" showIcon message={error} />}
+      {notice && <Alert type="success" showIcon message={notice} />}
       <SettingGroup title={t("zdx.label.ssh.behavior")}>
         <SettingRow label={t("zdx.label.ssh.keepalive")} description={t("zdx.text.ssh.keepaliveHint")}>
           <InputNumber
@@ -56,6 +59,10 @@ export default function SshSettingsPage() {
         <SettingRow label={t("zdx.label.ssh.authKey")} description={status?.keyringAvailable ? t("zdx.text.system.keyringOn") : t("zdx.text.system.keyringOff")}>
           <Typography.Text type="secondary">{status?.agentAvailable ? t("zdx.text.system.agentOn") : t("zdx.text.system.agentOff")}</Typography.Text>
         </SettingRow>
+      </SettingGroup>
+      <SettingGroup title={t("zdx.label.system.dataSsh")}>
+        <SshPlace onNotice={setNotice} onError={setError} />
+        <SshExport onNotice={setNotice} onError={setError} />
       </SettingGroup>
       <KnownHosts desktop={desktop} />
     </Flex>

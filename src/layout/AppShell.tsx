@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { clipboardStatus, takeClipboardMainRequest } from "@/api/clipboard";
 import { pluginUpdates } from "@/api/plugins";
@@ -20,6 +21,15 @@ const subscribeMotion = (onChange: () => void) => {
   motionQuery.addEventListener("change", onChange);
   return () => motionQuery.removeEventListener("change", onChange);
 };
+
+function showsAppChrome() {
+  if (!isDesktop()) return true;
+  try {
+    return getCurrentWindow().label === "main";
+  } catch {
+    return true;
+  }
+}
 
 function mainWindowTarget(path: string) {
   const clean = path.split("?")[0];
@@ -45,7 +55,7 @@ export default function AppShell() {
   const [pluginOn, setPluginOn] = useState<Record<string, boolean | null>>({});
   const [pluginUpdateCount, setPluginUpdateCount] = useState(0);
   const hostOs = useHostOs();
-  const installedPlugins = useInstalledPlugins();
+  const { plugins: installedPlugins } = useInstalledPlugins();
   const reduceMotion = useSyncExternalStore(subscribeMotion, () => motionQuery.matches);
   const onSettings = location.pathname.startsWith("/settings");
   const selected = location.pathname.startsWith("/screenshot")
@@ -183,11 +193,11 @@ export default function AppShell() {
     ...placed.common.map(pluginItem),
   ];
   const moreItems = placed.more.map(pluginItem);
-  const detached = new URLSearchParams(window.location.search).has("sshHost");
+  const chrome = showsAppChrome();
 
   return (
     <Layout className="h-full overflow-hidden" style={{ height: "100%" }}>
-      {!detached && <Layout.Sider
+      {chrome && <Layout.Sider
         theme="light"
         collapsible
         collapsed={collapsed}
@@ -264,9 +274,9 @@ export default function AppShell() {
           </PluginBoundary>
         </main>
       </Layout.Content>
-      {!detached && <PermissionPrompt />}
-      {!detached && <UpdatePrompt />}
-      {!detached && <FirstRun />}
+      {chrome && <PermissionPrompt />}
+      {chrome && <UpdatePrompt />}
+      {chrome && <FirstRun />}
     </Layout>
   );
 }

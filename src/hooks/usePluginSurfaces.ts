@@ -4,7 +4,7 @@ import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
 import { loadPluginSurface, type PluginSurface } from "@/plugins/surface";
 
 export function usePluginSurfaces() {
-  const installed = useInstalledPlugins();
+  const { plugins: installed } = useInstalledPlugins();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const [surfaces, setSurfaces] = useState<PluginSurface[]>([]);

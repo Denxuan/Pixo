@@ -7,6 +7,7 @@ import { isDesktop } from "@/utils/desktop";
 export function useInstalledPlugins() {
   const { i18n } = useTranslation();
   const [items, setItems] = useState<InstalledPlugin[]>([]);
+  const [loaded, setLoaded] = useState(!isDesktop());
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -14,10 +15,14 @@ export function useInstalledPlugins() {
     const load = () => {
       void pluginInstalled(i18n.language || "zh-CN")
         .then((next) => {
-          if (alive) setItems(next.filter((item) => item.ready));
+          if (!alive) return;
+          setItems(next.filter((item) => item.ready));
+          setLoaded(true);
         })
         .catch(() => {
-          if (alive) setItems([]);
+          if (!alive) return;
+          setItems([]);
+          setLoaded(true);
         });
     };
     load();
@@ -32,5 +37,5 @@ export function useInstalledPlugins() {
     };
   }, [i18n.language]);
 
-  return items;
+  return { plugins: items, loaded };
 }
