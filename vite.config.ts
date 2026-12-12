@@ -24,6 +24,7 @@ export default defineConfig(() => ({
           antd: [
             "Alert",
             "Avatar",
+            "Badge",
             "Button",
             "Card",
             "Checkbox",

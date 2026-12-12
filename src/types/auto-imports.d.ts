@@ -15,6 +15,7 @@ declare global {
   const ArrowUpOutlined: typeof import('@ant-design/icons').ArrowUpOutlined
   const AutoComplete: typeof import('antd').AutoComplete
   const Avatar: typeof import('antd').Avatar
+  const Badge: typeof import('antd').Badge
   const BorderOuterOutlined: typeof import('@ant-design/icons').BorderOuterOutlined
   const Button: typeof import('antd').Button
   const Card: typeof import('antd').Card
