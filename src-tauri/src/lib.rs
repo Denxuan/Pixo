@@ -4,6 +4,7 @@ mod plugin_host;
 mod panel_anchor;
 mod permissions;
 mod screenshot;
+mod semver;
 mod plugins;
 mod shortcut;
 mod system_settings;
