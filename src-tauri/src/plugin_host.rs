@@ -15,7 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 pub const API_VERSION: u32 = 1;
-pub const CATALOG_URL: &str = "https://github.com/Denxuan/Pixo/releases/latest/download/plugins.json";
+pub const CATALOG_URL: &str = "https://github.com/Denxuan/Pixo/releases/download/plugins/plugins.json";
 pub const DOWNLOAD_PREFIX: &str = "https://github.com/Denxuan/Pixo/releases/download/";
 const MAX_BYTES: usize = 80 * 1024 * 1024;
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(8);
@@ -29,6 +29,31 @@ const PERMISSIONS: &[&str] = &[
     "opener:allow-reveal-item-in-dir",
     "opener:allow-open-url",
 ];
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUpdate {
+    pub id: String,
+    pub current: String,
+    pub latest: String,
+}
+
+pub fn select_plugin_updates(installed: &[(&str, &str)], catalog: &[(&str, &str)]) -> Vec<PluginUpdate> {
+    let mut updates = Vec::new();
+    for (id, current) in installed {
+        let Some((_, latest)) = catalog.iter().find(|(catalog_id, _)| catalog_id == id) else {
+            continue;
+        };
+        if crate::semver::is_newer(current, latest) {
+            updates.push(PluginUpdate {
+                id: (*id).to_string(),
+                current: (*current).to_string(),
+                latest: (*latest).to_string(),
+            });
+        }
+    }
+    updates
+}
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -524,6 +549,22 @@ fn remove_plugin_data(root: &Path, id: &str) -> Result<(), String> {
         return Err("invalid_input".into());
     }
     remove_direct_child(root, id)
+}
+
+#[tauri::command]
+pub async fn plugin_updates(app: AppHandle, language: String) -> Result<Vec<PluginUpdate>, String> {
+    let catalog = catalog_for(language).await?;
+    let records = tauri::async_runtime::spawn_blocking(move || {
+        let root = plugins_root(&app)?;
+        read_records(&root)
+    })
+    .await
+    .map_err(|_| "storage".to_string())??;
+    let installed: Vec<(String, String)> = records.into_iter().map(|record| (record.id, record.version)).collect();
+    let published: Vec<(String, String)> = catalog.into_iter().map(|entry| (entry.id, entry.version)).collect();
+    let installed_refs: Vec<(&str, &str)> = installed.iter().map(|(id, version)| (id.as_str(), version.as_str())).collect();
+    let published_refs: Vec<(&str, &str)> = published.iter().map(|(id, version)| (id.as_str(), version.as_str())).collect();
+    Ok(select_plugin_updates(&installed_refs, &published_refs))
 }
 
 #[tauri::command]
@@ -1892,6 +1933,28 @@ mod tests {
         assert!(super::workspace_ui("../ssh").is_none());
         assert!(super::workspace_ui("ssh/../../ssh").is_none());
         assert!(super::workspace_ui("SSH").is_none());
+    }
+
+    #[test]
+    fn selects_plugin_updates_only_when_the_catalog_version_is_newer() {
+        let updates = super::select_plugin_updates(
+            &[("ssh", "1.0.0"), ("docker", "1.2.0"), ("brew", "beta"), ("notes", "1.0.0")],
+            &[("ssh", "1.1.0"), ("docker", "1.2.0"), ("brew", "1.0.0"), ("notes", "1.0")],
+        );
+        assert_eq!(updates.len(), 2);
+        assert_eq!(updates[0].id, "ssh");
+        assert_eq!(updates[0].current, "1.0.0");
+        assert_eq!(updates[0].latest, "1.1.0");
+        assert_eq!(updates[1].id, "brew");
+        assert_eq!(updates[1].latest, "1.0.0");
+    }
+
+    #[test]
+    fn catalog_url_is_the_plugins_prerelease() {
+        assert_eq!(
+            super::CATALOG_URL,
+            "https://github.com/Denxuan/Pixo/releases/download/plugins/plugins.json"
+        );
     }
 
     #[test]

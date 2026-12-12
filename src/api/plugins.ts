@@ -17,6 +17,12 @@ export type CatalogEntry = {
   sha256: string;
 };
 
+export type PluginUpdate = {
+  id: string;
+  current: string;
+  latest: string;
+};
+
 export type InstalledPlugin = {
   id: string;
   version: string;
@@ -58,6 +64,11 @@ export function invalidatePluginInstalled() {
 export function pluginCatalog(language: string) {
   if (!isDesktop()) return Promise.resolve([] as CatalogEntry[]);
   return invoke<CatalogEntry[]>("plugin_catalog", { language });
+}
+
+export function pluginUpdates(language: string) {
+  if (!isDesktop()) return Promise.resolve([] as PluginUpdate[]);
+  return invoke<PluginUpdate[]>("plugin_updates", { language });
 }
 
 export function pluginInstalled(language: string) {
