@@ -296,10 +296,6 @@ export default function TerminalView({
     });
     const showMenu = (event: MouseEvent) => {
       event.preventDefault();
-      if (!event.shiftKey) {
-        void navigator.clipboard.readText().then((text) => paste(term, text, translateRef.current)).catch(() => undefined);
-        return;
-      }
       setMenuAt({ x: event.clientX, y: event.clientY, path: pathUnderPointer(term, event) });
     };
     element.addEventListener("contextmenu", showMenu);
@@ -575,8 +571,12 @@ export default function TerminalView({
                 { key: "copy", label: t("zdx.label.ssh.copy"), disabled: !termRef.current?.getSelection() },
                 { key: "paste", label: t("zdx.label.ssh.paste") },
                 { key: "selectAll", label: t("zdx.label.ssh.selectAll") },
+                { type: "divider" },
                 { key: "clear", label: t("zdx.label.ssh.clearTerminal") },
                 { key: "search", label: t("zdx.label.ssh.searchOutput") },
+                { type: "divider" },
+                { key: "uploadFiles", label: t("zdx.label.ssh.uploadFiles"), disabled: phase !== "ready" },
+                { key: "uploadFolder", label: t("zdx.label.ssh.uploadFolder"), disabled: phase !== "ready" },
                 { type: "divider" },
                 { key: "copyConnection", label: t("zdx.label.ssh.copyConnection") },
                 { key: "copyPath", label: t("zdx.label.ssh.copyPath"), disabled: !cwd },
@@ -601,6 +601,8 @@ export default function TerminalView({
                 if (key === "selectAll") term.selectAll();
                 if (key === "clear") term.clear();
                 if (key === "search") searchInputRef.current?.focus();
+                if (key === "uploadFiles") void pickUpload("files");
+                if (key === "uploadFolder") void pickUpload("folder");
               },
             }}
           >

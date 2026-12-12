@@ -1,3 +1,4 @@
+import type { MenuProps } from "antd";
 import { SshRequestError, sshCreateFile, sshEditFile, sshListDir, sshMakeDir, sshRemove, sshRename, sshSetMode } from "@/api/ssh";
 import type { SshRemoteEntry, SshRemoteListing } from "@/types/ssh";
 import { formatBytes } from "@/utils/sshTransfer";
@@ -11,6 +12,31 @@ function validName(name: string) {
 
 function validMode(mode: string) {
   return /^[0-7]{3,4}$/.test(mode.trim());
+}
+
+function fileMenuItems(entry: SshRemoteEntry | null, selected: string[], hasParent: boolean, t: (key: string) => string): NonNullable<MenuProps["items"]> {
+  const linked = entry?.kind === "link" || entry?.kind === "other";
+  const bulk = entry && selected.includes(entry.path) ? selected : entry && !linked ? [entry.path] : [];
+  const items: NonNullable<MenuProps["items"]> = [];
+  if (entry?.kind === "dir") items.push({ key: "open", label: t("zdx.label.ssh.openEntry") });
+  if (entry?.kind === "file") items.push({ key: "edit", label: t("zdx.label.ssh.editFile") });
+  if (entry && !linked) items.push({ key: "download", label: t("zdx.label.ssh.download"), disabled: bulk.length === 0 });
+  if (items.length > 0) items.push({ key: "after-open", type: "divider" });
+  items.push({ key: "copyPath", label: entry ? t("zdx.label.ssh.copyEntryPath") : t("zdx.label.ssh.copyPath") });
+  if (entry) items.push({ key: "copyName", label: t("zdx.label.ssh.copyName") });
+  items.push({ key: "insert", label: t("zdx.label.ssh.insertPath") });
+  if (entry && !linked) {
+    items.push({ key: "before-edit", type: "divider" });
+    items.push({ key: "rename", label: t("zdx.label.ssh.rename") });
+    if (entry.kind === "file" || entry.kind === "dir") items.push({ key: "chmod", label: t("zdx.label.ssh.chmod") });
+    items.push({ key: "delete", label: t("zdx.label.ssh.deletePath"), danger: true, disabled: bulk.length === 0 });
+  }
+  items.push({ key: "before-create", type: "divider" });
+  items.push({ key: "file", label: t("zdx.label.ssh.newFile") });
+  items.push({ key: "mkdir", label: t("zdx.label.ssh.mkdir") });
+  items.push({ key: "refresh", label: t("zdx.label.ssh.refreshFiles") });
+  items.push({ key: "parent", label: t("zdx.label.ssh.parentDir"), disabled: !hasParent });
+  return items;
 }
 
 function joinRemote(dir: string, name: string) {
@@ -54,6 +80,7 @@ export default function RemoteFiles({
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [naming, setNaming] = useState<Naming | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; entry: SshRemoteEntry | null } | null>(null);
   const adopted = useRef(false);
 
   useEffect(() => {
@@ -157,8 +184,8 @@ export default function RemoteFiles({
     }
   }
 
-  function removeSelected() {
-    const paths = selected;
+  function removePaths(paths: string[]) {
+    if (paths.length === 0) return;
     Modal.confirm({
       title: t("zdx.text.ssh.deletePathTitle"),
       content: t("zdx.text.ssh.deletePathBody"),
@@ -174,6 +201,41 @@ export default function RemoteFiles({
         }
       },
     });
+  }
+
+  function showMenu(event: { preventDefault: () => void; stopPropagation: () => void; clientX: number; clientY: number }, entry: SshRemoteEntry | null) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (sessionId === 0) return;
+    const linked = entry?.kind === "link" || entry?.kind === "other";
+    if (entry && !linked && !selected.includes(entry.path)) setSelected([entry.path]);
+    setMenu({ x: event.clientX, y: event.clientY, entry });
+  }
+
+  function runFileMenu(key: string) {
+    const entry = menu?.entry ?? null;
+    const linked = entry?.kind === "link" || entry?.kind === "other";
+    const bulk = entry && selected.includes(entry.path) ? selected : entry && !linked ? [entry.path] : [];
+    setMenu(null);
+    if (key === "open" && entry?.kind === "dir") openDir(entry.path);
+    if (key === "edit" && entry?.kind === "file") void edit(entry.path);
+    if (key === "download" && bulk.length > 0) onDownload(bulk);
+    if (key === "copyPath") {
+      const text = bulk.length > 0 ? bulk.join("\n") : entry?.path || directory;
+      void navigator.clipboard.writeText(text).catch(() => undefined);
+    }
+    if (key === "copyName" && entry) void navigator.clipboard.writeText(entry.name).catch(() => undefined);
+    if (key === "insert") onInsert(entry?.path || directory);
+    if (key === "rename" && entry && !linked) setNaming({ mode: "rename", value: entry.name, from: entry.path });
+    if (key === "chmod" && entry && !linked && (entry.kind === "file" || entry.kind === "dir")) {
+      const current = entry.mode.split(" ")[0] ?? "";
+      setNaming({ mode: "chmod", value: validMode(current) ? current : "", from: entry.path });
+    }
+    if (key === "delete") removePaths(bulk);
+    if (key === "mkdir") setNaming({ mode: "mkdir", value: "" });
+    if (key === "file") setNaming({ mode: "file", value: "" });
+    if (key === "refresh") refresh();
+    if (key === "parent" && listing?.parent) openDir(listing.parent);
   }
 
   const namingTitle = naming?.mode === "rename"
@@ -227,11 +289,17 @@ export default function RemoteFiles({
           const from = selected[0];
           setNaming({ mode: "rename", value: from.slice(from.lastIndexOf("/") + 1), from });
         }}>{t("zdx.label.ssh.rename")}</Button>
-        <Button size="small" danger disabled={selected.length === 0} onClick={removeSelected}>{t("zdx.label.ssh.deletePath")}</Button>
+        <Button size="small" danger disabled={selected.length === 0} onClick={() => removePaths(selected)}>{t("zdx.label.ssh.deletePath")}</Button>
         <Button size="small" disabled={!insertPath} onClick={() => insertPath && onInsert(insertPath)}>{t("zdx.label.ssh.insertPath")}</Button>
         <Button size="small" type="primary" disabled={selected.length === 0} onClick={() => onDownload(selected)}>{t("zdx.label.ssh.download")}</Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
+      <div
+        className="min-h-0 flex-1 overflow-auto px-2 pb-2"
+        onContextMenu={(event) => {
+          if (event.target instanceof Element && event.target.closest("[data-ssh-entry]")) return;
+          showMenu(event, null);
+        }}
+      >
         {sessionId === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.filesNeedSession")} />}
         {error && <Alert className="mb-2" type="error" showIcon message={error} />}
         {note && <Alert className="mb-2" type="info" showIcon message={note} />}
@@ -245,7 +313,7 @@ export default function RemoteFiles({
               ? t("zdx.label.ssh.kindLink")
               : formatBytes(entry.size, i18n.language);
           return (
-            <div key={entry.path} className="flex items-center gap-1 py-1">
+            <div key={entry.path} data-ssh-entry="" className="flex items-center gap-1 py-1" onContextMenu={(event) => showMenu(event, entry)}>
               <Checkbox
                 aria-label={entry.name}
                 disabled={linked}
@@ -274,6 +342,20 @@ export default function RemoteFiles({
           );
         })}
       </div>
+      {menu && (
+        <Dropdown
+          open
+          trigger={["click"]}
+          getPopupContainer={() => document.body}
+          onOpenChange={(open) => { if (!open) setMenu(null); }}
+          menu={{
+            items: fileMenuItems(menu.entry, selected, Boolean(listing?.parent), t),
+            onClick: ({ key }) => runFileMenu(key),
+          }}
+        >
+          <span className="fixed z-30 h-px w-px" style={{ left: menu.x, top: menu.y }} />
+        </Dropdown>
+      )}
       <Modal
         title={t(namingTitle)}
         open={naming !== null}
