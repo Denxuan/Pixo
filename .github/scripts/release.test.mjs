@@ -139,3 +139,18 @@ test("release assets are named by system, architecture, and version", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("plugin packages publish separately from the app", () => {
+  const release = readFileSync(new URL("../workflows/release.yml", import.meta.url), "utf8");
+  const plugins = readFileSync(new URL("../workflows/plugins.yml", import.meta.url), "utf8");
+  assert.equal(release.includes("package-plugins.mjs pack"), false);
+  assert.match(release, /gh release download plugins/);
+  assert.match(release, /release-assets\/plugins\.json/);
+  assert.match(plugins, /workflow_dispatch:/);
+  assert.match(plugins, /cancel-in-progress:\s*false/);
+  assert.match(plugins, /group:\s*plugin-release/);
+  assert.match(plugins, /--prerelease/);
+  assert.match(plugins, /--latest=false/);
+  assert.match(plugins, /Plugin packages for Pixo\./);
+  assert.doesNotMatch(plugins, /tags:/);
+});

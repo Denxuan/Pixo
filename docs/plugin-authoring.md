@@ -230,9 +230,9 @@ plugins/<id>/
 
 包是 gzip 压缩的 tar，条目放在根上，不要再套一层目录。单包不超过 80MB。摘要是这个包的 sha256。
 
-文件名是 `<id>-<系统>-<架构>.tar.gz`。架构写为 `macos-arm64`、`macos-x64`、`linux-amd64`、`linux-arm64`、`windows-x64`、`windows-arm64`。下载地址必须是 `https://github.com/Denxuan/Pixo/releases/download/<标签>/` 下的这个文件。
+文件名是 `<id>-<系统>-<架构>.tar.gz`。架构写为 `macos-arm64`、`macos-x64`、`linux-amd64`、`linux-arm64`、`windows-x64`、`windows-arm64`。下载地址必须是 `https://github.com/Denxuan/Pixo/releases/download/plugins/` 下的这个文件。
 
-`plugins.json` 是目录，不是第二份功能清单。它只带安装前要展示和校验的字段：名称、说明、版本、`engines`、系统、`order`、权限、`process`，以及每个架构的 `url` 和 `sha256`。打标签 `v*` 时，发布工作流为每个架构构建带 `Cargo.toml` 的插件，再生成这份目录。没有原生库的目录不会进入目录。
+`plugins.json` 是目录，不是第二份功能清单。它只带安装前要展示和校验的字段：名称、说明、版本、`engines`、系统、`order`、权限、`process`，以及每个架构的 `url` 和 `sha256`。目录在标签 `plugins` 的预发布上。在 Actions 里手动运行插件发布，可以选一个插件或全部。没被选中的插件保持上次的包和版本。要让已安装的人看到更新，先把 `version` 升高为更大的 `x.y.z`。没有原生库的目录不会进入目录。
 
 主程序安装包和它的校验文件仍然单独发布。插件包不要打进应用资源。
 
@@ -247,6 +247,6 @@ GitHub 会把发布文件转到 `release-assets.githubusercontent.com` 或 `obje
 5. 定工具开关。关闭只停用入口，不删数据。
 6. 在 `plugins/<id>/` 放下清单、原生库和界面。界面文案两种语言一起写。
 7. 本地用 `pnpm build:plugins` 和 `cargo test --manifest-path plugins/<id>/Cargo.toml --lib` 验证。
-8. 发版时由标签构建各架构的包和更新后的 `plugins.json`。主程序源码不增加这个 id。
+8. 在 Actions 里手动发布这个插件。主程序源码不增加这个 id，也不要为它打 `v*` 标签。
 
 用户打开插件页就能看到。安装时下载当前架构的那一个包，校验通过后不重启即可使用。目录取不到时，已安装的仍可使用，未安装的行不出现。

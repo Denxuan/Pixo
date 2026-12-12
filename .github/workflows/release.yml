@@ -60,9 +60,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: node --test .github/scripts/release.test.mjs .github/scripts/package-plugins.test.mjs
-      - name: Package plugins
-        shell: bash
-        run: node .github/scripts/package-plugins.mjs pack --system "${{ matrix.platform }}" --arch "${{ matrix.arch }}" --out release-plugins
       - name: Import macOS signing certificate
         if: matrix.platform == 'macos'
         env:
@@ -143,11 +140,6 @@ jobs:
           name: pixo-${{ matrix.platform }}-${{ matrix.arch }}
           path: release-assets/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: plugin-packages-${{ matrix.platform }}-${{ matrix.arch }}
-          path: release-plugins/*
-          if-no-files-found: error
 
   publish:
     needs: build
@@ -161,11 +153,6 @@ jobs:
           pattern: pixo-*
           path: release-assets
           merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: plugin-packages-*
-          path: plugin-assets
-          merge-multiple: true
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -173,8 +160,10 @@ jobs:
           set -euo pipefail
           version=$(node .github/scripts/release-version.mjs)
           node .github/scripts/release-assets.mjs expect --version "$version" --dir release-assets
-          node .github/scripts/package-plugins.mjs catalog --repo "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" --archives plugin-assets --out release-assets/plugins.json
-          cp plugin-assets/*.tar.gz release-assets/
+          if gh release view plugins >/dev/null 2>&1; then
+            gh release download plugins -p plugins.json -D release-assets
+            test -f release-assets/plugins.json
+          fi
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite assets." >&2
