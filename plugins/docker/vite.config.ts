@@ -51,6 +51,7 @@ export default defineConfig({
         },
         {
           "@ant-design/icons": [
+            "ArrowLeftOutlined",
             "ArrowUpOutlined",
             "ClearOutlined",
             "CloseOutlined",

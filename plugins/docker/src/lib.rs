@@ -23,6 +23,7 @@ mod registry;
 mod runtime;
 mod service;
 mod sockets;
+mod spec;
 mod sshlink;
 mod store;
 mod tray;

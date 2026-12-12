@@ -118,6 +118,12 @@ pub fn unused_images(images: &[ImageCandidate], containers: &[ImageUse]) -> Vec<
     unused
 }
 
+pub fn uses_image(container: &ImageUse, reference: &str, image_id: &str) -> bool {
+    same_id(&container.image_id, image_id)
+        || same_id(&container.image, image_id)
+        || same_ref(&container.image, reference)
+}
+
 pub fn containers_using(reference: &str, image_id: &str, containers: &[ImageUse]) -> Vec<String> {
     let mut names = Vec::new();
     for container in containers {
@@ -125,10 +131,7 @@ pub fn containers_using(reference: &str, image_id: &str, containers: &[ImageUse]
         if name.is_empty() {
             continue;
         }
-        let used = same_id(&container.image_id, image_id)
-            || same_id(&container.image, image_id)
-            || same_ref(&container.image, reference);
-        if used && !names.iter().any(|item: &String| item == name) {
+        if uses_image(container, reference, image_id) && !names.iter().any(|item: &String| item == name) {
             names.push(name.to_string());
         }
         if names.len() == 8 {

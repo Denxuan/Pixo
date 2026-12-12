@@ -169,6 +169,13 @@ pub fn list_dirs(id: u64, path: &str) -> Result<HostDirListing, DockerError> {
     })
 }
 
+pub fn overwrite_text(id: u64, path: &str, text: &str) -> Result<(), DockerError> {
+    if text.len() > 1024 * 1024 || text.contains('\0') {
+        return Err(DockerError::new("invalid_input"));
+    }
+    write_text(id, path, text)
+}
+
 pub fn read_text(id: u64, path: &str) -> Result<String, DockerError> {
     let value = sftp(id, "read", &json!({ "path": path }))?;
     value

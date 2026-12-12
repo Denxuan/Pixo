@@ -1,6 +1,7 @@
 mod agent;
 mod auth;
 mod bundle;
+mod charset;
 mod config_import;
 mod cwd;
 pub(crate) mod dial;
@@ -8,6 +9,7 @@ mod error;
 mod flow;
 mod forward;
 mod grant;
+pub(crate) mod keygen;
 mod known_hosts;
 pub(crate) mod model;
 pub(crate) mod remote;
@@ -18,6 +20,7 @@ mod socks;
 mod store;
 mod transfer;
 mod tunnel;
+mod x11;
 
 pub(crate) use error::SshError;
 pub(crate) use grant::{issue as issue_grant, release as grant_release};

@@ -21,7 +21,7 @@ use super::forward::{ForwardKind, ForwardSpec, parse_spec};
 use super::grant;
 use super::known_hosts::{KnownStore, user_known_hosts_path};
 use super::model::{
-    AuthKind, ForwardView, Host, HostDraft, Snippet, SnippetDraft, SshStatus, normalize,
+    AuthKind, ForwardView, Host, HostDraft, SavedForwardView, Snippet, SnippetDraft, SshStatus, normalize,
 };
 use super::remote::normalize_absolute;
 use super::secret;
@@ -78,6 +78,7 @@ struct SessionControl {
     cwd: Arc<Mutex<CwdState>>,
     transfers: Arc<Mutex<HashMap<u64, TransferSlot>>>,
     forwards: Arc<Mutex<HashMap<u64, ForwardRun>>>,
+    events: JsonPort,
 }
 
 struct Inner {
@@ -341,8 +342,25 @@ impl SshState {
                 start_dir: None,
                 term: None,
                 jumps: Vec::new(),
-                agent_forward: false,
+                agent_forward: entry.agent_forward,
+                login_command: None,
+                x11_forward: entry.x11_forward,
+                compression: entry.compression,
+                encoding: None,
+                remote_command: entry.remote_command.clone(),
+                proxy_command: entry.proxy_command.clone(),
+                note: None,
+                icon: None,
             })?;
+            for forward in &entry.forwards {
+                let _ = lock(&self.inner.store).save_forward(
+                    host.id,
+                    &forward.kind,
+                    forward.listen_port,
+                    &forward.target_host,
+                    forward.target_port,
+                );
+            }
             ids.insert(entry.alias.to_ascii_lowercase(), host.id);
             created.push((host, entry.jumps.clone()));
         }
@@ -356,21 +374,7 @@ impl SshState {
                 saved.push(host);
                 continue;
             }
-            saved.push(self.save(HostDraft {
-                id: Some(host.id),
-                name: host.name,
-                group_name: host.group_name,
-                host: host.host,
-                port: host.port,
-                username: host.username,
-                auth: host.auth,
-                key_path: host.key_path,
-                remember: host.remember,
-                start_dir: host.start_dir,
-                term: Some(host.term),
-                jumps: jump_ids,
-                agent_forward: host.agent_forward,
-            })?);
+            saved.push(self.save(draft_of(host, jump_ids))?);
         }
         Ok(saved)
     }
@@ -409,21 +413,7 @@ impl SshState {
             if resolved.is_empty() {
                 continue;
             }
-            let linked = self.save(HostDraft {
-                id: Some(saved.id),
-                name: saved.name,
-                group_name: saved.group_name,
-                host: saved.host,
-                port: saved.port,
-                username: saved.username,
-                auth: saved.auth,
-                key_path: saved.key_path,
-                remember: saved.remember,
-                start_dir: saved.start_dir,
-                term: Some(saved.term),
-                jumps: resolved.clone(),
-                agent_forward: saved.agent_forward,
-            });
+            let linked = self.save(draft_of(saved, resolved.clone()));
             if let Err(error) = linked {
                 if error.code != "invalid_input" {
                     return Err(error);
@@ -470,6 +460,7 @@ impl SshState {
                 cwd: Arc::new(Mutex::new(CwdState::new())),
                 transfers: Arc::new(Mutex::new(HashMap::new())),
                 forwards: Arc::new(Mutex::new(HashMap::new())),
+                events: events.clone(),
             },
         );
         crate::host::emit("sessions", &serde_json::Value::Null);
@@ -518,6 +509,44 @@ impl SshState {
                 Err(error)
             }
         }
+    }
+
+    pub fn saved_forwards(&self, host_id: i64) -> Result<Vec<SavedForwardView>, SshError> {
+        let store = lock(&self.inner.store);
+        let _ = store.get(host_id)?;
+        Ok(store.forwards(host_id)?.into_iter().map(saved_forward_view).collect())
+    }
+
+    pub fn save_host_forward(
+        &self,
+        host_id: i64,
+        kind: &str,
+        listen_port: u32,
+        target_host: &str,
+        target_port: u32,
+    ) -> Result<SavedForwardView, SshError> {
+        let _ = lock(&self.inner.store).get(host_id)?;
+        let spec = parse_spec(kind, listen_port, target_host, target_port)?;
+        let store = lock(&self.inner.store);
+        if store.forwards(host_id)?.len() >= 8 {
+            return Err(SshError::new("forward_limit"));
+        }
+        let id = store.save_forward(host_id, spec.kind.as_str(), spec.listen_port, &spec.target_host, spec.target_port)?;
+        Ok(SavedForwardView {
+            id,
+            kind: spec.kind.as_str().to_string(),
+            listen_port: spec.listen_port,
+            target_host: spec.target_host,
+            target_port: spec.target_port,
+        })
+    }
+
+    pub fn delete_host_forward(&self, id: i64) -> Result<(), SshError> {
+        lock(&self.inner.store).delete_forward(id)
+    }
+
+    pub fn reorder_hosts(&self, ids: &[i64]) -> Result<(), SshError> {
+        lock(&self.inner.store).reorder(ids)
     }
 
     async fn start_forward(
@@ -836,6 +865,66 @@ impl SshState {
         }
         let _ = sftp.close().await;
         result
+    }
+
+    pub async fn create_file(&self, session_id: u64, path: String) -> Result<(), SshError> {
+        let control = control(&self.inner, session_id)?;
+        let sftp = open_sftp(&control.handle).await?;
+        let result = transfer::create_empty(&sftp, &path).await;
+        let _ = sftp.close().await;
+        result
+    }
+
+    pub async fn set_mode(
+        &self,
+        session_id: u64,
+        path: String,
+        mode: String,
+    ) -> Result<(), SshError> {
+        let control = control(&self.inner, session_id)?;
+        let sftp = open_sftp(&control.handle).await?;
+        let result = transfer::set_mode(&sftp, &path, &mode).await;
+        let _ = sftp.close().await;
+        result
+    }
+
+    pub async fn edit_file(&self, session_id: u64, path: String) -> Result<(), SshError> {
+        let control = control(&self.inner, session_id)?;
+        let sftp = open_sftp(&control.handle).await?;
+        let read = transfer::read_limited(&sftp, &path).await;
+        let _ = sftp.close().await;
+        let (remote, bytes) = read?;
+        let dir = std::env::temp_dir().join(format!("pixo-ssh-edit-{}", super::grant::nonce()));
+        std::fs::create_dir(&dir).map_err(|_| SshError::new("storage"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let local = dir.join(edit_filename(&remote));
+        if std::fs::write(&local, &bytes).is_err() {
+            let _ = std::fs::remove_dir(&dir);
+            return Err(SshError::new("storage"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o600));
+        }
+        if let Err(error) = open_editor(&local) {
+            let _ = std::fs::remove_file(&local);
+            let _ = std::fs::remove_dir(&dir);
+            return Err(error);
+        }
+        spawn_edit_watch(
+            local,
+            remote,
+            digest(&bytes),
+            Arc::clone(&control.handle),
+            control.bridge.cancel.subscribe(),
+            control.events.clone(),
+        );
+        Ok(())
     }
 
     pub fn download(
@@ -1255,6 +1344,7 @@ async fn open_shell(
     let dial::Dialed {
         target: handle,
         jumps,
+        x11,
     } = dialed;
     {
         let mut slot = handle_slot.lock().await;
@@ -1277,12 +1367,22 @@ async fn open_shell(
         .request_pty(false, &host.term, size.0, size.1, 0, 0, modes)
         .await
         .map_err(|error| dial::map_russh(&error))?;
-    channel
-        .request_shell(false)
-        .await
-        .map_err(|error| dial::map_russh(&error))?;
+    if let Some(state) = x11.as_ref() {
+        let _ = channel
+            .request_x11(false, false, "MIT-MAGIC-COOKIE-1", super::x11::cookie_hex(&state.fake), state.screen)
+            .await;
+    }
     if host.agent_forward {
         let _ = channel.agent_forward(false).await;
+    }
+    if let Some(command) = host.remote_command.as_deref() {
+        let bytes = super::charset::encode_input(&host.encoding, command.as_bytes().to_vec());
+        channel.exec(false, bytes).await.map_err(|error| dial::map_russh(&error))?;
+    } else {
+        channel
+            .request_shell(false)
+            .await
+            .map_err(|error| dial::map_russh(&error))?;
     }
     let nonce = grant::nonce();
     if let Some(dir) = &host.start_dir {
@@ -1294,16 +1394,25 @@ async fn open_shell(
             lock(&cwd).set_relative_start(dir);
         }
     }
-    if let Some(hook) = cwd_hook(&nonce).ok() {
-        let command = if let Some(dir) = &host.start_dir {
-            let quoted = shell_single_quote(dir)?;
-            format!("cd -- {quoted}; {hook}")
-        } else {
-            hook
-        };
-        lock(&cwd).arm_hide(&format!("PIXO{nonce}"));
-        if channel.data_bytes(command.into_bytes()).await.is_err() {
-            lock(&cwd).disarm_hide();
+    if host.remote_command.is_none() {
+        if let Some(hook) = cwd_hook(&nonce).ok() {
+            let command = if let Some(dir) = &host.start_dir {
+                let quoted = shell_single_quote(dir)?;
+                format!("cd -- {quoted}; {hook}")
+            } else {
+                hook
+            };
+            lock(&cwd).arm_hide(&format!("PIXO{nonce}"));
+            if channel.data_bytes(command.into_bytes()).await.is_err() {
+                lock(&cwd).disarm_hide();
+            }
+        }
+        if let Some(command) = host.login_command.as_deref() {
+            let mut bytes = super::charset::encode_input(&host.encoding, command.as_bytes().to_vec());
+            if !bytes.ends_with(b"\n") {
+                bytes.push(b'\n');
+            }
+            let _ = channel.data_bytes(bytes).await;
         }
     }
     emit(events, json!({"type": "state", "state": "ready"}));
@@ -1330,13 +1439,19 @@ async fn open_shell(
         let _ = sftp.close().await;
     });
     let (mut reader, writer) = channel.split();
+    let mut decoder = if host.encoding == "gbk" {
+        Some(encoding_rs::GBK.new_decoder_without_bom_handling())
+    } else {
+        None
+    };
     let write_task = crate::runtime::spawn(write_loop(
         input_rx,
         writer,
         Arc::clone(&cwd),
         events.clone(),
+        host.encoding.clone(),
     ));
-    pump(&mut reader, output, bridge, &cwd, events).await;
+    pump(&mut reader, output, bridge, &cwd, events, &mut decoder).await;
     let _ = input_tx.send(Input::Close);
     if let Some(handle) = handle_slot.lock().await.take() {
         let _ = handle.disconnect(Disconnect::ByApplication, "", "").await;
@@ -1346,6 +1461,125 @@ async fn open_shell(
     }
     let _ = write_task.await;
     Ok(())
+}
+
+fn edit_filename(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or("file");
+    let mut cleaned: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    if cleaned.is_empty() || cleaned.starts_with('.') {
+        cleaned.insert_str(0, "edit");
+    }
+    cleaned
+}
+
+fn open_editor(path: &std::path::Path) -> Result<(), SshError> {
+    editor_command(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| SshError::new("editor_unavailable"))
+}
+
+fn editor_command(path: &std::path::Path) -> std::process::Command {
+    #[cfg(target_os = "macos")]
+    {
+        let mut command = std::process::Command::new("open");
+        command.arg("-t").arg(path);
+        return command;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut command = std::process::Command::new("cmd");
+        let text = path.to_string_lossy().replace('"', "");
+        command.arg("/C").arg(format!("start \"\" \"{text}\""));
+        return command;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(path);
+        command
+    }
+}
+
+fn spawn_edit_watch(
+    local: PathBuf,
+    remote: String,
+    initial_hash: u64,
+    handle: Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>,
+    mut cancel: watch::Receiver<bool>,
+    events: JsonPort,
+) {
+    crate::runtime::spawn(async move {
+        let mut uploaded_hash = Some(initial_hash);
+        let mut seen = std::fs::metadata(&local)
+            .ok()
+            .and_then(|meta| meta.modified().ok().map(|modified| (modified, meta.len())));
+        let started = Instant::now();
+        loop {
+            tokio::select! {
+                changed = cancel.changed() => {
+                    if changed.is_err() || *cancel.borrow() {
+                        break;
+                    }
+                }
+                _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+            }
+            if *cancel.borrow() || started.elapsed() > Duration::from_secs(2 * 60 * 60) {
+                break;
+            }
+            let Ok(meta) = std::fs::metadata(&local) else {
+                break;
+            };
+            if meta.len() > transfer::EDIT_LIMIT {
+                continue;
+            }
+            let stamp = meta.modified().ok().map(|modified| (modified, meta.len()));
+            if meta.len() > 1024 * 1024 && stamp == seen {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&local) else {
+                continue;
+            };
+            let hash = digest(&bytes);
+            if Some(hash) == uploaded_hash {
+                seen = stamp;
+                continue;
+            }
+            let Ok(sftp) = open_sftp(&handle).await else {
+                break;
+            };
+            let uploaded = transfer::replace_file(&sftp, &remote, &bytes).await.is_ok();
+            let _ = sftp.close().await;
+            if uploaded {
+                uploaded_hash = Some(hash);
+                seen = stamp;
+                events.send(json!({"type": "filesChanged"}));
+            }
+        }
+        let _ = std::fs::remove_file(&local);
+        if let Some(parent) = local.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+    });
+}
+
+fn digest(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
 }
 
 async fn open_sftp(
@@ -1453,6 +1687,7 @@ async fn write_loop(
     writer: russh::ChannelWriteHalf<Msg>,
     cwd: Arc<Mutex<CwdState>>,
     events: JsonPort,
+    encoding: String,
 ) {
     while let Some(command) = input.recv().await {
         let failed = match command {
@@ -1461,7 +1696,7 @@ async fn write_loop(
                 if let Some(path) = path {
                     emit_cwd(&events, &path);
                 }
-                writer.data_bytes(data).await.is_err()
+                writer.data_bytes(super::charset::encode_input(&encoding, data)).await.is_err()
             }
             Input::Interrupt => {
                 let _ = lock(&cwd).feed_input(&[3]);
@@ -1487,6 +1722,7 @@ async fn pump(
     bridge: &Bridge,
     cwd: &Mutex<CwdState>,
     events: &JsonPort,
+    decoder: &mut Option<encoding_rs::Decoder>,
 ) {
     let mut pending = Vec::new();
     let mut flush_at: Option<tokio::time::Instant> = None;
@@ -1511,10 +1747,12 @@ async fn pump(
             message = reader.wait() => {
                 match message {
                     Some(ChannelMsg::Data { data }) => {
+                        let decoded = super::charset::decode_output(decoder.as_mut(), &data);
+                        let bytes = decoded.as_deref().unwrap_or(&data);
                         let (visible, path) = {
                             let mut cwd = lock(cwd);
-                            let path = cwd.feed_output(&data);
-                            let visible = cwd.filter_output(&data);
+                            let path = cwd.feed_output(bytes);
+                            let visible = cwd.filter_output(bytes);
                             (visible, path)
                         };
                         if let Some(path) = path {
@@ -1533,7 +1771,9 @@ async fn pump(
                         }
                     }
                     Some(ChannelMsg::ExtendedData { data, .. }) => {
-                        let visible = lock(cwd).filter_output(&data);
+                        let decoded = super::charset::decode_output(decoder.as_mut(), &data);
+                        let bytes = decoded.as_deref().unwrap_or(&data);
+                        let visible = lock(cwd).filter_output(bytes);
                         if visible.is_empty() {
                             continue;
                         }
@@ -1731,6 +1971,42 @@ fn tighten(path: &std::path::Path) {
 fn storage(error: impl std::fmt::Display) -> SshError {
     eprintln!("ssh storage: {error}");
     SshError::new("storage")
+}
+
+fn draft_of(host: Host, jumps: Vec<i64>) -> HostDraft {
+    HostDraft {
+        id: Some(host.id),
+        name: host.name,
+        group_name: host.group_name,
+        host: host.host,
+        port: host.port,
+        username: host.username,
+        auth: host.auth,
+        key_path: host.key_path,
+        remember: host.remember,
+        start_dir: host.start_dir,
+        term: Some(host.term),
+        jumps,
+        agent_forward: host.agent_forward,
+        login_command: host.login_command,
+        x11_forward: host.x11_forward,
+        compression: host.compression,
+        encoding: Some(host.encoding),
+        remote_command: host.remote_command,
+        proxy_command: host.proxy_command,
+        note: host.note,
+        icon: host.icon,
+    }
+}
+
+fn saved_forward_view(row: super::store::SavedForward) -> SavedForwardView {
+    SavedForwardView {
+        id: row.id,
+        kind: row.kind,
+        listen_port: row.listen_port,
+        target_host: row.target_host,
+        target_port: row.target_port,
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

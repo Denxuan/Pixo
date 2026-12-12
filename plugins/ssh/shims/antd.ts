@@ -7,6 +7,7 @@ function pick<K extends keyof typeof import("antd")>(key: K) {
 export const Alert = pick("Alert");
 export const Button = pick("Button");
 export const Checkbox = pick("Checkbox");
+export const Collapse = pick("Collapse");
 export const Drawer = pick("Drawer");
 export const Dropdown = pick("Dropdown");
 export const Empty = pick("Empty");
@@ -22,6 +23,7 @@ export const Select = pick("Select");
 export const Spin = pick("Spin");
 export const Switch = pick("Switch");
 export const Tabs = pick("Tabs");
+export const Tag = pick("Tag");
 export const Tooltip = pick("Tooltip");
 export const Typography = pick("Typography");
 export const theme = pick("theme");

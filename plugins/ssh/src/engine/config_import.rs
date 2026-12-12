@@ -9,6 +9,14 @@ const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_DEPTH: usize = 8;
 
 #[derive(Debug, Clone)]
+pub struct ConfigForward {
+    pub kind: String,
+    pub listen_port: u16,
+    pub target_host: String,
+    pub target_port: u16,
+}
+
+#[derive(Debug, Clone)]
 pub struct ConfigEntry {
     pub alias: String,
     pub host: String,
@@ -17,6 +25,28 @@ pub struct ConfigEntry {
     pub key_path: Option<String>,
     pub jumps: Vec<String>,
     pub warnings: Vec<String>,
+    pub agent_forward: bool,
+    pub x11_forward: bool,
+    pub compression: bool,
+    pub proxy_command: Option<String>,
+    pub remote_command: Option<String>,
+    pub forwards: Vec<ConfigForward>,
+}
+
+struct Block {
+    patterns: Vec<String>,
+    host_name: Option<String>,
+    port: Option<u16>,
+    username: Option<String>,
+    key_path: Option<String>,
+    jumps: Option<Vec<String>>,
+    agent_forward: Option<bool>,
+    x11_forward: Option<bool>,
+    compression: Option<bool>,
+    proxy_command: Option<String>,
+    remote_command: Option<String>,
+    forwards: Vec<ConfigForward>,
+    unsupported: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -123,6 +153,22 @@ fn read_file(
     seen: &mut HashSet<PathBuf>,
     entries: &mut Vec<ConfigEntry>,
 ) -> Result<(), SshError> {
+    let mut blocks = Vec::new();
+    read_blocks(path, home, depth, seen, &mut blocks)?;
+    if depth == 0 {
+        entries.extend(materialize(&blocks, home, user));
+        resolve_jumps(entries);
+    }
+    Ok(())
+}
+
+fn read_blocks(
+    path: &Path,
+    home: &Path,
+    depth: usize,
+    seen: &mut HashSet<PathBuf>,
+    blocks: &mut Vec<Block>,
+) -> Result<(), SshError> {
     if depth > MAX_DEPTH || !seen.insert(path.to_path_buf()) {
         return Ok(());
     }
@@ -130,8 +176,7 @@ fn read_file(
     if text.len() as u64 > MAX_BYTES {
         return Err(SshError::new("config_unreadable"));
     }
-    let mut current: Option<ConfigEntry> = None;
-    let mut unsupported = Vec::new();
+    let mut current: Option<Block> = None;
     for raw in joined_lines(&text) {
         let line = strip_comment(&raw);
         if line.is_empty() {
@@ -141,68 +186,237 @@ fn read_file(
             continue;
         };
         if key.eq_ignore_ascii_case("host") {
-            push_entry(entries, current.take(), &mut unsupported);
-            if value
-                .split_whitespace()
-                .any(|part| part.contains('*') || part.contains('?') || part.contains('!'))
-                || value.split_whitespace().count() != 1
-            {
+            if let Some(block) = current.take() {
+                blocks.push(block);
+            }
+            let patterns = value.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+            if patterns.is_empty() {
                 continue;
             }
-            current = Some(ConfigEntry {
-                alias: value.to_string(),
-                host: value.to_string(),
-                port: 22,
-                username: String::new(),
-                key_path: None,
-                jumps: Vec::new(),
-                warnings: Vec::new(),
-            });
+            current = Some(empty_block(patterns));
             continue;
         }
-        let Some(entry) = current.as_mut() else {
+        if key.eq_ignore_ascii_case("include") {
+            if let Some(block) = current.take() {
+                blocks.push(block);
+            }
+            if value.contains('*') || value.contains('?') {
+                continue;
+            }
+            let included = include_path(path, home, value);
+            read_blocks(&included, home, depth + 1, seen, blocks)?;
+            continue;
+        }
+        let Some(block) = current.as_mut() else {
             continue;
         };
-        if key.eq_ignore_ascii_case("hostname") {
-            entry.host = value.to_string();
-        } else if key.eq_ignore_ascii_case("user") {
-            entry.username = value.to_string();
-        } else if key.eq_ignore_ascii_case("port") {
-            entry.port = match value.parse::<u16>() {
-                Ok(port) if port > 0 => port,
-                _ => 22,
-            };
-        } else if key.eq_ignore_ascii_case("identityfile") && entry.key_path.is_none() {
-            let expanded = expand_path(value, home, user, &entry.host);
-            if !Path::new(&expanded).is_file() {
-                entry.warnings.push("identity_missing".to_string());
+        apply_keyword(block, key, value);
+    }
+    if let Some(block) = current {
+        blocks.push(block);
+    }
+    Ok(())
+}
+
+fn empty_block(patterns: Vec<String>) -> Block {
+    Block {
+        patterns,
+        host_name: None,
+        port: None,
+        username: None,
+        key_path: None,
+        jumps: None,
+        agent_forward: None,
+        x11_forward: None,
+        compression: None,
+        proxy_command: None,
+        remote_command: None,
+        forwards: Vec::new(),
+        unsupported: Vec::new(),
+    }
+}
+
+fn apply_keyword(block: &mut Block, key: &str, value: &str) {
+    if key.eq_ignore_ascii_case("hostname") && block.host_name.is_none() {
+        block.host_name = Some(value.to_string());
+    } else if key.eq_ignore_ascii_case("user") && block.username.is_none() {
+        block.username = Some(value.to_string());
+    } else if key.eq_ignore_ascii_case("port") && block.port.is_none() {
+        if let Ok(port) = value.parse::<u16>() {
+            if port > 0 {
+                block.port = Some(port);
             }
-            entry.key_path = Some(expanded);
-        } else if key.eq_ignore_ascii_case("proxyjump") {
-            entry.jumps = value
+        }
+    } else if key.eq_ignore_ascii_case("identityfile") && block.key_path.is_none() {
+        block.key_path = Some(value.to_string());
+    } else if key.eq_ignore_ascii_case("proxyjump") && block.jumps.is_none() {
+        block.jumps = Some(
+            value
                 .split(',')
                 .map(str::trim)
                 .filter(|part| !part.is_empty() && *part != "none")
                 .map(strip_jump)
                 .filter(|part| !part.is_empty())
                 .map(str::to_string)
-                .collect();
-        } else if key.eq_ignore_ascii_case("include") {
-            push_entry(entries, current.take(), &mut unsupported);
-            if value.contains('*') || value.contains('?') {
+                .collect(),
+        );
+    } else if key.eq_ignore_ascii_case("forwardagent") && block.agent_forward.is_none() {
+        block.agent_forward = yes_no(value);
+    } else if key.eq_ignore_ascii_case("forwardx11") && block.x11_forward.is_none() {
+        block.x11_forward = yes_no(value);
+    } else if key.eq_ignore_ascii_case("compression") && block.compression.is_none() {
+        block.compression = yes_no(value);
+    } else if key.eq_ignore_ascii_case("proxycommand") && block.proxy_command.is_none() {
+        block.proxy_command = Some(value.to_string());
+    } else if key.eq_ignore_ascii_case("remotecommand") && block.remote_command.is_none() {
+        block.remote_command = Some(value.to_string());
+    } else if key.eq_ignore_ascii_case("localforward") {
+        if let Some(forward) = parse_tunnel("local", value) {
+            block.forwards.push(forward);
+        }
+    } else if key.eq_ignore_ascii_case("remoteforward") {
+        if let Some(forward) = parse_tunnel("remote", value) {
+            block.forwards.push(forward);
+        }
+    } else if key.eq_ignore_ascii_case("dynamicforward") {
+        if let Some(port) = listen_port(value) {
+            block.forwards.push(ConfigForward {
+                kind: "dynamic".to_string(),
+                listen_port: port,
+                target_host: String::new(),
+                target_port: 0,
+            });
+        }
+    } else if !block.unsupported.iter().any(|item| item.eq_ignore_ascii_case(key)) {
+        block.unsupported.push(key.to_string());
+    }
+}
+
+fn materialize(blocks: &[Block], home: &Path, user: &str) -> Vec<ConfigEntry> {
+    let mut entries: Vec<ConfigEntry> = Vec::new();
+    for block in blocks {
+        for alias in block.patterns.iter().filter(|pattern| is_literal(pattern)) {
+            if entries.iter().any(|entry| entry.alias.eq_ignore_ascii_case(alias)) {
                 continue;
             }
-            let included = include_path(path, home, value);
-            read_file(&included, home, user, depth + 1, seen, entries)?;
-        } else {
-            unsupported.push(key.to_string());
+            entries.push(apply_blocks(blocks, alias, home, user));
         }
     }
-    push_entry(entries, current, &mut unsupported);
-    if depth == 0 {
-        resolve_jumps(entries);
+    entries
+}
+
+fn apply_blocks(blocks: &[Block], alias: &str, home: &Path, user: &str) -> ConfigEntry {
+    let mut entry = ConfigEntry {
+        alias: alias.to_string(),
+        host: alias.to_string(),
+        port: 22,
+        username: String::new(),
+        key_path: None,
+        jumps: Vec::new(),
+        warnings: Vec::new(),
+        agent_forward: false,
+        x11_forward: false,
+        compression: false,
+        proxy_command: None,
+        remote_command: None,
+        forwards: Vec::new(),
+    };
+    let mut host_set = false;
+    let mut port_set = false;
+    let mut user_set = false;
+    let mut key_set = false;
+    let mut jumps_set = false;
+    let mut agent_set = false;
+    let mut x11_set = false;
+    let mut compression_set = false;
+    let mut proxy_set = false;
+    let mut remote_set = false;
+    for block in blocks {
+        if !block_matches(block, alias, if host_set { Some(entry.host.as_str()) } else { None }) {
+            continue;
+        }
+        if !host_set {
+            if let Some(host) = block.host_name.clone() {
+                entry.host = host;
+                host_set = true;
+            }
+        }
+        if !port_set {
+            if let Some(port) = block.port {
+                entry.port = port;
+                port_set = true;
+            }
+        }
+        if !user_set {
+            if let Some(username) = block.username.clone() {
+                entry.username = username;
+                user_set = true;
+            }
+        }
+        if !key_set {
+            if let Some(path) = block.key_path.as_deref() {
+                let expanded = expand_path(path, home, user, &entry.host);
+                if !Path::new(&expanded).is_file() {
+                    entry.warnings.push("identity_missing".to_string());
+                }
+                entry.key_path = Some(expanded);
+                key_set = true;
+            }
+        }
+        if !jumps_set {
+            if let Some(jumps) = block.jumps.clone() {
+                entry.jumps = jumps;
+                jumps_set = true;
+            }
+        }
+        if !agent_set {
+            if let Some(value) = block.agent_forward {
+                entry.agent_forward = value;
+                agent_set = true;
+            }
+        }
+        if !x11_set {
+            if let Some(value) = block.x11_forward {
+                entry.x11_forward = value;
+                x11_set = true;
+            }
+        }
+        if !compression_set {
+            if let Some(value) = block.compression {
+                entry.compression = value;
+                compression_set = true;
+            }
+        }
+        if !proxy_set {
+            if let Some(command) = block.proxy_command.clone() {
+                entry.proxy_command = Some(command);
+                proxy_set = true;
+            }
+        }
+        if !remote_set {
+            if let Some(command) = block.remote_command.clone() {
+                entry.remote_command = Some(command);
+                remote_set = true;
+            }
+        }
+        for forward in &block.forwards {
+            if entry.forwards.iter().any(|item| item.kind == forward.kind && item.listen_port == forward.listen_port) {
+                continue;
+            }
+            entry.forwards.push(forward.clone());
+        }
+        if block.patterns.iter().any(|pattern| pattern.eq_ignore_ascii_case(alias)) && !block.unsupported.is_empty() {
+            let detail = block.unsupported.join(", ");
+            let warning = format!("unsupported:{detail}");
+            if !entry.warnings.contains(&warning) {
+                entry.warnings.push(warning);
+            }
+        }
     }
-    Ok(())
+    if entry.username.trim().is_empty() {
+        entry.username = local_user();
+    }
+    entry
 }
 
 fn resolve_jumps(entries: &mut [ConfigEntry]) {
@@ -225,31 +439,99 @@ fn resolve_jumps(entries: &mut [ConfigEntry]) {
     }
 }
 
-fn push_entry(
-    entries: &mut Vec<ConfigEntry>,
-    entry: Option<ConfigEntry>,
-    unsupported: &mut Vec<String>,
-) {
-    let Some(mut entry) = entry else {
-        unsupported.clear();
-        return;
-    };
-    if entries
-        .iter()
-        .any(|existing| existing.alias.eq_ignore_ascii_case(&entry.alias))
-    {
-        unsupported.clear();
-        return;
+fn yes_no(value: &str) -> Option<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "yes" | "true" => Some(true),
+        "no" | "false" => Some(false),
+        _ => None,
     }
-    if entry.username.trim().is_empty() {
-        entry.username = local_user();
+}
+
+fn is_literal(pattern: &str) -> bool {
+    !pattern.starts_with('!') && !pattern.contains('*') && !pattern.contains('?')
+}
+
+fn block_matches(block: &Block, alias: &str, host: Option<&str>) -> bool {
+    patterns_match(&block.patterns, alias) || host.is_some_and(|host| !host.eq_ignore_ascii_case(alias) && patterns_match(&block.patterns, host))
+}
+
+fn patterns_match(patterns: &[String], name: &str) -> bool {
+    let mut matched = false;
+    for pattern in patterns {
+        if let Some(negated) = pattern.strip_prefix('!') {
+            if glob_match(negated, name) {
+                return false;
+            }
+        } else if glob_match(pattern, name) {
+            matched = true;
+        }
     }
-    if !unsupported.is_empty() {
-        let detail = unsupported.join(", ");
-        entry.warnings.push(format!("unsupported:{detail}"));
+    matched
+}
+
+fn glob_match(pattern: &str, name: &str) -> bool {
+    let pattern = pattern.as_bytes();
+    let name = name.as_bytes();
+    let mut pattern_index = 0;
+    let mut name_index = 0;
+    let mut star = None;
+    let mut mark = 0;
+    while name_index < name.len() {
+        if pattern_index < pattern.len()
+            && (pattern[pattern_index] == b'?' || pattern[pattern_index].eq_ignore_ascii_case(&name[name_index]))
+        {
+            pattern_index += 1;
+            name_index += 1;
+        } else if pattern_index < pattern.len() && pattern[pattern_index] == b'*' {
+            star = Some(pattern_index);
+            pattern_index += 1;
+            mark = name_index;
+        } else if let Some(star_at) = star {
+            pattern_index = star_at + 1;
+            mark += 1;
+            name_index = mark;
+        } else {
+            return false;
+        }
     }
-    unsupported.clear();
-    entries.push(entry);
+    while pattern_index < pattern.len() && pattern[pattern_index] == b'*' {
+        pattern_index += 1;
+    }
+    pattern_index == pattern.len()
+}
+
+fn parse_tunnel(kind: &str, value: &str) -> Option<ConfigForward> {
+    let mut parts = value.split_whitespace();
+    let listen = parts.next()?;
+    let target = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let (target_host, target_port) = split_host_port(target)?;
+    Some(ConfigForward {
+        kind: kind.to_string(),
+        listen_port: listen_port(listen)?,
+        target_host,
+        target_port,
+    })
+}
+
+fn listen_port(value: &str) -> Option<u16> {
+    if let Ok(port) = value.parse::<u16>() {
+        return (port > 0).then_some(port);
+    }
+    split_host_port(value).map(|(_host, port)| port)
+}
+
+fn split_host_port(value: &str) -> Option<(String, u16)> {
+    if let Some(rest) = value.strip_prefix('[') {
+        let (host, port) = rest.split_once("]:")?;
+        let port = port.parse::<u16>().ok()?;
+        return (port > 0 && !host.is_empty()).then(|| (host.to_string(), port));
+    }
+    let (host, port) = value.rsplit_once(':')?;
+    let port = port.parse::<u16>().ok()?;
+    (port > 0 && !host.is_empty()).then(|| (host.to_string(), port))
 }
 
 fn joined_lines(text: &str) -> Vec<String> {
@@ -403,12 +685,14 @@ Host other
                 .ends_with("id_ed25519")
         );
         assert_eq!(entries[1].jumps, vec!["bastion".to_string()]);
-        assert!(
-            entries[1]
-                .warnings
-                .iter()
-                .any(|warning| warning.starts_with("unsupported:"))
-        );
+        assert!(entries[0].agent_forward);
+        assert!(entries[1].agent_forward);
+        assert_eq!(entries[1].forwards.len(), 1);
+        assert_eq!(entries[1].forwards[0].kind, "local");
+        assert_eq!(entries[1].forwards[0].listen_port, 8080);
+        assert_eq!(entries[1].forwards[0].target_host, "localhost");
+        assert_eq!(entries[1].forwards[0].target_port, 80);
+        assert!(entries[1].warnings.is_empty());
         assert!(
             entries[2]
                 .warnings
@@ -418,6 +702,38 @@ Host other
         assert!(entries[2].jumps.is_empty());
         let selected = expand_selection(&entries, &[1]);
         assert_eq!(selected, vec![0, 1]);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_later_wildcard_fills_fields_the_host_left_empty() {
+        let home = std::env::temp_dir().join(format!("pixo-ssh-config-wild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::write(
+            home.join(".ssh/config"),
+            "\
+Host db
+  HostName db.internal
+  ProxyCommand nc %h %p
+  RemoteCommand top
+Host *.internal
+  User ops
+  Compression yes
+  ForwardX11 yes
+",
+        )
+        .unwrap();
+        let mut seen = HashSet::new();
+        let mut entries = Vec::new();
+        read_file(&home.join(".ssh/config"), &home, "denxuan", 0, &mut seen, &mut entries).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].host, "db.internal");
+        assert_eq!(entries[0].username, "ops");
+        assert!(entries[0].compression);
+        assert!(entries[0].x11_forward);
+        assert_eq!(entries[0].proxy_command.as_deref(), Some("nc %h %p"));
+        assert_eq!(entries[0].remote_command.as_deref(), Some("top"));
         let _ = std::fs::remove_dir_all(home);
     }
 }

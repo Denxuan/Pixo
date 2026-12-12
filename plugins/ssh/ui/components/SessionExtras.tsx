@@ -45,6 +45,10 @@ export default function SessionExtras({
   }, [t]);
 
   useEffect(() => {
+    void loadSnippets();
+  }, [loadSnippets]);
+
+  useEffect(() => {
     if (mode === "forward") void loadForwards();
     if (mode === "snippet") void loadSnippets();
   }, [loadForwards, loadSnippets, mode]);
@@ -101,6 +105,17 @@ export default function SessionExtras({
       <Tooltip title={t("zdx.label.ssh.snippets")}>
         <Button size="small" aria-label={t("zdx.label.ssh.snippets")} icon={<CodeOutlined />} onClick={() => { setError(""); setMode("snippet"); }} />
       </Tooltip>
+      {snippets.length > 0 && (
+        <div className="flex basis-full flex-wrap gap-1">
+          {snippets.map((item) => (
+            <Tooltip key={item.id} title={<span className="whitespace-pre-wrap">{item.body}</span>}>
+              <Button size="small" className="max-w-40" disabled={!ready} onClick={() => onSend(item.body)}>
+                <span className="truncate">{item.title}</span>
+              </Button>
+            </Tooltip>
+          ))}
+        </div>
+      )}
       <Drawer
         title={t(mode === "snippet" ? "zdx.label.ssh.snippets" : "zdx.label.ssh.forwards")}
         open={mode !== null}

@@ -80,6 +80,26 @@
         "title": "host delete"
       },
       {
+        "command": "ssh.host_reorder",
+        "title": "host reorder"
+      },
+      {
+        "command": "ssh.host_forwards",
+        "title": "host forwards"
+      },
+      {
+        "command": "ssh.host_forward_save",
+        "title": "host forward save"
+      },
+      {
+        "command": "ssh.host_forward_delete",
+        "title": "host forward delete"
+      },
+      {
+        "command": "ssh.generate_key",
+        "title": "generate key"
+      },
+      {
         "command": "ssh.config_preview",
         "title": "config preview"
       },
@@ -150,6 +170,18 @@
       {
         "command": "ssh.remove",
         "title": "remove"
+      },
+      {
+        "command": "ssh.create_file",
+        "title": "create file"
+      },
+      {
+        "command": "ssh.set_mode",
+        "title": "set mode"
+      },
+      {
+        "command": "ssh.edit_file",
+        "title": "edit file"
       },
       {
         "command": "ssh.pick_download_dir",

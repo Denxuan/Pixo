@@ -59,6 +59,14 @@ export default function DockerHostForm({
       term: host?.term,
       jumps: host?.jumps ?? [],
       agentForward: host?.agentForward ?? false,
+      loginCommand: host?.loginCommand ?? null,
+      x11Forward: host?.x11Forward ?? false,
+      compression: host?.compression ?? false,
+      encoding: host?.encoding ?? "utf-8",
+      remoteCommand: host?.remoteCommand ?? null,
+      proxyCommand: host?.proxyCommand ?? null,
+      note: host?.note ?? null,
+      icon: host?.icon ?? null,
     };
     setBusy(true);
     setError("");

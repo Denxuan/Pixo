@@ -2,16 +2,19 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main", "clipboard-panel"],
+  "windows": ["main", "clipboard-panel", "ssh-*"],
   "permissions": [
     "core:default",
     "opener:default",
     "core:window:allow-hide",
     "core:window:allow-show",
+    "core:window:allow-close",
     "core:window:allow-set-focus",
+    "core:window:allow-set-title",
     "core:window:allow-set-theme",
     "core:window:allow-set-background-color",
     "core:window:allow-start-dragging",
+    "core:webview:allow-create-webview-window",
     "core:event:allow-listen"
   ]
 }

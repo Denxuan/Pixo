@@ -12,6 +12,7 @@ declare global {
   const Alert: typeof import('antd').Alert
   const ApiOutlined: typeof import('@ant-design/icons').ApiOutlined
   const AppstoreOutlined: typeof import('@ant-design/icons').AppstoreOutlined
+  const ArrowLeftOutlined: typeof import('@ant-design/icons').ArrowLeftOutlined
   const ArrowUpOutlined: typeof import('@ant-design/icons').ArrowUpOutlined
   const AutoComplete: typeof import('antd').AutoComplete
   const Avatar: typeof import('antd').Avatar
@@ -24,14 +25,18 @@ declare global {
   const ClockCircleOutlined: typeof import('@ant-design/icons').ClockCircleOutlined
   const CloseOutlined: typeof import('@ant-design/icons').CloseOutlined
   const CloudDownloadOutlined: typeof import('@ant-design/icons').CloudDownloadOutlined
+  const CloudOutlined: typeof import('@ant-design/icons').CloudOutlined
   const CloudServerOutlined: typeof import('@ant-design/icons').CloudServerOutlined
   const CodeOutlined: typeof import('@ant-design/icons').CodeOutlined
   const CoffeeOutlined: typeof import('@ant-design/icons').CoffeeOutlined
+  const Collapse: typeof import('antd').Collapse
   const ColumnHeightOutlined: typeof import('@ant-design/icons').ColumnHeightOutlined
   const Component: typeof import('react').Component
   const ConfigProvider: typeof import('antd').ConfigProvider
   const CopyOutlined: typeof import('@ant-design/icons').CopyOutlined
+  const DatabaseOutlined: typeof import('@ant-design/icons').DatabaseOutlined
   const DeleteOutlined: typeof import('@ant-design/icons').DeleteOutlined
+  const DesktopOutlined: typeof import('@ant-design/icons').DesktopOutlined
   const DisconnectOutlined: typeof import('@ant-design/icons').DisconnectOutlined
   const DockerOutlined: typeof import('@ant-design/icons').DockerOutlined
   const Drawer: typeof import('antd').Drawer

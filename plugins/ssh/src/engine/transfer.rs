@@ -724,6 +724,10 @@ pub struct RemoteEntry {
     pub path: String,
     pub kind: String,
     pub size: u64,
+    pub mode: String,
+    pub owner: String,
+    pub group: String,
+    pub mtime: u32,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -757,11 +761,16 @@ pub async fn list_dir(sftp: &SftpSession, path: &str) -> Result<RemoteListing, S
             FileType::Symlink => "link",
             FileType::Other => "other",
         };
+        let attrs = entry.metadata();
         entries.push(RemoteEntry {
             name,
             path: entry.path(),
             kind: kind.to_string(),
-            size: entry.metadata().size.unwrap_or(0),
+            size: attrs.size.unwrap_or(0),
+            mode: mode_label(attrs.permissions),
+            owner: label_id(attrs.user.as_deref(), attrs.uid),
+            group: label_id(attrs.group.as_deref(), attrs.gid),
+            mtime: attrs.mtime.unwrap_or(0),
         });
     }
     entries.sort_by(|left, right| {
@@ -780,6 +789,127 @@ pub async fn list_dir(sftp: &SftpSession, path: &str) -> Result<RemoteListing, S
         parent: parent_remote(path),
         entries,
     })
+}
+
+pub const EDIT_LIMIT: u64 = 8 * 1024 * 1024;
+
+pub async fn create_empty(sftp: &SftpSession, path: &str) -> Result<(), SshError> {
+    let path = checked_remote(path)?;
+    if sftp.symlink_metadata(&path).await.is_ok() {
+        return Err(SshError::new("already_exists"));
+    }
+    let file = sftp
+        .create(path.as_str())
+        .await
+        .map_err(|error| map_sftp(&error))?;
+    file.close().await.map_err(|error| map_remote_io(&error))
+}
+
+pub async fn set_mode(sftp: &SftpSession, path: &str, mode_text: &str) -> Result<(), SshError> {
+    let mode = parse_mode(mode_text)?;
+    let path = checked_remote(path)?;
+    let meta = sftp
+        .symlink_metadata(&path)
+        .await
+        .map_err(|error| map_sftp(&error))?;
+    if !matches!(meta.file_type(), FileType::File | FileType::Dir) {
+        return Err(SshError::new("invalid_input"));
+    }
+    let mut attrs = FileAttributes::default();
+    attrs.permissions = Some(mode);
+    sftp.set_metadata(path.as_str(), attrs)
+        .await
+        .map_err(|error| map_sftp(&error))
+}
+
+pub async fn read_limited(sftp: &SftpSession, path: &str) -> Result<(String, Vec<u8>), SshError> {
+    let path = checked_remote(path)?;
+    let meta = sftp
+        .symlink_metadata(&path)
+        .await
+        .map_err(|error| map_sftp(&error))?;
+    if meta.file_type() != FileType::File {
+        return Err(SshError::new("invalid_input"));
+    }
+    if meta.size.unwrap_or(0) > EDIT_LIMIT {
+        return Err(SshError::new("file_too_large"));
+    }
+    let bytes = sftp
+        .read(path.as_str())
+        .await
+        .map_err(|error| map_sftp(&error))?;
+    if bytes.len() as u64 > EDIT_LIMIT {
+        return Err(SshError::new("file_too_large"));
+    }
+    Ok((path, bytes))
+}
+
+pub async fn replace_file(sftp: &SftpSession, path: &str, data: &[u8]) -> Result<(), SshError> {
+    if data.len() as u64 > EDIT_LIMIT {
+        return Err(SshError::new("file_too_large"));
+    }
+    let path = checked_remote(path)?;
+    let meta = sftp
+        .symlink_metadata(&path)
+        .await
+        .map_err(|error| map_sftp(&error))?;
+    if meta.file_type() != FileType::File {
+        return Err(SshError::new("invalid_input"));
+    }
+    let mut file = sftp
+        .create(path.as_str())
+        .await
+        .map_err(|error| map_sftp(&error))?;
+    file.write_all(data)
+        .await
+        .map_err(|error| map_remote_io(&error))?;
+    file.close().await.map_err(|error| map_remote_io(&error))
+}
+
+pub fn parse_mode(text: &str) -> Result<u32, SshError> {
+    let text = text.trim();
+    if !(3..=4).contains(&text.len()) || !text.chars().all(|ch| matches!(ch, '0'..='7')) {
+        return Err(SshError::new("invalid_input"));
+    }
+    u32::from_str_radix(text, 8).map_err(|_| SshError::new("invalid_input"))
+}
+
+fn mode_label(bits: Option<u32>) -> String {
+    let Some(bits) = bits else {
+        return String::new();
+    };
+    let mode = bits & 0o7777;
+    let digits = if mode > 0o777 {
+        format!("{mode:04o}")
+    } else {
+        format!("{mode:03o}")
+    };
+    format!("{digits} {}", mode_text(mode))
+}
+
+fn mode_text(mode: u32) -> String {
+    let mut out = String::with_capacity(9);
+    for (mask, letter) in [
+        (0o400, 'r'),
+        (0o200, 'w'),
+        (0o100, 'x'),
+        (0o040, 'r'),
+        (0o020, 'w'),
+        (0o010, 'x'),
+        (0o004, 'r'),
+        (0o002, 'w'),
+        (0o001, 'x'),
+    ] {
+        out.push(if mode & mask == 0 { '-' } else { letter });
+    }
+    out
+}
+
+fn label_id(name: Option<&str>, id: Option<u32>) -> String {
+    if let Some(name) = name.filter(|value| !value.is_empty()) {
+        return name.to_string();
+    }
+    id.map(|value| value.to_string()).unwrap_or_default()
 }
 
 pub async fn make_dir(sftp: &SftpSession, path: &str) -> Result<(), SshError> {
@@ -1252,5 +1382,17 @@ mod tests {
         assert!(super::local_within(root, "../secret").is_none());
         assert!(super::local_within(root, "logs/../secret").is_none());
         assert!(super::local_within(root, "logs/").is_none());
+    }
+
+    #[test]
+    fn formats_modes_and_rejects_bad_octal() {
+        assert_eq!(super::mode_text(0o644), "rw-r--r--");
+        assert_eq!(super::mode_label(Some(0o755)), "755 rwxr-xr-x");
+        assert_eq!(super::mode_label(Some(0o4755)), "4755 rwxr-xr-x");
+        assert_eq!(super::mode_label(None), "");
+        assert_eq!(super::parse_mode("644").unwrap(), 0o644);
+        assert!(super::parse_mode("89").is_err());
+        assert!(super::parse_mode("").is_err());
+        assert!(super::parse_mode("12345").is_err());
     }
 }

@@ -18,6 +18,13 @@ function HomeRedirect() {
 
   useEffect(() => {
     let alive = true;
+    const sshHost = new URLSearchParams(window.location.search).get("sshHost");
+    if (sshHost && /^[1-9]\d*$/.test(sshHost)) {
+      navigate("/ssh", { replace: true });
+      return () => {
+        alive = false;
+      };
+    }
     if (!isDesktop()) {
       navigate("/clipboard", { replace: true });
       return () => {

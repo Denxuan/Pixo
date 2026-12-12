@@ -1,14 +1,19 @@
 use crate::port::JsonPort;
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handler};
 use russh::keys::{Algorithm, PrivateKeyWithHashAlg};
 use russh::{ChannelOpenFailure, MethodKind};
 use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{oneshot, watch};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -67,7 +72,10 @@ pub(crate) struct DialEnv {
 pub(crate) struct Dialed {
     pub(crate) target: client::Handle<ClientHandler>,
     pub(crate) jumps: Vec<client::Handle<ClientHandler>>,
+    pub(crate) x11: Option<Arc<super::x11::X11Local>>,
 }
+
+static ZLIB_FIRST: &[russh::compression::Name] = &[russh::compression::ZLIB, russh::compression::NONE];
 
 pub(crate) fn decide_hostkey(bridge: &Bridge, accept: bool) -> Result<(), SshError> {
     let sender = lock(&bridge.hostkey)
@@ -124,19 +132,28 @@ pub(crate) async fn open(
 ) -> Result<Dialed, SshError> {
     let mut previous = None;
     let mut kept = Vec::new();
-    for (index, hop) in jumps.iter().chain(std::iter::once(target)).enumerate() {
-        let handle = connect_hop(env, hop, previous.as_ref(), bridge, events).await?;
+    let hops = jumps.iter().chain(std::iter::once(target)).collect::<Vec<_>>();
+    let last = hops.len().saturating_sub(1);
+    let mut x11 = None;
+    for (index, hop) in hops.into_iter().enumerate() {
+        let hop_x11 = if index == last {
+            super::x11::prepare(hop.x11_forward)
+        } else {
+            None
+        };
+        let handle = connect_hop(env, hop, previous.as_ref(), bridge, events, hop_x11.clone()).await?;
+        if index == last {
+            x11 = hop_x11;
+        }
         if let Some(prior) = previous.take() {
             kept.push(prior);
         }
         previous = Some(handle);
-        if index == jumps.len() {
-            break;
-        }
     }
     Ok(Dialed {
         target: previous.ok_or_else(|| SshError::new("disconnected"))?,
         jumps: kept,
+        x11,
     })
 }
 
@@ -146,9 +163,14 @@ async fn connect_hop(
     via: Option<&client::Handle<ClientHandler>>,
     bridge: &Arc<Bridge>,
     events: &JsonPort,
+    x11: Option<Arc<super::x11::X11Local>>,
 ) -> Result<client::Handle<ClientHandler>, SshError> {
     match via {
         None => {
+            if let Some(command) = hop.proxy_command.as_deref() {
+                let stream = proxy_stream(hop, command).await?;
+                return finish_connect(env, hop, stream, bridge, events, x11).await;
+            }
             let socket = match tokio::time::timeout(
                 CONNECT_TIMEOUT,
                 TcpStream::connect((hop.host.as_str(), hop.port)),
@@ -160,7 +182,7 @@ async fn connect_hop(
                 Err(_) => return Err(SshError::new("timeout")),
             };
             let _ = socket.set_nodelay(true);
-            finish_connect(env, hop, socket, bridge, events).await
+            finish_connect(env, hop, socket, bridge, events, x11).await
         }
         Some(via) => {
             let channel = match tokio::time::timeout(
@@ -173,8 +195,99 @@ async fn connect_hop(
                 Ok(Err(error)) => return Err(map_russh(&error)),
                 Err(_) => return Err(SshError::new("timeout")),
             };
-            finish_connect(env, hop, channel.into_stream(), bridge, events).await
+            finish_connect(env, hop, channel.into_stream(), bridge, events, x11).await
         }
+    }
+}
+
+async fn proxy_stream(hop: &Host, command: &str) -> Result<ProxyStream, SshError> {
+    let expanded = expand_proxy(command, hop);
+    if expanded.is_empty() || expanded.len() > 1024 || expanded.chars().any(|char| char == '\0' || char == '\n' || char == '\r') {
+        return Err(SshError::new("invalid_input"));
+    }
+    let mut process = proxy_command(&expanded);
+    process
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let mut child = process.spawn().map_err(|_| SshError::new("connect_failed"))?;
+    let Some(write) = child.stdin.take() else {
+        return Err(SshError::new("connect_failed"));
+    };
+    let Some(read) = child.stdout.take() else {
+        return Err(SshError::new("connect_failed"));
+    };
+    Ok(ProxyStream { child, read, write })
+}
+
+fn proxy_command(command: &str) -> tokio::process::Command {
+    #[cfg(unix)]
+    {
+        let mut process = tokio::process::Command::new("sh");
+        process.arg("-c").arg(command);
+        process
+    }
+    #[cfg(windows)]
+    {
+        let mut process = tokio::process::Command::new("cmd");
+        process.arg("/C").arg(command);
+        process
+    }
+}
+
+fn expand_proxy(command: &str, hop: &Host) -> String {
+    let mut out = String::new();
+    let mut chars = command.chars().peekable();
+    while let Some(char) = chars.next() {
+        if char != '%' {
+            out.push(char);
+            continue;
+        }
+        match chars.next() {
+            Some('h') => out.push_str(&hop.host),
+            Some('p') => out.push_str(&hop.port.to_string()),
+            Some('r') => out.push_str(&hop.username),
+            Some('%') => out.push('%'),
+            Some(other) => {
+                out.push('%');
+                out.push(other);
+            }
+            None => out.push('%'),
+        }
+    }
+    out
+}
+
+struct ProxyStream {
+    child: Child,
+    read: ChildStdout,
+    write: ChildStdin,
+}
+
+impl AsyncRead for ProxyStream {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.read).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for ProxyStream {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.write).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.write).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.write).poll_shutdown(cx)
+    }
+}
+
+impl Drop for ProxyStream {
+    fn drop(&mut self) {
+        let _ = self.child.start_kill();
     }
 }
 
@@ -184,6 +297,7 @@ async fn finish_connect<S>(
     stream: S,
     bridge: &Arc<Bridge>,
     events: &JsonPort,
+    x11: Option<Arc<super::x11::X11Local>>,
 ) -> Result<client::Handle<ClientHandler>, SshError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -197,6 +311,9 @@ where
     };
     config.keepalive_max = 3;
     config.nodelay = true;
+    if hop.compression {
+        config.preferred.compression = Cow::Borrowed(ZLIB_FIRST);
+    }
     let handler = ClientHandler {
         env: env.clone(),
         bridge: Arc::clone(bridge),
@@ -204,6 +321,7 @@ where
         host: hop.host.clone(),
         port: hop.port,
         forward_agent: hop.agent_forward,
+        x11,
     };
     let mut handle = match tokio::time::timeout(
         CONNECT_TIMEOUT,
@@ -646,6 +764,7 @@ pub(crate) struct ClientHandler {
     host: String,
     port: u16,
     forward_agent: bool,
+    x11: Option<Arc<super::x11::X11Local>>,
 }
 
 impl Handler for ClientHandler {
@@ -719,6 +838,25 @@ impl Handler for ClientHandler {
         }
         reply.accept().await;
         crate::runtime::spawn(super::agent::relay(channel));
+        Ok(())
+    }
+
+    async fn server_channel_open_x11(
+        &mut self,
+        channel: russh::Channel<russh::client::Msg>,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let Some(state) = self.x11.clone() else {
+            reply
+                .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        };
+        reply.accept().await;
+        crate::runtime::spawn(super::x11::relay(channel, state));
         Ok(())
     }
 

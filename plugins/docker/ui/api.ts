@@ -23,6 +23,8 @@ import type {
   ComposeProjectRequest,
   ComposeProject,
   ContainerRunRequest,
+  ContainerForm,
+  ImageRecreate,
 } from "@plugins/docker/ui/types";
 
 type Caller = <T>(command: string, payload?: unknown) => Promise<T>;
@@ -108,6 +110,9 @@ export const dockerContainers = (endpointId: number) => call<ContainerRow[]>("do
 export const dockerContainerAction = (endpointId: number, id: string, action: string, force = false) =>
   call<void>("docker_container_action", { endpointId, id, action, force });
 export const dockerContainerInspect = (endpointId: number, id: string) => call<unknown>("docker_container_inspect", { endpointId, id });
+export const dockerContainerForm = (endpointId: number, id: string) => call<ContainerForm>("docker_container_form", { endpointId, id });
+export const dockerContainerUpdate = (endpointId: number, id: string, request: ContainerRunRequest) =>
+  call<string>("docker_container_update", { endpointId, id, request });
 export const dockerContainerFiles = (endpointId: number, containerId: string, path: string) =>
   call<ContainerListing>("docker_container_files", { endpointId, containerId, path });
 export const dockerContainerDownload = (endpointId: number, containerId: string, paths: string[], title: string) =>
@@ -129,6 +134,8 @@ export const dockerImageRemove = (endpointId: number, name: string) => call<void
 export const dockerImagesUnused = (endpointId: number) => call<UnusedImagePlan>("docker_images_unused", { endpointId });
 export const dockerImagesPrune = (endpointId: number) => call<ImagePrune>("docker_images_prune", { endpointId });
 export const dockerNetworks = (endpointId: number) => call<NetworkRow[]>("docker_networks", { endpointId });
+export const dockerNetworkCreate = (endpointId: number, network: { name: string; subnet: string; gateway: string }) =>
+  call<void>("docker_network_create", { endpointId, network });
 export const dockerNetworkInspect = (endpointId: number, name: string) => call<unknown>("docker_network_inspect", { endpointId, name });
 export const dockerNetworkRemove = (endpointId: number, name: string) => call<void>("docker_network_remove", { endpointId, name });
 export const dockerListDirs = (endpointId: number, path: string) =>
@@ -146,6 +153,8 @@ export const dockerComposeAction = (endpointId: number, name: string, action: "b
   call<void>("docker_compose_action", { endpointId, name, action });
 export const dockerComposeRemove = (endpointId: number, name: string) => call<void>("docker_compose_remove", { endpointId, name });
 export const dockerComposeFile = (endpointId: number, name: string) => call<string>("docker_compose_file", { endpointId, name });
+export const dockerComposeSave = (endpointId: number, name: string, text: string) =>
+  call<void>("docker_compose_save", { endpointId, name, text });
 export const dockerTaskStop = (taskId: number) => call<void>("docker_task_stop", { taskId });
 
 export async function dockerConnect(endpointId: number, events: Channel<DockerConnectEvent>) {
@@ -175,6 +184,8 @@ export async function dockerImageUpdates(endpointId: number, events: Channel<Doc
 }
 export const dockerImageUsers = (endpointId: number, reference: string) =>
   call<string[]>("docker_image_users", { endpointId, reference });
+export const dockerImageRecreate = (endpointId: number, reference: string) =>
+  call<ImageRecreate>("docker_image_recreate", { endpointId, reference });
 
 export async function dockerImagePull(
   endpointId: number,

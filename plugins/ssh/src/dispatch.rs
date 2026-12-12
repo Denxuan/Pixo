@@ -34,6 +34,34 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             )?;
             Ok(Value::Null)
         }
+        "ssh.host_reorder" => {
+            state.reorder_hosts(&id_list(payload)?)?;
+            Ok(Value::Null)
+        }
+        "ssh.host_forwards" => ok(state.saved_forwards(i64_arg(payload, "hostId")?)?),
+        "ssh.host_forward_save" => ok(state.save_host_forward(
+            i64_arg(payload, "hostId")?,
+            &text(payload, "kind")?,
+            u32_arg(payload, "listenPort")?,
+            payload.get("targetHost").and_then(|value| value.as_str()).unwrap_or(""),
+            payload.get("targetPort").and_then(|value| value.as_u64()).unwrap_or(0) as u32,
+        )?),
+        "ssh.host_forward_delete" => {
+            state.delete_host_forward(i64_arg(payload, "id")?)?;
+            Ok(Value::Null)
+        }
+        "ssh.generate_key" => {
+            let title = text(payload, "title")?;
+            if title.len() > 80 {
+                return Err(SshError::new("invalid_input"));
+            }
+            let path = crate::host::save_file(&title, "id_ed25519").map_err(|_| SshError::new("storage"))?;
+            let Some(path) = path else {
+                return Ok(Value::Null);
+            };
+            crate::engine::keygen::generate(std::path::Path::new(&path))?;
+            Ok(Value::String(path))
+        }
         "ssh.config_preview" => ok(state.config_preview()?),
         "ssh.config_import" => {
             let indexes = payload
@@ -154,6 +182,31 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
                 return Err(SshError::new("invalid_input"));
             }
             crate::runtime::block(state.remove_paths(u64_arg(payload, "sessionId")?, paths))?;
+            Ok(Value::Null)
+        }
+        "ssh.create_file" => {
+            let path = text(payload, "path")?;
+            if path.len() > 4096 {
+                return Err(SshError::new("invalid_input"));
+            }
+            crate::runtime::block(state.create_file(u64_arg(payload, "sessionId")?, path))?;
+            Ok(Value::Null)
+        }
+        "ssh.set_mode" => {
+            let path = text(payload, "path")?;
+            let mode = text(payload, "mode")?;
+            if path.len() > 4096 || mode.len() > 8 {
+                return Err(SshError::new("invalid_input"));
+            }
+            crate::runtime::block(state.set_mode(u64_arg(payload, "sessionId")?, path, mode))?;
+            Ok(Value::Null)
+        }
+        "ssh.edit_file" => {
+            let path = text(payload, "path")?;
+            if path.len() > 4096 {
+                return Err(SshError::new("invalid_input"));
+            }
+            crate::runtime::block(state.edit_file(u64_arg(payload, "sessionId")?, path))?;
             Ok(Value::Null)
         }
         "ssh.pick_download_dir" => pick_download(text(payload, "title")?),
@@ -390,6 +443,24 @@ fn u64_arg(payload: &Value, key: &str) -> Result<u64, SshError> {
 fn u32_arg(payload: &Value, key: &str) -> Result<u32, SshError> {
     u64_arg(payload, key)
         .and_then(|value| u32::try_from(value).map_err(|_| SshError::new("invalid_input")))
+}
+
+fn id_list(payload: &Value) -> Result<Vec<i64>, SshError> {
+    let items = payload
+        .get("ids")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| SshError::new("invalid_input"))?;
+    if items.is_empty() || items.len() > 500 {
+        return Err(SshError::new("invalid_input"));
+    }
+    items
+        .iter()
+        .map(|item| {
+            item.as_i64()
+                .filter(|id| *id > 0)
+                .ok_or_else(|| SshError::new("invalid_input"))
+        })
+        .collect()
 }
 
 fn i64_arg(payload: &Value, key: &str) -> Result<i64, SshError> {

@@ -16,6 +16,14 @@ export type SshHost = {
   jumps: number[];
   agentForward: boolean;
   lastUsedAt: number;
+  loginCommand?: string | null;
+  x11Forward?: boolean;
+  compression?: boolean;
+  encoding?: string;
+  remoteCommand?: string | null;
+  proxyCommand?: string | null;
+  note?: string | null;
+  icon?: string | null;
 };
 
 export type SshHostDraft = {
@@ -32,6 +40,14 @@ export type SshHostDraft = {
   term?: string;
   jumps?: number[];
   agentForward?: boolean;
+  loginCommand?: string;
+  x11Forward?: boolean;
+  compression?: boolean;
+  encoding?: string;
+  remoteCommand?: string;
+  proxyCommand?: string;
+  note?: string;
+  icon?: string;
 };
 
 export type SshSnippet = {
@@ -45,6 +61,14 @@ export type SshForwardKind = "local" | "remote" | "dynamic";
 export type SshForward = {
   id: number;
   sessionId: number;
+  kind: SshForwardKind | string;
+  listenPort: number;
+  targetHost: string;
+  targetPort: number;
+};
+
+export type SshSavedForward = {
+  id: number;
   kind: SshForwardKind | string;
   listenPort: number;
   targetHost: string;
@@ -78,6 +102,10 @@ export type SshRemoteEntry = {
   path: string;
   kind: string;
   size: number;
+  mode: string;
+  owner: string;
+  group: string;
+  mtime: number;
 };
 
 export type SshRemoteListing = {
@@ -111,6 +139,7 @@ export type SshSessionEvent =
     }
   | { type: "notice"; code: string; params?: Record<string, unknown> }
   | { type: "cwd"; path: string }
+  | { type: "filesChanged" }
   | { type: "closed"; code: string; params?: Record<string, unknown> };
 
 export type TrustedHost = {

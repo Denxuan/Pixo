@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-import type { SshConfigPreview, SshForward, SshHost, SshHostDraft, SshRemoteListing, SshSessionEvent, SshSnippet, SshStatus, TrustedHost } from "@/types/ssh";
+import type { SshConfigPreview, SshForward, SshHost, SshHostDraft, SshRemoteListing, SshSavedForward, SshSessionEvent, SshSnippet, SshStatus, TrustedHost } from "@/types/ssh";
 import type { SshTransferEvent } from "@/utils/sshTransfer";
 import { isDesktop } from "@/utils/desktop";
 
@@ -66,6 +66,12 @@ export const sshConfigPreview = () => call<SshConfigPreview[]>("ssh.config_previ
 export const sshConfigImport = (indexes: number[]) => call<SshHost[]>("ssh.config_import", { indexes });
 export const sshForgetKey = (id: number) => call<void>("ssh.host_forget_key", { id });
 export const sshPickKey = (title: string) => call<string | null>("ssh.pick_key", { title });
+export const sshGenerateKey = (title: string) => call<string | null>("ssh.generate_key", { title });
+export const sshReorderHosts = (ids: number[]) => call<void>("ssh.host_reorder", { ids });
+export const sshHostForwards = (hostId: number) => call<SshSavedForward[]>("ssh.host_forwards", { hostId });
+export const sshHostForwardSave = (hostId: number, kind: string, listenPort: number, targetHost: string, targetPort: number) =>
+  call<SshSavedForward>("ssh.host_forward_save", { hostId, kind, listenPort, targetHost, targetPort });
+export const sshHostForwardDelete = (id: number) => call<void>("ssh.host_forward_delete", { id });
 
 export async function sshConnect(
   hostId: number,
@@ -114,6 +120,13 @@ export const sshRename = (sessionId: number, from: string, to: string) =>
   call<void>("ssh.rename", { sessionId, from, to });
 
 export const sshRemove = (sessionId: number, paths: string[]) => call<void>("ssh.remove", { sessionId, paths });
+
+export const sshCreateFile = (sessionId: number, path: string) => call<void>("ssh.create_file", { sessionId, path });
+
+export const sshSetMode = (sessionId: number, path: string, mode: string) =>
+  call<void>("ssh.set_mode", { sessionId, path, mode });
+
+export const sshEditFile = (sessionId: number, path: string) => call<void>("ssh.edit_file", { sessionId, path });
 
 export const sshPickDownloadDir = (title: string) => call<SshUploadPick | null>("ssh.pick_download_dir", { title });
 

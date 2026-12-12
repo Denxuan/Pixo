@@ -72,6 +72,7 @@ export default function TerminalView({
   onEvent,
   onReconnect,
   onClose,
+  broadcastIds = [],
 }: {
   host: SshHost;
   connectKey: number;
@@ -80,6 +81,7 @@ export default function TerminalView({
   onEvent: (sessionId: number, event: SshSessionEvent) => void;
   onReconnect: () => void;
   onClose: () => void;
+  broadcastIds?: number[];
 }) {
   ensureXtermCss();
   const { t, i18n } = useTranslation();
@@ -106,6 +108,17 @@ export default function TerminalView({
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const sessionRef = useRef(0);
+  const broadcastRef = useRef(broadcastIds);
+  broadcastRef.current = broadcastIds;
+  const fanOutRef = useRef<(bytes: Uint8Array) => void>(() => undefined);
+  fanOutRef.current = (bytes) => {
+    const sessionId = sessionRef.current;
+    if (!sessionId) return;
+    void sshWrite(sessionId, bytes);
+    for (const id of broadcastRef.current) {
+      if (id !== sessionId) void sshWrite(id, bytes);
+    }
+  };
   const phaseRef = useRef(autoConnect ? "connecting" : "idle");
   const darkRef = useRef(dark);
   const onEventRef = useRef(onEvent);
@@ -122,6 +135,8 @@ export default function TerminalView({
   const [reader, setReader] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [filesTick, setFilesTick] = useState(0);
+  const revealedFiles = useRef(false);
   const [cwd, setCwd] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState("");
@@ -214,6 +229,7 @@ export default function TerminalView({
     const pending: SshSessionEvent[] = [];
     const handle = (id: number, event: SshSessionEvent) => {
       if (event.type === "cwd") setCwd(event.path);
+      if (event.type === "filesChanged") setFilesTick((current) => current + 1);
       if (event.type === "state") {
         setPhase(event.state);
         if (event.state === "ready") setClosed("");
@@ -232,9 +248,12 @@ export default function TerminalView({
       if (phaseRef.current !== "ready" || sessionId === 0) return;
       if (data === "\u0003") {
         void sshInterrupt(sessionId);
+        for (const id of broadcastRef.current) {
+          if (id !== sessionId) void sshInterrupt(id);
+        }
         return;
       }
-      void sshWrite(sessionId, new TextEncoder().encode(data));
+      fanOutRef.current(new TextEncoder().encode(data));
     });
     term.registerLinkProvider({
       provideLinks(y, callback) {
@@ -268,8 +287,19 @@ export default function TerminalView({
       if (action === "find") searchInputRef.current?.focus();
       return false;
     });
+    let copyTimer = 0;
+    const selectionWatch = term.onSelectionChange(() => {
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        if (term.getSelection()) void copySelection(term);
+      }, 250);
+    });
     const showMenu = (event: MouseEvent) => {
       event.preventDefault();
+      if (!event.shiftKey) {
+        void navigator.clipboard.readText().then((text) => paste(term, text, translateRef.current)).catch(() => undefined);
+        return;
+      }
       setMenuAt({ x: event.clientX, y: event.clientY, path: pathUnderPointer(term, event) });
     };
     element.addEventListener("contextmenu", showMenu);
@@ -311,6 +341,8 @@ export default function TerminalView({
     return () => {
       cancelled = true;
       outputAck.close();
+      window.clearTimeout(copyTimer);
+      selectionWatch.dispose();
       cancelAnimationFrame(frame);
       element.removeEventListener("contextmenu", showMenu);
       observer.disconnect();
@@ -321,6 +353,12 @@ export default function TerminalView({
       searchRef.current = null;
     };
   }, [autoConnect, connectKey, host.id]);
+
+  useEffect(() => {
+    if (phase !== "ready" || revealedFiles.current) return;
+    revealedFiles.current = true;
+    setFilesOpen(true);
+  }, [phase]);
 
   useEffect(() => {
     if (!transferActive) return;
@@ -464,7 +502,7 @@ export default function TerminalView({
             <Button size="small" aria-label={t("zdx.label.ssh.upload")} icon={<UploadOutlined />} disabled={phase !== "ready"} />
           </Dropdown>
           <Tooltip title={t("zdx.label.ssh.files")}>
-            <Button size="small" aria-label={t("zdx.label.ssh.files")} icon={<FileOutlined />} disabled={phase !== "ready"} onClick={() => setFilesOpen(true)} />
+            <Button size="small" type={filesOpen ? "primary" : "default"} aria-pressed={filesOpen} aria-label={t("zdx.label.ssh.files")} icon={<FileOutlined />} disabled={phase !== "ready"} onClick={() => setFilesOpen((open) => !open)} />
           </Tooltip>
           <SessionExtras
             sessionId={sessionLive}
@@ -472,7 +510,7 @@ export default function TerminalView({
             onSend={(body) => {
               if (!sessionRef.current) return;
               const text = body.endsWith("\n") ? body : `${body}\n`;
-              void sshWrite(sessionRef.current, new TextEncoder().encode(text));
+              fanOutRef.current(new TextEncoder().encode(text));
             }}
           />
           <Select
@@ -522,7 +560,9 @@ export default function TerminalView({
         />
       </div>
       {notice && <Alert className="mx-3" type="warning" showIcon closable message={notice} onClose={() => setNotice("")} />}
-      <div className="relative min-h-0 flex-1" style={{ background: palette.background }}>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative min-h-0 flex-1" style={{ background: palette.background }} title={t("zdx.text.ssh.pointerHint")}>
         <div ref={containerRef} className="h-full w-full overflow-hidden" aria-label={t("zdx.label.ssh.terminal", { name: host.name })} />
         {menuAt && (
           <Dropdown
@@ -623,18 +663,22 @@ export default function TerminalView({
           })}
         </div>
       )}
-      <RemoteFiles
-        open={filesOpen}
-        sessionId={sessionLive}
-        onClose={() => setFilesOpen(false)}
-        onDownload={(paths) => void downloadPaths(paths)}
-        onInsert={(path) => {
-          const quoted = shellSingleQuote(path);
-          if (!quoted || sessionRef.current === 0) return;
-          void sshWrite(sessionRef.current, new TextEncoder().encode(quoted));
-          setFilesOpen(false);
-        }}
-      />
+        </div>
+        {filesOpen && (
+          <RemoteFiles
+            sessionId={sessionLive}
+            followPath={cwd}
+            refreshKey={filesTick}
+            onHide={() => setFilesOpen(false)}
+            onDownload={(paths) => void downloadPaths(paths)}
+            onInsert={(path) => {
+              const quoted = shellSingleQuote(path);
+              if (!quoted || sessionRef.current === 0) return;
+              fanOutRef.current(new TextEncoder().encode(quoted));
+            }}
+          />
+        )}
+      </div>
       <Modal
         open={Boolean(conflict)}
         title={t(tasks.find((task) => task.taskId === conflict?.taskId)?.direction === "download" ? "zdx.text.ssh.downloadConflictTitle" : "zdx.text.ssh.conflictTitle")}

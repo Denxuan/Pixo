@@ -1,12 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { SshRequestError, sshAnswer, sshDeleteHost, sshDisconnect, sshHostKeyDecide, sshHosts, sshSetEnabled, sshStatus } from "@/api/ssh";
+import { SshRequestError, sshAnswer, sshDeleteHost, sshDisconnect, sshHostKeyDecide, sshHosts, sshReorderHosts, sshSetEnabled, sshStatus } from "@/api/ssh";
 import Page from "@/components/Page";
 import ToolState from "@/components/ToolState";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import HostForm from "@/components/ssh/HostForm";
 import HostList from "../components/HostList";
-import HostSplit from "@/components/ssh/HostSplit";
 import ImportConfig from "../components/ImportConfig";
 import SessionPrompt, { type SshDecision } from "@/components/ssh/SessionPrompt";
 import TerminalView from "../components/TerminalView";
@@ -17,6 +17,7 @@ import { isDesktop } from "@/utils/desktop";
 import { sshErrorText } from "@/utils/sshMessage";
 import { focusExistingSession, sshEndpoint, tabsAfterClose } from "@/utils/sshTabs";
 import { readOpenHosts, rememberHost, writeOpenHosts } from "@/utils/sshSessions";
+import { detachedHostId, openSshWindow } from "../lib/sshWindow";
 
 type OpenTab = {
   key: string;
@@ -55,6 +56,7 @@ export default function SshPage() {
   const [editing, setEditing] = useState<SshHost | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
+  const [broadcast, setBroadcast] = useState(false);
   const [active, setActive] = useState("");
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const [decision, setDecision] = useState<SshDecision | null>(null);
@@ -64,6 +66,8 @@ export default function SshPage() {
   const tabMenuKey = useRef("");
   const restored = useRef(false);
   const [readyForLaunch, setReadyForLaunch] = useState(false);
+  const [board, setBoard] = useState(() => detachedHostId() === null);
+  const { token } = antdTheme.useToken();
   const skipEmptySave = useRef(false);
   tabsRef.current = tabs;
   activeRef.current = active;
@@ -140,6 +144,21 @@ export default function SshPage() {
   useEffect(() => {
     if (!enabled || hosts.length === 0 || restored.current) return;
     restored.current = true;
+    const detached = detachedHostId();
+    if (detached) {
+      const host = hosts.find((item) => item.id === detached);
+      if (!host) {
+        setError(t("zdx.text.ssh.detachedMissing"));
+        setReadyForLaunch(true);
+        return;
+      }
+      const key = `ssh-${host.id}-${(tabSerial += 1)}`;
+      setTabs([{ key, host, generation: 0, sessionId: null, phase: "connecting", suspended: false }]);
+      setActive(key);
+      setSelectedId(host.id);
+      setReadyForLaunch(true);
+      return;
+    }
     if (tabsRef.current.length > 0) {
       setReadyForLaunch(true);
       return;
@@ -158,17 +177,18 @@ export default function SshPage() {
       host,
       generation: 0,
       sessionId: null,
-      phase: "idle",
-      suspended: true,
+      phase: "connecting",
+      suspended: false,
     }));
     skipEmptySave.current = true;
     setTabs(next);
     setActive(next[next.length - 1]?.key ?? "");
     setSelectedId(next[next.length - 1]?.host.id ?? null);
     setReadyForLaunch(true);
-  }, [enabled, hosts]);
+  }, [enabled, hosts, t]);
 
   useEffect(() => {
+    if (detachedHostId()) return;
     if (!restored.current) return;
     if (tabs.length === 0 && skipEmptySave.current) {
       skipEmptySave.current = false;
@@ -192,6 +212,7 @@ export default function SshPage() {
     rememberHost(host.id);
     setError("");
     setSelectedId(host.id);
+    setBoard(false);
     const existing = fresh ? null : focusExistingSession(tabsRef.current.map((tab) => ({ key: tab.key, hostId: tab.host.id, phase: tab.phase })), host.id);
     if (existing) {
       setActive(existing.key);
@@ -222,10 +243,23 @@ export default function SshPage() {
     const result = tabsAfterClose(tabsRef.current, activeRef.current, shouldClose, preferKey);
     setTabs(result.tabs);
     setActive(result.activeKey);
+    if (detachedHostId() && result.tabs.length === 0) {
+      void getCurrentWindow().close().catch(() => undefined);
+    }
+    if (!detachedHostId() && result.tabs.length === 0) setBoard(true);
   }
 
   function closeTab(key: string) {
     applyClose((tab) => tab.key === key);
+  }
+
+  async function detachTab(tab: OpenTab) {
+    const opened = await openSshWindow(tab.host);
+    if (!opened) {
+      setError(t("zdx.text.ssh.error.window_unavailable"));
+      return;
+    }
+    if (!detachedHostId()) closeTab(tab.key);
   }
 
   function reconnectTab(key: string) {
@@ -245,6 +279,7 @@ export default function SshPage() {
     if (!tab) return;
     const index = tabsRef.current.findIndex((item) => item.key === key);
     if (action === "duplicate") connect(tab.host, true);
+    if (action === "detach") void detachTab(tab);
     if (action === "copy") void navigator.clipboard.writeText(sshEndpoint(tab.host)).catch(() => undefined);
     if (action === "reconnect") reconnectTab(key);
     if (action === "disconnect" && tab.sessionId) {
@@ -325,25 +360,7 @@ export default function SshPage() {
     );
   }
 
-  return (
-    <div className="flex h-full min-h-0 w-full flex-1">
-      <HostSplit
-        start={(
-          <HostList
-            hosts={hosts}
-            query={query}
-            selectedId={selectedId}
-            onQuery={setQuery}
-            onSelect={setSelectedId}
-            onConnect={connect}
-            onEdit={(host) => { setEditing(host); setFormOpen(true); }}
-            onDelete={(host) => void removeHost(host)}
-            onCreate={() => { setEditing(null); setFormOpen(true); }}
-            onImport={() => setImportOpen(true)}
-            onSettings={() => setSettingsOpen(true)}
-          />
-        )}
-        end={(
+  const terminal = (
           <>
             {error && <Alert className="m-3" type="error" showIcon message={error} />}
             {tabs.length === 0 ? (
@@ -382,6 +399,13 @@ export default function SshPage() {
                   }}
                   type="editable-card"
                   hideAdd
+                  tabBarExtraContent={tabs.length > 1 ? (
+                    <Tooltip title={t("zdx.text.ssh.broadcast")}>
+                      <Button size="small" type={broadcast ? "primary" : "default"} aria-pressed={broadcast} aria-label={t("zdx.label.ssh.broadcast")} onClick={() => setBroadcast((value) => !value)}>
+                        {t("zdx.label.ssh.broadcast")}
+                      </Button>
+                    </Tooltip>
+                  ) : null}
                   activeKey={active}
                   onChange={setActive}
                   onEdit={(key, action) => {
@@ -391,7 +415,15 @@ export default function SshPage() {
                   items={tabs.map((tab) => ({
                     key: tab.key,
                     label: (
-                      <span className="inline-flex items-center gap-2">
+                      <span
+                        className="inline-flex items-center gap-2"
+                        draggable={!detachedHostId()}
+                        onDragEnd={(event) => {
+                          if (event.clientX === 0 && event.clientY === 0) return;
+                          const outside = event.clientX < 0 || event.clientY < 0 || event.clientX > window.innerWidth || event.clientY > window.innerHeight;
+                          if (outside) void detachTab(tab);
+                        }}
+                      >
                         <SessionDot phase={tab.phase} />
                         {tab.host.name}
                       </span>
@@ -405,6 +437,7 @@ export default function SshPage() {
                         onEvent={(sessionId, event) => onEvent(tab, sessionId, event)}
                         onReconnect={() => reconnectTab(tab.key)}
                         onClose={() => closeTab(tab.key)}
+                        broadcastIds={broadcast ? tabs.flatMap((item) => item.phase === "ready" && item.sessionId ? [item.sessionId] : []) : []}
                       />
                     ),
                   }))}
@@ -418,6 +451,7 @@ export default function SshPage() {
                     menu={{
                       items: [
                         { key: "duplicate", label: t("zdx.label.ssh.duplicateSession") },
+                        { key: "detach", label: t("zdx.label.ssh.detach"), disabled: Boolean(detachedHostId()) },
                         { key: "copy", label: t("zdx.label.ssh.copyConnection") },
                         { type: "divider" },
                         { key: "reconnect", label: t("zdx.label.ssh.reconnect") },
@@ -437,8 +471,66 @@ export default function SshPage() {
               </div>
             )}
           </>
+  );
+
+  const phases: Record<number, string> = {};
+  for (const tab of tabs) {
+    const current = phases[tab.host.id];
+    if (!current || tab.phase === "ready" || (current === "closed" && tab.phase !== "idle")) phases[tab.host.id] = tab.phase;
+  }
+  const detached = detachedHostId() !== null;
+
+  return (
+    <div className="flex h-full min-h-0 w-full flex-1">
+      {!detached && board && (
+          <HostList
+            hosts={hosts}
+            query={query}
+            selectedId={selectedId}
+            phases={phases}
+            onQuery={setQuery}
+            onSelect={setSelectedId}
+            onConnect={connect}
+            onEdit={(host) => { setEditing(host); setFormOpen(true); }}
+            onDelete={(host) => void removeHost(host)}
+            onCreate={() => { setEditing(null); setFormOpen(true); }}
+            onImport={() => setImportOpen(true)}
+            onSettings={() => setSettingsOpen(true)}
+            onReorder={(ids) => {
+              setHosts((current) => {
+                const byId = new Map(current.map((host) => [host.id, host]));
+                const group = byId.get(ids[0])?.groupName ?? null;
+                const next: SshHost[] = [];
+                let inserted = false;
+                for (const host of current) {
+                  if ((host.groupName ?? null) !== group) {
+                    next.push(host);
+                    continue;
+                  }
+                  if (!inserted) {
+                    ids.forEach((id, index) => {
+                      const item = byId.get(id);
+                      if (item) next.push({ ...item, sortOrder: index });
+                    });
+                    inserted = true;
+                  }
+                }
+                return next;
+              });
+              void sshReorderHosts(ids).catch((caught) => {
+                if (caught instanceof SshRequestError) setError(sshErrorText(t, caught));
+              });
+            }}
+          />
+      )}
+      <div className={!detached && board ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
+        {!detached && (
+          <div className="flex shrink-0 items-center gap-2 px-2 py-1" style={{ boxShadow: `inset 0 -1px 0 ${token.colorBorderSecondary}` }}>
+            <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setBoard(true)}>{t("zdx.label.ssh.backToHosts")}</Button>
+          </div>
         )}
-      />
+        {terminal}
+      </div>
       <HostForm
         host={editing}
         hosts={hosts}

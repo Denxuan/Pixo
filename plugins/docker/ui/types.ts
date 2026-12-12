@@ -18,6 +18,14 @@ export type DockerHost = {
   jumps: number[];
   agentForward: boolean;
   lastUsedAt: number;
+  loginCommand?: string | null;
+  x11Forward?: boolean;
+  compression?: boolean;
+  encoding?: string | null;
+  remoteCommand?: string | null;
+  proxyCommand?: string | null;
+  note?: string | null;
+  icon?: string | null;
 };
 
 export type DockerHostDraft = {
@@ -34,6 +42,14 @@ export type DockerHostDraft = {
   term?: string | null;
   jumps?: number[];
   agentForward?: boolean;
+  loginCommand?: string | null;
+  x11Forward?: boolean;
+  compression?: boolean;
+  encoding?: string | null;
+  remoteCommand?: string | null;
+  proxyCommand?: string | null;
+  note?: string | null;
+  icon?: string | null;
 };
 
 export type DockerStatus = {
@@ -91,6 +107,7 @@ export type EngineSummary = {
   memory: number;
   containers: number;
   images: number;
+  gpu: boolean;
   socket: string | null;
 };
 
@@ -114,6 +131,33 @@ export type ContainerRunRequest = {
   env: { key: string; value: string }[];
   command: string;
   workdir: string;
+  memoryMb: number;
+  cpu: string;
+  privileged: boolean;
+  gpu: boolean;
+};
+
+export type ContainerForm = {
+  id: string;
+  name: string;
+  image: string;
+  running: boolean;
+  restart: string;
+  network: string;
+  ports: string[];
+  mounts: ContainerRunRequest["mounts"];
+  env: ContainerRunRequest["env"];
+  command: string;
+  workdir: string;
+  memoryMb: number;
+  cpu: string;
+  privileged: boolean;
+  gpu: boolean;
+};
+
+export type ImageRecreate = {
+  recreated: string[];
+  failed: { name: string; code: string }[];
 };
 
 export type ImageRow = {

@@ -339,6 +339,10 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
+    pub fn reorder(&self, ids: &[i64]) -> Result<(), SshError> {
+        self.hosts.reorder(ids).map_err(host_err)
+    }
+
     pub fn delete_forward(&self, id: i64) -> Result<(), SshError> {
         self.conn
             .execute("DELETE FROM ssh_forwards WHERE id = ?1", params![id])
@@ -468,6 +472,14 @@ mod tests {
             term: Some("xterm-256color".into()),
             jumps: Vec::new(),
             agent_forward: false,
+            login_command: None,
+            x11_forward: false,
+            compression: false,
+            encoding: None,
+            remote_command: None,
+            proxy_command: None,
+            note: None,
+            icon: None,
         })
         .unwrap();
         let saved = store.save(&host, 10).unwrap();
@@ -550,6 +562,14 @@ mod tests {
             term: None,
             jumps: Vec::new(),
             agent_forward: true,
+            login_command: None,
+            x11_forward: false,
+            compression: false,
+            encoding: None,
+            remote_command: None,
+            proxy_command: None,
+            note: None,
+            icon: None,
         })
         .unwrap();
         let jump = store.save(&jump, 3).unwrap();
@@ -570,6 +590,14 @@ mod tests {
             term: None,
             jumps: vec![jump.id],
             agent_forward: false,
+            login_command: None,
+            x11_forward: false,
+            compression: false,
+            encoding: None,
+            remote_command: None,
+            proxy_command: None,
+            note: None,
+            icon: None,
         })
         .unwrap();
         assert_eq!(store.save(&via, 4).unwrap().jumps, vec![jump.id]);

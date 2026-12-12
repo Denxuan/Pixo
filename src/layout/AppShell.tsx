@@ -155,10 +155,11 @@ export default function AppShell() {
     ...placed.common.map(pluginItem),
   ];
   const moreItems = placed.more.map(pluginItem);
+  const detached = new URLSearchParams(window.location.search).has("sshHost");
 
   return (
     <Layout className="h-full overflow-hidden" style={{ height: "100%" }}>
-      <Layout.Sider
+      {!detached && <Layout.Sider
         theme="light"
         collapsible
         collapsed={collapsed}
@@ -223,7 +224,7 @@ export default function AppShell() {
             </div>
           </div>
         </nav>
-      </Layout.Sider>
+      </Layout.Sider>}
       <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: token.colorBgContainer }}>
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <PluginBoundary resetKey={location.pathname} fallback={
@@ -235,9 +236,9 @@ export default function AppShell() {
           </PluginBoundary>
         </main>
       </Layout.Content>
-      <PermissionPrompt />
-      <UpdatePrompt />
-      <FirstRun />
+      {!detached && <PermissionPrompt />}
+      {!detached && <UpdatePrompt />}
+      {!detached && <FirstRun />}
     </Layout>
   );
 }

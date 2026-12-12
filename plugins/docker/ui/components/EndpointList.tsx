@@ -38,66 +38,72 @@ export default function EndpointList({
   });
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-3 pt-4">
         <Input
           allowClear
+          className="min-w-48 max-w-sm flex-1"
           value={query}
           placeholder={t("zdx.placeholder.docker.search")}
           aria-label={t("zdx.label.docker.search")}
           onChange={(event) => setQuery(event.target.value)}
         />
-      </div>
-      <div className="flex shrink-0 gap-2 px-3 pb-2">
         <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>{t("zdx.label.docker.newEndpoint")}</Button>
-        <Button icon={<ImportOutlined />} aria-label={t("zdx.label.docker.importContexts")} onClick={onImport} />
-        <Button icon={<SettingOutlined />} aria-label={t("zdx.label.nav.settings")} onClick={onSettings} />
+        <Tooltip title={t("zdx.label.docker.importContexts")}>
+          <Button icon={<ImportOutlined />} aria-label={t("zdx.label.docker.importContexts")} onClick={onImport} />
+        </Tooltip>
+        <Tooltip title={t("zdx.label.nav.settings")}>
+          <Button icon={<SettingOutlined />} aria-label={t("zdx.label.nav.settings")} onClick={onSettings} />
+        </Tooltip>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         {endpoints.length === 0 && (
-          <div className="px-2 py-6"><Typography.Text type="secondary">{t("zdx.text.docker.emptyEndpoints")}</Typography.Text></div>
+          <div className="py-6"><Typography.Text type="secondary">{t("zdx.text.docker.emptyEndpoints")}</Typography.Text></div>
         )}
         {endpoints.length > 0 && visible.length === 0 && (
-          <div className="px-2 py-6"><Typography.Text type="secondary">{t("zdx.text.docker.noMatch")}</Typography.Text></div>
+          <div className="py-6"><Typography.Text type="secondary">{t("zdx.text.docker.noMatch")}</Typography.Text></div>
         )}
-        <div className="flex flex-col gap-1">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {visible.map((endpoint) => {
             const selected = endpoint.id === selectedId;
             const sshOff = endpoint.kind === "ssh" && !sshEnabled;
             const detail = endpointDetail(endpoint);
+            const live = endpoint.id === connectedId;
             return (
               <div
                 key={endpoint.id}
-                className="group flex items-start gap-1 rounded-lg px-2 py-1.5"
-                style={{ background: selected ? token.colorPrimaryBg : undefined }}
+                role="button"
+                tabIndex={0}
+                aria-label={endpoint.name}
+                className="group flex h-full cursor-pointer flex-col gap-3 rounded-xl p-3 text-left outline-none"
+                style={{ background: token.colorBgElevated, boxShadow: `inset 0 0 0 1px ${selected ? token.colorPrimary : token.colorBorderSecondary}` }}
+                onClick={() => { onSelect(endpoint); onConnect(endpoint); }}
+                onKeyDown={(event) => { if (event.key === "Enter") { onSelect(endpoint); onConnect(endpoint); } }}
               >
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left"
-                  onClick={() => onSelect(endpoint)}
-                  onDoubleClick={() => onConnect(endpoint)}
-                >
-                  <div className="flex min-w-0 flex-wrap items-center gap-1">
-                    <span className="truncate text-sm font-medium" style={{ color: token.colorText }}>{endpoint.name}</span>
-                    <Tag style={badgeStyle}>{kindLabel(t, endpoint.kind)}</Tag>
-                    {endpoint.id === connectedId && phase === "ready" && <Tag color="success" style={badgeStyle}>{t("zdx.text.docker.ready")}</Tag>}
-                    {endpoint.id === connectedId && phase === "connecting" && <Tag style={badgeStyle}>{t("zdx.text.docker.connecting")}</Tag>}
-                    {endpoint.id === connectedId && phase === "closed" && <Tag color="error" style={badgeStyle}>{t("zdx.text.docker.unreachableTitle")}</Tag>}
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg" style={{ background: token.colorFillQuaternary, color: token.colorPrimary }}>
+                    <CloudServerOutlined />
                   </div>
-                  {detail && <div className="truncate text-xs" style={{ color: token.colorTextTertiary }}>{detail}</div>}
-                  {sshOff && <div className="text-xs" style={{ color: token.colorWarning }}>{t("zdx.text.docker.sshOff")}</div>}
-                </button>
-                <div className={selected ? "flex shrink-0" : "flex shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}>
-                  <Tooltip title={t("zdx.label.docker.connect")}>
-                    <Button type="text" size="small" aria-label={t("zdx.label.docker.connect")} icon={<CloudServerOutlined />} onClick={() => onConnect(endpoint)} />
-                  </Tooltip>
-                  <Tooltip title={t("zdx.label.docker.editEndpoint")}>
-                    <Button type="text" size="small" aria-label={t("zdx.label.docker.editEndpoint")} icon={<EditOutlined />} onClick={() => onEdit(endpoint)} />
-                  </Tooltip>
-                  <Tooltip title={t("zdx.label.docker.deleteEndpoint")}>
-                    <Button type="text" size="small" danger aria-label={t("zdx.label.docker.deleteEndpoint")} icon={<DeleteOutlined />} onClick={() => onDelete(endpoint)} />
-                  </Tooltip>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium" style={{ color: token.colorText }}>{endpoint.name}</div>
+                    {detail && <div className="truncate text-xs" style={{ color: token.colorTextTertiary }}>{detail}</div>}
+                  </div>
+                  <div className="flex shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={(event) => event.stopPropagation()}>
+                    <Tooltip title={t("zdx.label.docker.editEndpoint")}>
+                      <Button type="text" size="small" aria-label={t("zdx.label.docker.editEndpoint")} icon={<EditOutlined />} onClick={() => onEdit(endpoint)} />
+                    </Tooltip>
+                    <Tooltip title={t("zdx.label.docker.deleteEndpoint")}>
+                      <Button type="text" size="small" danger aria-label={t("zdx.label.docker.deleteEndpoint")} icon={<DeleteOutlined />} onClick={() => onDelete(endpoint)} />
+                    </Tooltip>
+                  </div>
                 </div>
+                <div className="mt-auto flex flex-wrap items-center gap-1">
+                  <Tag style={badgeStyle}>{kindLabel(t, endpoint.kind)}</Tag>
+                  {live && phase === "ready" && <Tag color="success" style={badgeStyle}>{t("zdx.text.docker.ready")}</Tag>}
+                  {live && phase === "connecting" && <Tag style={badgeStyle}>{t("zdx.text.docker.connecting")}</Tag>}
+                  {live && phase === "closed" && <Tag color="error" style={badgeStyle}>{t("zdx.text.docker.unreachableTitle")}</Tag>}
+                </div>
+                {sshOff && <div className="text-xs" style={{ color: token.colorWarning }}>{t("zdx.text.docker.sshOff")}</div>}
               </div>
             );
           })}

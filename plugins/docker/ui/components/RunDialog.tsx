@@ -1,6 +1,6 @@
-import { DockerRequestError, dockerImageRun, dockerImages, dockerNetworks } from "@plugins/docker/ui/api";
+import { DockerRequestError, dockerContainerUpdate, dockerImageRun, dockerImages, dockerNetworks } from "@plugins/docker/ui/api";
 import HostFolder from "@plugins/docker/ui/components/HostFolder";
-import type { ContainerRunRequest, ImageRow, NetworkRow } from "@plugins/docker/ui/types";
+import type { ContainerForm, ContainerRunRequest, ImageRow, NetworkRow } from "@plugins/docker/ui/types";
 import { dockerErrorText } from "@plugins/docker/ui/message";
 
 type MountRow = {
@@ -21,6 +21,7 @@ type PortRow = {
   id: number;
   host: string;
   container: string;
+  protocol: "" | "udp";
 };
 
 type NetMode = "custom" | "host" | "none";
@@ -31,6 +32,8 @@ export default function RunDialog({
   endpointId,
   open,
   image,
+  editing = null,
+  gpuAvailable = false,
   onClose,
   onDone,
   onError,
@@ -38,6 +41,8 @@ export default function RunDialog({
   endpointId: number;
   open: boolean;
   image: ImageRow | null;
+  editing?: ContainerForm | null;
+  gpuAvailable?: boolean;
   onClose: () => void;
   onDone: () => void;
   onError: (caught: unknown) => void;
@@ -53,6 +58,10 @@ export default function RunDialog({
   const [envRows, setEnvRows] = useState<EnvRow[]>([]);
   const [command, setCommand] = useState("");
   const [workdir, setWorkdir] = useState("");
+  const [memory, setMemory] = useState("");
+  const [cpu, setCpu] = useState("");
+  const [privileged, setPrivileged] = useState(false);
+  const [useGpu, setUseGpu] = useState(false);
   const [networks, setNetworks] = useState<NetworkRow[]>([]);
   const [folderFor, setFolderFor] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
@@ -76,12 +85,37 @@ export default function RunDialog({
     setEnvRows([]);
     setCommand("");
     setWorkdir("");
+    setMemory("");
+    setCpu("");
+    setPrivileged(false);
+    setUseGpu(false);
     setNetworks([]);
     setFolderFor(null);
     setRunning(false);
     setError("");
     seededNetwork.current = false;
-  }, [open, image]);
+    if (!editing) return;
+    setName(editing.name);
+    setImageRef(editing.image);
+    setRestart(editing.restart || "no");
+    setNetwork(editing.network || "");
+    setPortRows(rowsFromPorts(editing.ports));
+    setMounts(editing.mounts.map((row, index) => ({
+      id: index + 1,
+      kind: row.kind,
+      source: row.source,
+      target: row.target,
+      readOnly: row.readOnly,
+    })));
+    setEnvRows(editing.env.map((row, index) => ({ id: index + 1, key: row.key, value: row.value })));
+    setCommand(editing.command);
+    setWorkdir(editing.workdir);
+    setMemory(editing.memoryMb > 0 ? String(editing.memoryMb) : "");
+    setCpu(editing.cpu);
+    setPrivileged(editing.privileged);
+    setUseGpu(editing.gpu);
+    nextId.current = Math.max(editing.ports.length, editing.mounts.length, editing.env.length) + 1;
+  }, [open, image, editing]);
 
   useEffect(() => {
     if (!open) return;
@@ -95,19 +129,20 @@ export default function RunDialog({
       setNetworks(rows);
       if (seededNetwork.current) return;
       seededNetwork.current = true;
+      if (editing) return;
       setNetwork((current) => current === "" && rows.some((row) => row.name === "bridge") ? "bridge" : current);
     }).catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [endpointId, open]);
+  }, [endpointId, open, editing]);
 
   function blank(kind: "mount" | "env" | "port") {
     const id = nextId.current;
     nextId.current += 1;
     if (kind === "mount") setMounts((rows) => [...rows, { id, kind: "bind", source: "", target: "", readOnly: false }]);
     else if (kind === "env") setEnvRows((rows) => [...rows, { id, key: "", value: "" }]);
-    else setPortRows((rows) => [...rows, { id, host: "", container: "" }]);
+    else setPortRows((rows) => [...rows, { id, host: "", container: "", protocol: "" }]);
   }
 
   function chooseMode(next: NetMode) {
@@ -122,7 +157,7 @@ export default function RunDialog({
 
   async function start() {
     const ports = published.text;
-    const draft = { name, command, network, ports, mounts, envRows, workdir };
+    const draft = { name, command, network, ports, mounts, envRows, workdir, memory, cpu };
     if (!validImageRef(imageRef) || running || (!hostNetwork && !published.ok) || !ready(LAST_STEP, draft)) {
       if (!running) invalid();
       return;
@@ -147,9 +182,14 @@ export default function RunDialog({
       })),
       command: command.trim(),
       workdir: workdir.trim(),
+      memoryMb: memory.trim() ? Number(memory.trim()) : 0,
+      cpu: cpu.trim(),
+      privileged,
+      gpu: useGpu,
     };
     try {
-      await dockerImageRun(endpointId, request);
+      if (editing) await dockerContainerUpdate(endpointId, editing.id, request);
+      else await dockerImageRun(endpointId, request);
       onDone();
     } catch (caught) {
       if (caught instanceof DockerRequestError) {
@@ -164,14 +204,14 @@ export default function RunDialog({
 
   return (
     <Modal
-      title={imageRef ? t("zdx.text.docker.runTitle", { name: imageRef }) : t("zdx.text.docker.createTitle")}
+      title={editing ? t("zdx.text.docker.editTitle", { name: editing.name }) : imageRef ? t("zdx.text.docker.runTitle", { name: imageRef }) : t("zdx.text.docker.createTitle")}
       open={open}
       centered
       width={760}
       footer={(
         <div className="flex justify-end gap-2">
           <Button disabled={running} onClick={onClose}>{t("zdx.label.docker.cancel")}</Button>
-          <Button type="primary" loading={running} onClick={() => void start()}>{t("zdx.label.docker.run")}</Button>
+          <Button type="primary" loading={running} onClick={() => void start()}>{t(editing ? "zdx.label.docker.save" : "zdx.label.docker.run")}</Button>
         </div>
       )}
       onCancel={() => { if (!running) onClose(); }}
@@ -186,6 +226,7 @@ export default function RunDialog({
     >
       <Flex vertical gap={12}>
         {error && <Alert type="error" showIcon message={error} />}
+        {editing && <Typography.Text type="secondary">{t("zdx.text.docker.editHint")}</Typography.Text>}
         <Fold title={t("zdx.label.docker.stepBasic")}>
           <Field label={t("zdx.label.docker.containerName")} required>
             <Input
@@ -203,7 +244,7 @@ export default function RunDialog({
               disabled={running}
               aria-label={t("zdx.label.docker.image")}
               placeholder={t("zdx.placeholder.docker.chooseImage")}
-              options={imageChoices(catalog)}
+              options={imageChoices(catalog, imageRef)}
               optionFilterProp="label"
               onChange={setImageRef}
             />
@@ -223,6 +264,35 @@ export default function RunDialog({
             />
             {restart === "on-failure" && <Typography.Text type="secondary">{t("zdx.text.docker.restartOnFailureHint")}</Typography.Text>}
           </Field>
+          <Field label={t("zdx.label.docker.memoryLimit")}>
+            <Input
+              value={memory}
+              disabled={running}
+              aria-label={t("zdx.label.docker.memoryLimit")}
+              placeholder={t("zdx.placeholder.docker.memory")}
+              onChange={(event) => setMemory(event.target.value)}
+            />
+            <Typography.Text type="secondary">{t("zdx.text.docker.memoryHint")}</Typography.Text>
+          </Field>
+          <Field label={t("zdx.label.docker.cpuLimit")}>
+            <Input
+              value={cpu}
+              disabled={running}
+              aria-label={t("zdx.label.docker.cpuLimit")}
+              placeholder={t("zdx.placeholder.docker.cpu")}
+              onChange={(event) => setCpu(event.target.value)}
+            />
+            <Typography.Text type="secondary">{t("zdx.text.docker.cpuHint")}</Typography.Text>
+          </Field>
+          <Checkbox checked={privileged} disabled={running} onChange={(event) => setPrivileged(event.target.checked)}>
+            {t("zdx.label.docker.privileged")}
+          </Checkbox>
+          {privileged && <Typography.Text type="secondary">{t("zdx.text.docker.privilegedHint")}</Typography.Text>}
+          {(gpuAvailable || editing?.gpu || useGpu) && (
+            <Checkbox checked={useGpu} disabled={running} onChange={(event) => setUseGpu(event.target.checked)}>
+              {t("zdx.label.docker.gpu")}
+            </Checkbox>
+          )}
           <Field label={t("zdx.label.docker.workdir")}>
             <Input
               value={workdir}
@@ -254,6 +324,17 @@ export default function RunDialog({
                 placeholder={t("zdx.placeholder.docker.containerPort")}
                 onChange={(event) => setPortRows((rows) => rows.map((item) => item.id === row.id ? { ...item, container: event.target.value } : item))}
               />
+              <Select
+                className="w-24 shrink-0"
+                value={row.protocol === "udp" ? "udp" : "tcp"}
+                disabled={running || hostNetwork}
+                aria-label={t("zdx.label.docker.protocol")}
+                options={[
+                  { value: "tcp", label: "TCP" },
+                  { value: "udp", label: "UDP" },
+                ]}
+                onChange={(value) => setPortRows((rows) => rows.map((item) => item.id === row.id ? { ...item, protocol: value === "udp" ? "udp" : "" } : item))}
+              />
               <Button
                 type="text"
                 disabled={running}
@@ -279,7 +360,10 @@ export default function RunDialog({
           {mode === "custom" && (
             <div className="flex flex-col gap-2">
               <span>{t("zdx.label.docker.netPick")}</span>
-              {listed.length === 0 ? (
+              {network && !listed.some((row) => row.name === network) && (
+                <Typography.Text>{network}</Typography.Text>
+              )}
+              {listed.length === 0 && !network ? (
                 <Typography.Text type="secondary">{t("zdx.text.docker.emptyNetworks")}</Typography.Text>
               ) : (
                 <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -467,9 +551,13 @@ function Field({ label, required, children }: { label: string; required?: boolea
   );
 }
 
-function imageChoices(rows: ImageRow[]) {
+function imageChoices(rows: ImageRow[], current: string) {
   const seen = new Set<string>();
   const options: { value: string; label: string }[] = [];
+  if (validImageRef(current)) {
+    seen.add(current.trim());
+    options.push({ value: current.trim(), label: current.trim() });
+  }
   for (const row of rows) {
     const names = row.tags.length > 0 ? row.tags : [row.id];
     for (const name of names) {
@@ -497,10 +585,13 @@ function validImageRef(value: string) {
 function publishedPorts(rows: PortRow[]) {
   const used = rows.filter((row) => row.host.trim() || row.container.trim());
   const ok = used.length <= 20 && used.every((row) => validPort(row.host) && validPort(row.container));
-  const hosts = used.map((row) => Number(row.host.trim()));
-  const containers = used.map((row) => Number(row.container.trim()));
+  const hosts = used.map((row) => `${Number(row.host.trim())}/${row.protocol || "tcp"}`);
+  const containers = used.map((row) => `${Number(row.container.trim())}/${row.protocol || "tcp"}`);
   const unique = new Set(hosts).size === hosts.length && new Set(containers).size === containers.length;
-  const text = used.map((row) => `${Number(row.host.trim())}:${Number(row.container.trim())}`).join(" ");
+  const text = used.map((row) => {
+    const base = `${Number(row.host.trim())}:${Number(row.container.trim())}`;
+    return row.protocol === "udp" ? `${base}/udp` : base;
+  }).join(" ");
   return { text, ok: ok && unique && validPorts(text) };
 }
 
@@ -518,8 +609,10 @@ function ready(step: number, draft: {
   mounts: MountRow[];
   envRows: EnvRow[];
   workdir: string;
+  memory: string;
+  cpu: string;
 }): boolean {
-  if (step === 0) return validName(draft.name) && validCommand(draft.command);
+  if (step === 0) return validName(draft.name) && validCommand(draft.command) && validMemory(draft.memory) && validCpu(draft.cpu);
   if (step === 1) return validNetwork(draft.network) && (draft.network === "host" || draft.network === "none" || validPorts(draft.ports));
   if (step === 2) {
     const targets = draft.mounts.map((row) => row.target.trim()).filter(Boolean);
@@ -539,11 +632,38 @@ function validName(value: string) {
 
 function validCommand(value: string) {
   const command = value.trim();
-  return command.length <= 512 && ![...command].some((char) => char.charCodeAt(0) < 32);
+  return command.length <= 4096 && ![...command].some((char) => char.charCodeAt(0) < 32);
+}
+
+function validMemory(value: string) {
+  const text = value.trim();
+  if (!text) return true;
+  if (!/^\d{1,7}$/.test(text)) return false;
+  const amount = Number(text);
+  return amount >= 1 && amount <= 1048576;
+}
+
+function validCpu(value: string) {
+  const text = value.trim();
+  if (!text || text === "0" || text === "0.0" || text === "0.00") return true;
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return false;
+  const amount = Number(text);
+  return amount >= 0.01 && amount <= 256;
+}
+
+function rowsFromPorts(ports: string[]): PortRow[] {
+  return ports.map((port, index) => {
+    const protocol = port.endsWith("/udp") ? "udp" : "";
+    const body = port.replace(/\/(?:tcp|udp)$/, "");
+    const [host, container = host] = body.split(":");
+    return { id: index + 1, host, container, protocol };
+  });
 }
 
 function validNetwork(value: string) {
-  return value === "" || /^[A-Za-z0-9_.-]{1,128}$/.test(value);
+  if (value === "") return true;
+  const name = value.startsWith("container:") ? value.slice("container:".length) : value;
+  return name.length > 0 && name.length <= 128 && /^[A-Za-z0-9_.-]+$/.test(name);
 }
 
 function validPorts(value: string) {

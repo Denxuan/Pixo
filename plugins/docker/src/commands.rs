@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::error::DockerError;
-use super::model::ContainerRunRequest;
+use super::model::{ContainerRunRequest, NetworkDraft};
 use super::port::{BytePort, JsonPort};
 use super::service::DockerState;
 use crate::host;
@@ -95,6 +95,14 @@ pub fn dispatch(state: &DockerState, command: &str, payload: &Value) -> Result<V
         "docker.container_inspect" => ok(block(
             state.container_inspect(i64_arg(payload, "endpointId")?, &text(payload, "id")?),
         )?),
+        "docker.container_form" => ok(block(
+            state.container_form(i64_arg(payload, "endpointId")?, &text(payload, "id")?),
+        )?),
+        "docker.container_update" => ok(json!(block(state.container_update(
+            i64_arg(payload, "endpointId")?,
+            &text(payload, "id")?,
+            json_arg::<ContainerRunRequest>(payload, "request")?,
+        ))?)),
         "docker.container_logs" => ok(state.container_logs(
             i64_arg(payload, "endpointId")?,
             &text(payload, "id")?,
@@ -167,6 +175,10 @@ pub fn dispatch(state: &DockerState, command: &str, payload: &Value) -> Result<V
             ))?;
             Ok(Value::Null)
         }
+        "docker.image_recreate" => ok(block(state.image_recreate(
+            i64_arg(payload, "endpointId")?,
+            &text(payload, "reference")?,
+        ))?),
         "docker.image_users" => {
             let endpoint = i64_arg(payload, "endpointId")?;
             let reference = text(payload, "reference")?;
@@ -184,6 +196,13 @@ pub fn dispatch(state: &DockerState, command: &str, payload: &Value) -> Result<V
         "docker.network_inspect" => ok(block(
             state.network_inspect(i64_arg(payload, "endpointId")?, &text(payload, "name")?),
         )?),
+        "docker.network_create" => {
+            block(state.network_create(
+                i64_arg(payload, "endpointId")?,
+                json_arg::<NetworkDraft>(payload, "network")?,
+            ))?;
+            Ok(Value::Null)
+        }
         "docker.network_remove" => {
             block(state.network_remove(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?;
             Ok(Value::Null)
@@ -232,6 +251,14 @@ pub fn dispatch(state: &DockerState, command: &str, payload: &Value) -> Result<V
         }
         "docker.compose_remove" => {
             block(state.compose_remove(i64_arg(payload, "endpointId")?, &text(payload, "name")?))?;
+            Ok(Value::Null)
+        }
+        "docker.compose_save" => {
+            block(state.compose_save(
+                i64_arg(payload, "endpointId")?,
+                &text(payload, "name")?,
+                &text(payload, "text")?,
+            ))?;
             Ok(Value::Null)
         }
         "docker.compose_file" => ok(json!(block(

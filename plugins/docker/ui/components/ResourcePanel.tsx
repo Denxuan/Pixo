@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   DockerRequestError,
   dockerContainerAction,
+  dockerContainerForm,
   dockerContainerInspect,
   dockerComposeAction,
   dockerComposeCreate,
@@ -11,6 +12,7 @@ import {
   dockerComposeFile,
   dockerComposeProjects,
   dockerComposeRemove,
+  dockerComposeSave,
   dockerContainers,
   dockerContainerStats,
   dockerImageInspect,
@@ -18,6 +20,7 @@ import {
   dockerImageRemove,
   dockerImagesPrune,
   dockerImagesUnused,
+  dockerImageRecreate,
   dockerImageUpdates,
   type DockerImageUpdateEvent,
   dockerImageUsers,
@@ -31,14 +34,16 @@ import {
   dockerTaskStop,
 } from "@plugins/docker/ui/api";
 import ContainerCopy from "@plugins/docker/ui/components/ContainerCopy";
+import ContainerDetails from "@plugins/docker/ui/components/ContainerDetails";
 import DockerShell from "@plugins/docker/ui/components/DockerShell";
 import HostFolder from "@plugins/docker/ui/components/HostFolder";
 import LogsDialog from "@plugins/docker/ui/components/LogsDialog";
 import MirrorDialog from "@plugins/docker/ui/components/MirrorDialog";
+import NetworkDialog from "@plugins/docker/ui/components/NetworkDialog";
 import RunDialog from "@plugins/docker/ui/components/RunDialog";
 import YamlEditor from "@plugins/docker/ui/components/YamlEditor";
 import type { ContainerUsage } from "@plugins/docker/ui/api";
-import type { ComposeProject, ContainerRow, DockerPullEvent, EngineSummary, ImageRow, NetworkRow } from "@plugins/docker/ui/types";
+import type { ComposeProject, ContainerForm, ContainerRow, DockerPullEvent, EngineSummary, ImageRow, NetworkRow } from "@plugins/docker/ui/types";
 import { acceptImage, keepSeenImages } from "@plugins/docker/ui/images";
 import { activePullForTags, applyPullProgress, emptyPull, pullTotals, type PullLayer, type PullProgress } from "@plugins/docker/ui/pull";
 import { dockerErrorText, formatBytes, formatTime } from "@plugins/docker/ui/message";
@@ -107,7 +112,9 @@ export default function ResourcePanel({
   const loadedDirectory = useRef("");
   const [startProject, setStartProject] = useState(false);
   const [inspect, setInspect] = useState<{ title: string; body: string } | null>(null);
-  const [composeView, setComposeView] = useState<{ name: string; body: string } | null>(null);
+  const [composeView, setComposeView] = useState<{ name: string; body: string; editable: boolean } | null>(null);
+  const [composeDraft, setComposeDraft] = useState("");
+  const [composeSaving, setComposeSaving] = useState(false);
   const [logs, setLogs] = useState<{ name: string; containerId?: string } | null>(null);
   const [copyTarget, setCopyTarget] = useState<{ id: string; name: string } | null>(null);
   const [acting, setActing] = useState(false);
@@ -124,6 +131,10 @@ export default function ResourcePanel({
   const [mirrorOpen, setMirrorOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
   const [runImage, setRunImage] = useState<ImageRow | null>(null);
+  const [editing, setEditing] = useState<ContainerForm | null>(null);
+  const [detail, setDetail] = useState<{ id: string; name: string } | null>(null);
+  const [networkOpen, setNetworkOpen] = useState(false);
+  const recreateAfter = useRef<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
   const [usage, setUsage] = useState<Record<string, ContainerUsage>>({});
   const [pruning, setPruning] = useState(false);
@@ -145,8 +156,14 @@ export default function ResourcePanel({
     }
     pullTasks.current = {};
     pullsRef.current = {};
+    recreateAfter.current = {};
     setPulls({});
     setPullDialog(null);
+    setRunOpen(false);
+    setEditing(null);
+    setDetail(null);
+    setNetworkOpen(false);
+    setComposeView(null);
   }, [endpointId]);
 
   useEffect(() => {
@@ -341,12 +358,13 @@ export default function ResourcePanel({
     return reference.trim().toLowerCase();
   }
 
-  function beginPull(name: string, auth?: PullAuth) {
+  function beginPull(name: string, auth?: PullAuth, recreate = false) {
     const reference = name.trim();
     const key = pullKey(reference);
     if (!key || pullsRef.current[key]?.running) return;
     const token = (pullToken.current[key] ?? 0) + 1;
     pullToken.current[key] = token;
+    recreateAfter.current[key] = recreate;
     const next: LivePull = { reference, percent: 0, progress: emptyPull(), error: "", needsAuth: false, running: true };
     pullsRef.current = { ...pullsRef.current, [key]: next };
     setPulls(pullsRef.current);
@@ -356,6 +374,8 @@ export default function ResourcePanel({
       if (event.type === "closed") {
         delete pullTasks.current[key];
         if (event.code === "ok") {
+          const rebuild = recreateAfter.current[key] === true;
+          delete recreateAfter.current[key];
           const rest = { ...pullsRef.current };
           delete rest[key];
           pullsRef.current = rest;
@@ -363,6 +383,7 @@ export default function ResourcePanel({
           setUpdates((current) => ({ ...current, [reference]: "current" }));
           setTick((value) => value + 1);
           if (pullKey(pullDialogRef.current ?? "") === key) setPullDialog(null);
+          if (rebuild) void rebuildImage(reference);
           return;
         }
         const message = dockerErrorText(t, { code: event.code, params: event.params ?? {} });
@@ -418,6 +439,7 @@ export default function ResourcePanel({
     const key = pullKey(name);
     if (!key) return;
     pullToken.current[key] = (pullToken.current[key] ?? 0) + 1;
+    delete recreateAfter.current[key];
     const id = pullTasks.current[key];
     delete pullTasks.current[key];
     if (id) void dockerTaskStop(id).catch(() => undefined);
@@ -435,25 +457,36 @@ export default function ResourcePanel({
     }
     try {
       const users = await dockerImageUsers(endpointId, reference);
-      if (users.length > 0) {
-        const separator = i18n.language.toLowerCase().startsWith("zh") ? "、" : ", ";
-        Modal.warning({
-          title: t("zdx.text.docker.upgradeBlocked", { name: reference }),
-          content: t("zdx.text.docker.upgradeBlockedBody", { containers: users.join(separator) }),
-          okText: t("zdx.label.docker.confirm"),
-        });
-        return;
-      }
+      const separator = i18n.language.toLowerCase().startsWith("zh") ? "、" : ", ";
       Modal.confirm({
         title: t("zdx.text.docker.upgradeConfirm", { name: reference }),
-        content: t("zdx.text.docker.upgradeReady"),
+        content: users.length > 0
+          ? t("zdx.text.docker.upgradeRecreate", { containers: users.join(separator) })
+          : t("zdx.text.docker.upgradeReady"),
         okText: t("zdx.label.docker.upgrade"),
         cancelText: t("zdx.label.docker.cancel"),
         onOk: () => {
-          beginPull(reference);
+          beginPull(reference, undefined, true);
           setPullDialog(reference);
         },
       });
+    } catch (caught) {
+      fail(caught);
+    }
+  }
+
+  async function rebuildImage(reference: string) {
+    try {
+      const report = await dockerImageRecreate(endpointId, reference);
+      if (report.failed.length > 0) {
+        const separator = i18n.language.toLowerCase().startsWith("zh") ? "、" : ", ";
+        Modal.warning({
+          title: t("zdx.text.docker.upgradePartialTitle"),
+          content: t("zdx.text.docker.upgradePartial", { names: report.failed.map((item) => item.name).join(separator) }),
+          okText: t("zdx.label.docker.confirm"),
+        });
+      }
+      setTick((value) => value + 1);
     } catch (caught) {
       fail(caught);
     }
@@ -493,25 +526,80 @@ export default function ResourcePanel({
     }
   }
 
-  function confirmCompose(name: string, kind: "down" | "delete") {
+  function confirmCompose(row: ComposeProject, kind: "down" | "delete") {
+    const file = composeFilePath(row.configPath);
     Modal.confirm({
-      title: t(kind === "down" ? "zdx.text.docker.composeDownConfirm" : "zdx.text.docker.composeDeleteConfirm", { name }),
+      title: t(
+        kind === "down"
+          ? "zdx.text.docker.composeDownConfirm"
+          : file
+            ? "zdx.text.docker.composeDeleteConfirm"
+            : "zdx.text.docker.composeForgetConfirm",
+        { name: row.name },
+      ),
       okText: t(kind === "down" ? "zdx.label.docker.composeDown" : "zdx.label.docker.forgetCompose"),
       cancelText: t("zdx.label.docker.cancel"),
       okButtonProps: { danger: kind === "delete" },
-      onOk: () => kind === "down" ? runCompose(name, "down") : dockerComposeRemove(endpointId, name).then(() => setTick((value) => value + 1)).catch(fail),
+      onOk: () => kind === "down" ? runCompose(row.name, "down") : removeCompose(row, Boolean(file)),
     });
   }
 
-  async function showComposeFile(name: string) {
+  async function removeCompose(row: ComposeProject, down: boolean) {
     setActing(true);
     setError("");
     try {
-      setComposeView({ name, body: await dockerComposeFile(endpointId, name) });
+      if (down) await dockerComposeAction(endpointId, row.name, "down");
+      await dockerComposeRemove(endpointId, row.name);
+      setTick((value) => value + 1);
     } catch (caught) {
       fail(caught);
     } finally {
       setActing(false);
+    }
+  }
+
+  async function showComposeFile(row: ComposeProject) {
+    setActing(true);
+    setError("");
+    try {
+      const body = await dockerComposeFile(endpointId, row.name);
+      setComposeView({ name: row.name, body, editable: Boolean(composeFilePath(row.configPath)) });
+      setComposeDraft(body);
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      setActing(false);
+    }
+  }
+
+  async function saveCompose() {
+    const view = composeView;
+    if (!view?.editable || composeSaving || composeDraft === view.body) return;
+    setComposeSaving(true);
+    setError("");
+    try {
+      await dockerComposeSave(endpointId, view.name, composeDraft);
+      setComposeView({ ...view, body: composeDraft });
+      setNotice(t("zdx.text.docker.composeSaved"));
+      setTick((value) => value + 1);
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      setComposeSaving(false);
+    }
+  }
+
+  async function openEdit(id: string) {
+    setError("");
+    try {
+      const form = await dockerContainerForm(endpointId, id);
+      setDetail(null);
+      setRunImage(null);
+      setNotice("");
+      setEditing(form);
+      setRunOpen(true);
+    } catch (caught) {
+      fail(caught);
     }
   }
 
@@ -634,7 +722,8 @@ export default function ResourcePanel({
             setTick((value) => value + 1);
           }} />
           <ActionIcon label={t("zdx.label.docker.mirrors")} icon={<SettingOutlined />} onClick={() => setMirrorOpen(true)} />
-          {tab === "containers" && <ActionIcon label={t("zdx.label.docker.createContainer")} icon={<PlusOutlined />} onClick={() => { setNotice(""); setRunImage(null); setRunOpen(true); }} />}
+          {tab === "containers" && <ActionIcon label={t("zdx.label.docker.createContainer")} icon={<PlusOutlined />} onClick={() => { setNotice(""); setRunImage(null); setEditing(null); setRunOpen(true); }} />}
+          {tab === "networks" && <ActionIcon label={t("zdx.label.docker.createNetwork")} icon={<PlusOutlined />} onClick={() => setNetworkOpen(true)} />}
           {tab === "images" && imageUpdates && <ActionIcon label={t("zdx.label.docker.checkUpdates")} icon={<SyncOutlined spin={checking} />} onClick={() => { if (!checking) void checkUpdates(); }} />}
           {tab === "images" && <ActionIcon label={t("zdx.label.docker.pull")} icon={<CloudDownloadOutlined />} onClick={() => setPullDialog("")} />}
           {tab === "images" && <ActionIcon label={t("zdx.label.docker.pruneImages")} danger loading={pruning} icon={<ClearOutlined />} onClick={() => void pruneImages()} />}
@@ -754,6 +843,7 @@ export default function ResourcePanel({
                     placement="bottomRight"
                     menu={{
                       items: [
+                        { key: "edit", icon: <EditOutlined />, label: t("zdx.label.docker.edit") },
                         { key: "restart", icon: <RedoOutlined />, label: t("zdx.label.docker.restart") },
                         { key: "details", icon: <InfoCircleOutlined />, label: t("zdx.label.docker.details") },
                         { key: "shell", icon: <CodeOutlined />, label: t("zdx.label.docker.shell"), disabled: !active },
@@ -763,8 +853,9 @@ export default function ResourcePanel({
                         { key: "remove", icon: <DeleteOutlined />, label: t("zdx.label.docker.remove"), danger: true },
                       ],
                       onClick: ({ key }) => {
+                        if (key === "edit") void openEdit(row.id);
                         if (key === "restart") runContainer(row.id, "restart");
-                        if (key === "details") void showInspect(row.name, () => dockerContainerInspect(endpointId, row.id));
+                        if (key === "details") setDetail({ id: row.id, name: row.name });
                         if (key === "shell") setShell({ id: row.id, name: row.name });
                         if (key === "logs") setLogs({ name: row.name, containerId: row.id });
                         if (key === "files") setCopyTarget({ id: row.id, name: row.name });
@@ -812,7 +903,7 @@ export default function ResourcePanel({
                   ) : target ? (
                     <ActionIcon label={t("zdx.label.docker.upgrade")} icon={<ArrowUpOutlined />} onClick={() => void upgrade(target)} />
                   ) : null}
-                  <ActionIcon label={t("zdx.label.docker.run")} icon={<PlayCircleOutlined />} onClick={() => { setNotice(""); setRunImage(row); setRunOpen(true); }} />
+                  <ActionIcon label={t("zdx.label.docker.run")} icon={<PlayCircleOutlined />} onClick={() => { setNotice(""); setEditing(null); setRunImage(row); setRunOpen(true); }} />
                   <ActionIcon label={t("zdx.label.docker.inspect")} icon={<EyeOutlined />} onClick={() => void showInspect(name, () => dockerImageInspect(endpointId, name))} />
                   <ActionIcon label={t("zdx.label.docker.remove")} danger icon={<DeleteOutlined />} onClick={() => confirmRemove(name, () => dockerImageRemove(endpointId, name).catch(fail))} />
                 </>
@@ -873,8 +964,8 @@ export default function ResourcePanel({
                   ],
                   onClick: ({ key }) => {
                     if (key === "build" || key === "up") void runCompose(row.name, key);
-                    if (key === "down" || key === "delete") confirmCompose(row.name, key);
-                    if (key === "details") void showComposeFile(row.name);
+                    if (key === "down" || key === "delete") confirmCompose(row, key);
+                    if (key === "details") void showComposeFile(row);
                     if (key === "logs") setLogs({ name: row.name });
                   },
                 }}
@@ -990,22 +1081,79 @@ export default function ResourcePanel({
       <InspectDrawer value={inspect} onClose={() => setInspect(null)} />
       <LogsDialog endpointId={endpointId} target={logs} onClose={() => setLogs(null)} />
       <ContainerCopy endpointId={endpointId} container={copyTarget} onClose={() => setCopyTarget(null)} onDone={setNotice} />
-      <Drawer title={composeView?.name || t("zdx.label.docker.details")} open={composeView !== null} width={720} onClose={() => setComposeView(null)}>
-        <pre className="m-0 overflow-auto whitespace-pre-wrap break-all font-mono text-xs">{composeView?.body}</pre>
+      <Drawer
+        title={composeView?.name || t("zdx.label.docker.details")}
+        open={composeView !== null}
+        width={720}
+        onClose={() => { if (!composeSaving) setComposeView(null); }}
+        extra={composeView?.editable ? (
+          <Button
+            type="primary"
+            loading={composeSaving}
+            disabled={composeDraft === composeView.body}
+            onClick={() => void saveCompose()}
+          >
+            {t("zdx.label.docker.save")}
+          </Button>
+        ) : null}
+      >
+        {composeView?.editable ? (
+          <div className="flex h-full min-h-0 flex-col gap-3">
+            <Typography.Text type="secondary">{t("zdx.text.docker.composeSaveHint")}</Typography.Text>
+            <YamlEditor
+              label={t("zdx.label.docker.configFile")}
+              placeholder={t("zdx.placeholder.docker.composeYaml")}
+              value={composeDraft}
+              onChange={setComposeDraft}
+            />
+          </div>
+        ) : (
+          <pre className="m-0 overflow-auto whitespace-pre-wrap break-all font-mono text-xs">{composeView?.body}</pre>
+        )}
       </Drawer>
+      <ContainerDetails
+        endpointId={endpointId}
+        container={detail}
+        onClose={() => setDetail(null)}
+        onEdit={(form) => {
+          setDetail(null);
+          setRunImage(null);
+          setNotice("");
+          setEditing(form);
+          setRunOpen(true);
+        }}
+        onRaw={() => {
+          if (!detail) return;
+          void showInspect(detail.name, () => dockerContainerInspect(endpointId, detail.id));
+        }}
+      />
+      <NetworkDialog
+        open={networkOpen}
+        endpointId={endpointId}
+        onClose={() => setNetworkOpen(false)}
+        onDone={() => {
+          setNetworkOpen(false);
+          setNotice(t("zdx.text.docker.networkCreated"));
+          setTick((value) => value + 1);
+        }}
+        onError={report}
+      />
       <PullDialog
         open={pullDialog !== null}
         reference={pullDialog ?? ""}
         job={pullDialog ? pulls[pullKey(pullDialog)] : undefined}
         onStart={(name, auth) => {
-          beginPull(name, auth);
+          beginPull(name, auth, recreateAfter.current[pullKey(name)] === true);
           setPullDialog(name);
         }}
         onStop={(name) => {
           stopPull(name);
           setPullDialog(null);
         }}
-        onClose={() => setPullDialog(null)}
+        onClose={() => {
+          if (pullDialog && !pullsRef.current[pullKey(pullDialog)]?.running) delete recreateAfter.current[pullKey(pullDialog)];
+          setPullDialog(null);
+        }}
       />
       <DockerShell key={shell?.id ?? "shell"} endpointId={endpointId} container={shell} onClose={() => setShell(null)} />
       <MirrorDialog
@@ -1024,11 +1172,15 @@ export default function ResourcePanel({
         endpointId={endpointId}
         open={runOpen}
         image={runImage}
-        onClose={() => setRunOpen(false)}
+        editing={editing}
+        gpuAvailable={engine.gpu}
+        onClose={() => { setRunOpen(false); setEditing(null); }}
         onDone={() => {
+          const saved = editing !== null;
           setRunOpen(false);
           setRunImage(null);
-          setNotice(t("zdx.text.docker.ran"));
+          setEditing(null);
+          setNotice(t(saved ? "zdx.text.docker.savedContainer" : "zdx.text.docker.ran"));
           setTab("containers");
           setTick((value) => value + 1);
         }}
@@ -1036,6 +1188,12 @@ export default function ResourcePanel({
       />
     </div>
   );
+}
+
+function composeFilePath(path: string) {
+  const value = path.trim();
+  if (!value || value.startsWith("engine://")) return "";
+  return value;
 }
 
 function publishedTcp(ports: string[]) {

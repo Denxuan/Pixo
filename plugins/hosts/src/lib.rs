@@ -20,6 +20,14 @@ CREATE TABLE IF NOT EXISTS ssh_hosts (
   sort_order INTEGER NOT NULL DEFAULT 0,
   agent_forward INTEGER NOT NULL DEFAULT 0,
   last_used_at INTEGER NOT NULL DEFAULT 0,
+  login_command TEXT,
+  x11_forward INTEGER NOT NULL DEFAULT 0,
+  compression INTEGER NOT NULL DEFAULT 0,
+  encoding TEXT NOT NULL DEFAULT 'utf-8',
+  remote_command TEXT,
+  proxy_command TEXT,
+  note TEXT,
+  icon TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -103,6 +111,22 @@ pub struct Host {
     pub agent_forward: bool,
     #[serde(default)]
     pub last_used_at: i64,
+    #[serde(default)]
+    pub login_command: Option<String>,
+    #[serde(default)]
+    pub x11_forward: bool,
+    #[serde(default)]
+    pub compression: bool,
+    #[serde(default)]
+    pub encoding: String,
+    #[serde(default)]
+    pub remote_command: Option<String>,
+    #[serde(default)]
+    pub proxy_command: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -124,6 +148,22 @@ pub struct HostDraft {
     pub jumps: Vec<i64>,
     #[serde(default)]
     pub agent_forward: bool,
+    #[serde(default)]
+    pub login_command: Option<String>,
+    #[serde(default)]
+    pub x11_forward: bool,
+    #[serde(default)]
+    pub compression: bool,
+    #[serde(default)]
+    pub encoding: Option<String>,
+    #[serde(default)]
+    pub remote_command: Option<String>,
+    #[serde(default)]
+    pub proxy_command: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -141,6 +181,14 @@ pub struct NormalizedHost {
     pub term: String,
     pub jumps: Vec<i64>,
     pub agent_forward: bool,
+    pub login_command: Option<String>,
+    pub x11_forward: bool,
+    pub compression: bool,
+    pub encoding: String,
+    pub remote_command: Option<String>,
+    pub proxy_command: Option<String>,
+    pub note: Option<String>,
+    pub icon: Option<String>,
 }
 
 pub struct Catalog {
@@ -157,6 +205,14 @@ impl Catalog {
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())).map_err(storage)?;
         conn.execute_batch("PRAGMA foreign_keys = ON").map_err(storage)?;
         conn.execute_batch(SCHEMA).map_err(storage)?;
+        ensure_column(&conn, "login_command", "ALTER TABLE ssh_hosts ADD COLUMN login_command TEXT")?;
+        ensure_column(&conn, "x11_forward", "ALTER TABLE ssh_hosts ADD COLUMN x11_forward INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(&conn, "compression", "ALTER TABLE ssh_hosts ADD COLUMN compression INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(&conn, "encoding", "ALTER TABLE ssh_hosts ADD COLUMN encoding TEXT NOT NULL DEFAULT 'utf-8'")?;
+        ensure_column(&conn, "remote_command", "ALTER TABLE ssh_hosts ADD COLUMN remote_command TEXT")?;
+        ensure_column(&conn, "proxy_command", "ALTER TABLE ssh_hosts ADD COLUMN proxy_command TEXT")?;
+        ensure_column(&conn, "note", "ALTER TABLE ssh_hosts ADD COLUMN note TEXT")?;
+        ensure_column(&conn, "icon", "ALTER TABLE ssh_hosts ADD COLUMN icon TEXT")?;
         Ok(Self { conn })
     }
 
@@ -242,7 +298,7 @@ impl Catalog {
         let mut statement = self
             .conn
             .prepare(
-                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, last_used_at
+                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, last_used_at, login_command, x11_forward, compression, encoding, remote_command, proxy_command, note, icon
                  FROM ssh_hosts
                  ORDER BY group_name IS NOT NULL, group_name, sort_order, id",
             )
@@ -255,7 +311,7 @@ impl Catalog {
     pub fn get(&self, id: i64) -> Result<Host, Error> {
         self.conn
             .query_row(
-                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, last_used_at
+                "SELECT id, name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, last_used_at, login_command, x11_forward, compression, encoding, remote_command, proxy_command, note, icon
                  FROM ssh_hosts WHERE id = ?1",
                 params![id],
                 row_to_host,
@@ -275,6 +331,38 @@ impl Catalog {
             return Err(Error::new("not_found"));
         }
         Ok(())
+    }
+
+    pub fn reorder(&self, ids: &[i64]) -> Result<(), Error> {
+        if ids.is_empty() || ids.len() > 500 {
+            return Err(Error::new("invalid_input"));
+        }
+        let mut seen = HashSet::new();
+        if ids.iter().any(|id| *id <= 0 || !seen.insert(*id)) {
+            return Err(Error::new("invalid_input"));
+        }
+        self.conn.execute_batch("BEGIN IMMEDIATE").map_err(storage)?;
+        let saved = (|| {
+            for (index, id) in ids.iter().enumerate() {
+                let changed = self
+                    .conn
+                    .execute(
+                        "UPDATE ssh_hosts SET sort_order = ?1 WHERE id = ?2",
+                        params![index as i64, id],
+                    )
+                    .map_err(storage)?;
+                if changed == 0 {
+                    return Err(Error::new("not_found"));
+                }
+            }
+            Ok(())
+        })();
+        if saved.is_ok() {
+            self.conn.execute_batch("COMMIT").map_err(storage)?;
+        } else {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+        saved
     }
 
     pub fn set_remember(&self, id: i64, remember: bool, now: i64) -> Result<(), Error> {
@@ -352,8 +440,10 @@ impl Catalog {
                     "UPDATE ssh_hosts
                      SET name = ?1, group_name = ?2, host = ?3, port = ?4, username = ?5,
                          auth = ?6, key_path = ?7, remember = ?8, start_dir = ?9, term = ?10,
-                         agent_forward = ?11, updated_at = ?12
-                     WHERE id = ?13",
+                         agent_forward = ?11, login_command = ?12, x11_forward = ?13,
+                         compression = ?14, encoding = ?15, remote_command = ?16,
+                         proxy_command = ?17, note = ?18, icon = ?19, updated_at = ?20
+                     WHERE id = ?21",
                     params![
                         host.name,
                         host.group_name,
@@ -366,6 +456,14 @@ impl Catalog {
                         host.start_dir,
                         host.term,
                         host.agent_forward,
+                        host.login_command,
+                        host.x11_forward,
+                        host.compression,
+                        host.encoding,
+                        host.remote_command,
+                        host.proxy_command,
+                        host.note,
+                        host.icon,
                         now,
                         id,
                     ],
@@ -384,8 +482,8 @@ impl Catalog {
         self.conn
             .execute(
                 "INSERT INTO ssh_hosts
-                 (name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+                 (name, group_name, host, port, username, auth, key_path, remember, start_dir, term, sort_order, agent_forward, login_command, x11_forward, compression, encoding, remote_command, proxy_command, note, icon, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?21)",
                 params![
                     host.name,
                     host.group_name,
@@ -399,6 +497,14 @@ impl Catalog {
                     host.term,
                     sort_order,
                     host.agent_forward,
+                    host.login_command,
+                    host.x11_forward,
+                    host.compression,
+                    host.encoding,
+                    host.remote_command,
+                    host.proxy_command,
+                    host.note,
+                    host.icon,
                     now,
                 ],
             )
@@ -567,7 +673,63 @@ pub fn prepare(draft: HostDraft) -> Result<NormalizedHost, &'static str> {
         term,
         jumps,
         agent_forward: draft.agent_forward,
+        login_command: login_command(draft.login_command.as_deref())?,
+        x11_forward: draft.x11_forward,
+        compression: draft.compression,
+        encoding: encoding(draft.encoding.as_deref())?,
+        remote_command: single_line(draft.remote_command.as_deref(), 4096)?,
+        proxy_command: single_line(draft.proxy_command.as_deref(), 1024)?,
+        note: note(draft.note.as_deref())?,
+        icon: icon_name(draft.icon.as_deref())?,
     })
+}
+
+fn login_command(value: Option<&str>) -> Result<Option<String>, &'static str> {
+    let Some(text) = value.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    if text.len() > 4096 || text.contains('\0') {
+        return Err("invalid_input");
+    }
+    Ok(Some(text.to_string()))
+}
+
+fn single_line(value: Option<&str>, limit: usize) -> Result<Option<String>, &'static str> {
+    let Some(text) = value.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    if text.len() > limit || text.chars().any(|char| char == '\0' || char == '\n' || char == '\r') {
+        return Err("invalid_input");
+    }
+    Ok(Some(text.to_string()))
+}
+
+fn note(value: Option<&str>) -> Result<Option<String>, &'static str> {
+    let Some(text) = value.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    if text.len() > 2000 || text.contains('\0') {
+        return Err("invalid_input");
+    }
+    Ok(Some(text.to_string()))
+}
+
+fn encoding(value: Option<&str>) -> Result<String, &'static str> {
+    match value.map(str::trim).filter(|text| !text.is_empty()).unwrap_or("utf-8") {
+        "utf-8" | "UTF-8" => Ok("utf-8".to_string()),
+        "gbk" | "GBK" | "gb2312" | "GB2312" => Ok("gbk".to_string()),
+        _ => Err("invalid_input"),
+    }
+}
+
+fn icon_name(value: Option<&str>) -> Result<Option<String>, &'static str> {
+    let Some(text) = value.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    match text {
+        "server" | "cloud" | "database" | "code" | "desktop" => Ok(Some(text.to_string())),
+        _ => Err("invalid_input"),
+    }
 }
 
 pub fn normalize_host(value: &str) -> Result<String, &'static str> {
@@ -748,7 +910,25 @@ fn row_to_host(row: &rusqlite::Row<'_>) -> rusqlite::Result<Host> {
         jumps: Vec::new(),
         agent_forward: row.get::<_, i64>(12)? != 0,
         last_used_at: row.get(13)?,
+        login_command: row.get(14)?,
+        x11_forward: row.get::<_, i64>(15)? != 0,
+        compression: row.get::<_, i64>(16)? != 0,
+        encoding: {
+            let value: String = row.get(17)?;
+            if value == "gbk" { "gbk".to_string() } else { "utf-8".to_string() }
+        },
+        remote_command: row.get(18)?,
+        proxy_command: row.get(19)?,
+        note: row.get(20)?,
+        icon: row.get(21)?,
     })
+}
+
+fn ensure_column(conn: &Connection, name: &str, sql: &str) -> Result<(), Error> {
+    if column_names(conn)?.contains(name) {
+        return Ok(());
+    }
+    conn.execute_batch(sql).map_err(storage)
 }
 
 #[cfg(test)]
@@ -778,6 +958,14 @@ mod tests {
             term: None,
             jumps: Vec::new(),
             agent_forward: false,
+            login_command: None,
+            x11_forward: false,
+            compression: false,
+            encoding: None,
+            remote_command: None,
+            proxy_command: None,
+            note: None,
+            icon: None,
         })
         .unwrap();
         let saved = first.save(&draft, 1).unwrap();
@@ -788,6 +976,95 @@ mod tests {
         assert_eq!(listed[0].name, "build");
         drop(first);
         drop(second);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_older_catalog_stores_a_login_command() {
+        let dir = std::env::temp_dir().join(format!(
+            "pixo-hosts-login-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+        ));
+        let path = dir.join("hosts.db");
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE ssh_hosts (
+              id INTEGER PRIMARY KEY,
+              name TEXT NOT NULL,
+              group_name TEXT,
+              host TEXT NOT NULL,
+              port INTEGER NOT NULL DEFAULT 22,
+              username TEXT NOT NULL,
+              auth TEXT NOT NULL,
+              key_path TEXT,
+              remember INTEGER NOT NULL DEFAULT 0,
+              start_dir TEXT,
+              term TEXT NOT NULL DEFAULT 'xterm-256color',
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              agent_forward INTEGER NOT NULL DEFAULT 0,
+              last_used_at INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );",
+        )
+        .unwrap();
+        drop(conn);
+        let catalog = Catalog::open(&path).unwrap();
+        let mut draft = HostDraft {
+            id: None,
+            name: "build".into(),
+            group_name: None,
+            host: "example.com".into(),
+            port: 22,
+            username: "dev".into(),
+            auth: AuthKind::Agent,
+            key_path: None,
+            remember: false,
+            start_dir: None,
+            term: None,
+            jumps: Vec::new(),
+            agent_forward: false,
+            login_command: Some("  uptime\n".into()),
+            x11_forward: false,
+            compression: false,
+            encoding: None,
+            remote_command: None,
+            proxy_command: None,
+            note: Some("  lab  ".into()),
+            icon: None,
+        };
+        let saved = catalog.save(&prepare(draft.clone()).unwrap(), 1).unwrap();
+        assert_eq!(saved.login_command.as_deref(), Some("uptime"));
+        assert!(!saved.x11_forward);
+        assert_eq!(saved.encoding, "utf-8");
+        assert_eq!(saved.note.as_deref(), Some("lab"));
+        draft.id = Some(saved.id);
+        draft.x11_forward = true;
+        draft.compression = true;
+        draft.encoding = Some("gbk".into());
+        draft.remote_command = Some(" top ".into());
+        draft.proxy_command = Some(" nc %h %p ".into());
+        draft.icon = Some("cloud".into());
+        let updated = catalog.save(&prepare(draft.clone()).unwrap(), 2).unwrap();
+        assert!(updated.x11_forward);
+        assert!(updated.compression);
+        assert_eq!(updated.encoding, "gbk");
+        assert_eq!(updated.remote_command.as_deref(), Some("top"));
+        assert_eq!(updated.proxy_command.as_deref(), Some("nc %h %p"));
+        assert_eq!(updated.icon.as_deref(), Some("cloud"));
+        draft.encoding = Some("latin1".into());
+        assert!(prepare(draft.clone()).is_err());
+        draft.encoding = Some("utf-8".into());
+        draft.icon = Some("rocket".into());
+        assert!(prepare(draft.clone()).is_err());
+        draft.icon = None;
+        draft.login_command = Some("   ".into());
+        assert_eq!(catalog.save(&prepare(draft.clone()).unwrap(), 2).unwrap().login_command, None);
+        draft.login_command = Some("\0".into());
+        assert!(prepare(draft).is_err());
+        drop(catalog);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

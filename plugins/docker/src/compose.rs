@@ -546,6 +546,34 @@ pub fn load_compose_file(path: &Path) -> Result<ComposePreview, DockerError> {
     Ok(preview)
 }
 
+pub fn compose_document(text: &str) -> Result<(), DockerError> {
+    if text.len() > MAX_COMPOSE_BYTES as usize || text.trim().is_empty() {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let value: Value = serde_yml::from_str(text).map_err(|_| DockerError::new("not_compose"))?;
+    let Some(root) = value.as_object() else {
+        return Err(DockerError::new("not_compose"));
+    };
+    let services = root.get("services");
+    let has_include = root.contains_key("include");
+    let has_version = root
+        .get("version")
+        .and_then(Value::as_str)
+        .is_some_and(compose_version);
+    if services.is_none() && !has_include && !has_version {
+        return Err(DockerError::new("not_compose"));
+    }
+    if let Some(value) = services {
+        let Some(map) = value.as_object() else {
+            return Err(DockerError::new("not_compose"));
+        };
+        if map.len() > MAX_SERVICES {
+            return Err(DockerError::new("invalid_input"));
+        }
+    }
+    Ok(())
+}
+
 pub fn parse_compose(text: &str, path: &Path) -> Result<ComposePreview, DockerError> {
     let value: Value = serde_yml::from_str(text).map_err(|_| DockerError::new("not_compose"))?;
     let Some(root) = value.as_object() else {

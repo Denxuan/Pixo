@@ -1,11 +1,16 @@
-import { SshRequestError, sshListDir, sshMakeDir, sshRemove, sshRename } from "@/api/ssh";
-import type { SshRemoteListing } from "@/types/ssh";
+import { SshRequestError, sshCreateFile, sshEditFile, sshListDir, sshMakeDir, sshRemove, sshRename, sshSetMode } from "@/api/ssh";
+import type { SshRemoteEntry, SshRemoteListing } from "@/types/ssh";
 import { formatBytes } from "@/utils/sshTransfer";
 import { sshErrorText } from "@/utils/sshMessage";
+import { AimOutlined, CloseOutlined, EditOutlined, FileAddOutlined, FolderAddOutlined, ReloadOutlined } from "@ant-design/icons";
 
 function validName(name: string) {
   const trimmed = name.trim();
   return trimmed.length > 0 && trimmed.length <= 255 && trimmed !== "." && trimmed !== ".." && !/[\0/\\]/.test(trimmed);
+}
+
+function validMode(mode: string) {
+  return /^[0-7]{3,4}$/.test(mode.trim());
 }
 
 function joinRemote(dir: string, name: string) {
@@ -13,44 +18,74 @@ function joinRemote(dir: string, name: string) {
   return `${dir.replace(/\/$/, "")}/${name}`;
 }
 
+function entryDetail(entry: SshRemoteEntry, language: string, kind: string) {
+  const who = entry.owner && entry.group ? `${entry.owner}:${entry.group}` : entry.owner || entry.group;
+  const when = entry.mtime
+    ? new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short" }).format(entry.mtime * 1000)
+    : "";
+  return [entry.mode, who, when, kind].filter(Boolean).join(" · ");
+}
+
+type Naming = { mode: "mkdir" | "rename" | "file" | "chmod"; value: string; from?: string };
+
 export default function RemoteFiles({
-  open,
   sessionId,
-  onClose,
+  followPath,
+  refreshKey,
+  onHide,
   onDownload,
   onInsert,
 }: {
-  open: boolean;
   sessionId: number;
-  onClose: () => void;
+  followPath: string;
+  refreshKey: number;
+  onHide: () => void;
   onDownload: (paths: string[]) => void;
   onInsert: (path: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
   const [path, setPath] = useState("");
+  const [following, setFollowing] = useState(true);
   const [listing, setListing] = useState<SshRemoteListing | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
-  const [naming, setNaming] = useState<{ mode: "mkdir" | "rename"; value: string; from?: string } | null>(null);
+  const [naming, setNaming] = useState<Naming | null>(null);
+  const adopted = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (sessionId !== 0) return;
+    setListing(null);
     setPath("");
     setSelected([]);
-    setListing(null);
-  }, [open]);
+  }, [sessionId]);
 
   useEffect(() => {
-    if (!open || sessionId === 0) return;
+    if (!following || !followPath || followPath === path) return;
+    setSelected([]);
+    setPath(followPath);
+  }, [following, followPath, path]);
+
+  useEffect(() => {
+    if (sessionId === 0) return;
+    if (adopted.current) {
+      adopted.current = false;
+      return;
+    }
     let cancelled = false;
     setBusy(true);
     setError("");
     sshListDir(sessionId, path)
       .then((next) => {
-        if (!cancelled) setListing(next);
+        if (cancelled) return;
+        setListing(next);
+        if (!path && next.path) {
+          adopted.current = true;
+          setPath(next.path);
+        }
       })
       .catch((caught: unknown) => {
         if (!cancelled) setError(caught instanceof SshRequestError ? sshErrorText(t, caught) : t("zdx.text.ssh.error.unknown"));
@@ -61,7 +96,7 @@ export default function RemoteFiles({
     return () => {
       cancelled = true;
     };
-  }, [open, path, reload, sessionId, t]);
+  }, [path, reload, refreshKey, sessionId, t]);
 
   function toggle(entryPath: string, checked: boolean) {
     setSelected((current) => checked ? [...current, entryPath] : current.filter((item) => item !== entryPath));
@@ -72,20 +107,49 @@ export default function RemoteFiles({
     setReload((current) => current + 1);
   }
 
+  function openDir(next: string) {
+    setFollowing(false);
+    setSelected([]);
+    setPath(next);
+  }
+
+  const directory = listing?.path || path || "/";
+  const chosen = listing?.entries.find((entry) => selected.length === 1 && entry.path === selected[0]);
+  const canEdit = chosen?.kind === "file";
+  const canMode = chosen?.kind === "file" || chosen?.kind === "dir";
+
   async function applyName() {
-    if (!naming || !validName(naming.value)) return;
-    const directory = listing?.path || path || "/";
+    if (!naming || (naming.mode === "chmod" ? !validMode(naming.value) : !validName(naming.value))) return;
     setBusy(true);
     setError("");
+    setNote("");
     try {
       if (naming.mode === "mkdir") {
         await sshMakeDir(sessionId, joinRemote(directory, naming.value.trim()));
+      } else if (naming.mode === "file") {
+        await sshCreateFile(sessionId, joinRemote(directory, naming.value.trim()));
+      } else if (naming.mode === "chmod" && naming.from) {
+        await sshSetMode(sessionId, naming.from, naming.value.trim());
       } else if (naming.from) {
         const parent = naming.from.slice(0, naming.from.lastIndexOf("/")) || "/";
         await sshRename(sessionId, naming.from, joinRemote(parent, naming.value.trim()));
       }
       setNaming(null);
       refresh();
+    } catch (caught) {
+      setError(caught instanceof SshRequestError ? sshErrorText(t, caught) : t("zdx.text.ssh.error.unknown"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function edit(target: string) {
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      await sshEditFile(sessionId, target);
+      setNote(t("zdx.text.ssh.editOpened"));
     } catch (caught) {
       setError(caught instanceof SshRequestError ? sshErrorText(t, caught) : t("zdx.text.ssh.error.unknown"));
     } finally {
@@ -112,47 +176,76 @@ export default function RemoteFiles({
     });
   }
 
+  const namingTitle = naming?.mode === "rename"
+    ? "zdx.text.ssh.renameTitle"
+    : naming?.mode === "file"
+      ? "zdx.text.ssh.newFileTitle"
+      : naming?.mode === "chmod"
+        ? "zdx.text.ssh.modeTitle"
+        : "zdx.text.ssh.mkdirTitle";
+  const namingPlaceholder = naming?.mode === "rename"
+    ? "zdx.placeholder.ssh.newName"
+    : naming?.mode === "file"
+      ? "zdx.placeholder.ssh.fileName"
+      : naming?.mode === "chmod"
+        ? "zdx.placeholder.ssh.mode"
+        : "zdx.placeholder.ssh.dirName";
+  const insertPath = selected.length === 1 ? selected[0] : listing?.path;
+
   return (
-    <Modal
-      title={t("zdx.text.ssh.filesTitle")}
-      open={open}
-      centered
-      width={640}
-      footer={(
-        <Flex gap={8} wrap="wrap" justify="flex-end">
-          <Button onClick={() => setNaming({ mode: "mkdir", value: "" })}>{t("zdx.label.ssh.mkdir")}</Button>
+    <aside className="flex h-full w-80 shrink-0 flex-col border-l border-solid" style={{ borderColor: token.colorBorder }} aria-label={t("zdx.label.ssh.files")}>
+      <div className="flex shrink-0 items-center gap-1 px-2 py-2">
+        <span className="min-w-0 flex-1 truncate text-xs" title={listing?.path || directory}>{listing?.path || directory}</span>
+        <Tooltip title={t("zdx.label.ssh.followDir")}>
           <Button
-            disabled={selected.length !== 1}
-            onClick={() => {
-              const from = selected[0];
-              const name = from.slice(from.lastIndexOf("/") + 1);
-              setNaming({ mode: "rename", value: name, from });
-            }}
-          >
-            {t("zdx.label.ssh.rename")}
-          </Button>
-          <Button danger disabled={selected.length === 0} onClick={removeSelected}>{t("zdx.label.ssh.deletePath")}</Button>
-          <Button disabled={!listing?.path} onClick={() => listing && onInsert(listing.path)}>{t("zdx.label.ssh.insertPath")}</Button>
-          <Button onClick={onClose}>{t("zdx.label.ssh.cancel")}</Button>
-          <Button type="primary" disabled={selected.length === 0} onClick={() => onDownload(selected)}>{t("zdx.label.ssh.download")}</Button>
-        </Flex>
-      )}
-      destroyOnHidden
-      styles={{ body: { maxHeight: "calc(100vh - 220px)", overflowY: "auto" } }}
-      onCancel={onClose}
-    >
-      <Flex vertical gap={12}>
-        <Flex gap={8} align="center">
-          <Button size="small" disabled={!listing?.parent} onClick={() => listing?.parent && setPath(listing.parent)}>{t("zdx.label.ssh.parentDir")}</Button>
-          <Typography.Text code className="min-w-0 flex-1 truncate">{listing?.path || path || "/"}</Typography.Text>
-        </Flex>
-        {error && <Alert type="error" showIcon message={error} />}
-        {busy && <Spin />}
-        {!busy && listing && listing.entries.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.filesEmpty")} />}
+            size="small"
+            type={following ? "primary" : "default"}
+            aria-pressed={following}
+            aria-label={t("zdx.label.ssh.followDir")}
+            icon={<AimOutlined />}
+            onClick={() => setFollowing(true)}
+          />
+        </Tooltip>
+        <Tooltip title={t("zdx.label.ssh.refreshFiles")}>
+          <Button size="small" aria-label={t("zdx.label.ssh.refreshFiles")} icon={<ReloadOutlined />} onClick={refresh} />
+        </Tooltip>
+        <Tooltip title={t("zdx.label.ssh.hideFiles")}>
+          <Button size="small" aria-label={t("zdx.label.ssh.hideFiles")} icon={<CloseOutlined />} onClick={onHide} />
+        </Tooltip>
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-1 px-2 pb-2">
+        <Button size="small" disabled={!listing?.parent} onClick={() => listing?.parent && openDir(listing.parent)}>{t("zdx.label.ssh.parentDir")}</Button>
+        <Button size="small" icon={<FolderAddOutlined />} onClick={() => setNaming({ mode: "mkdir", value: "" })}>{t("zdx.label.ssh.mkdir")}</Button>
+        <Button size="small" icon={<FileAddOutlined />} onClick={() => setNaming({ mode: "file", value: "" })}>{t("zdx.label.ssh.newFile")}</Button>
+        <Button size="small" icon={<EditOutlined />} disabled={!canEdit} onClick={() => chosen && void edit(chosen.path)}>{t("zdx.label.ssh.editFile")}</Button>
+        <Button size="small" disabled={!canMode} onClick={() => {
+          if (!chosen) return;
+          const current = chosen.mode.split(" ")[0] ?? "";
+          setNaming({ mode: "chmod", value: validMode(current) ? current : "", from: chosen.path });
+        }}>{t("zdx.label.ssh.chmod")}</Button>
+        <Button size="small" disabled={selected.length !== 1} onClick={() => {
+          const from = selected[0];
+          setNaming({ mode: "rename", value: from.slice(from.lastIndexOf("/") + 1), from });
+        }}>{t("zdx.label.ssh.rename")}</Button>
+        <Button size="small" danger disabled={selected.length === 0} onClick={removeSelected}>{t("zdx.label.ssh.deletePath")}</Button>
+        <Button size="small" disabled={!insertPath} onClick={() => insertPath && onInsert(insertPath)}>{t("zdx.label.ssh.insertPath")}</Button>
+        <Button size="small" type="primary" disabled={selected.length === 0} onClick={() => onDownload(selected)}>{t("zdx.label.ssh.download")}</Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
+        {sessionId === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.filesNeedSession")} />}
+        {error && <Alert className="mb-2" type="error" showIcon message={error} />}
+        {note && <Alert className="mb-2" type="info" showIcon message={note} />}
+        {busy && !listing && <Spin />}
+        {!busy && sessionId !== 0 && listing && listing.entries.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.ssh.filesEmpty")} />}
         {listing?.entries.map((entry) => {
           const linked = entry.kind === "link" || entry.kind === "other";
+          const kind = entry.kind === "dir"
+            ? t("zdx.label.ssh.kindDir")
+            : linked
+              ? t("zdx.label.ssh.kindLink")
+              : formatBytes(entry.size, i18n.language);
           return (
-            <Flex key={entry.path} align="center" gap={8}>
+            <div key={entry.path} className="flex items-center gap-1 py-1">
               <Checkbox
                 aria-label={entry.name}
                 disabled={linked}
@@ -161,40 +254,46 @@ export default function RemoteFiles({
               />
               <Button
                 type="text"
-                className="min-w-0 flex-1 justify-start px-1"
-                disabled={entry.kind !== "dir"}
+                className="h-auto min-w-0 flex-1 justify-start px-1 py-0"
+                disabled={linked}
                 onClick={() => {
-                  if (entry.kind === "dir") setPath(entry.path);
+                  if (entry.kind === "dir") openDir(entry.path);
+                }}
+                onDoubleClick={() => {
+                  if (entry.kind === "file") void edit(entry.path);
                 }}
               >
-                <span className="truncate">{entry.name}</span>
+                <span className="flex min-w-0 flex-col items-start text-left">
+                  <span className="max-w-full truncate">{entry.name}</span>
+                  <span className="max-w-full truncate text-xs" style={{ color: token.colorTextSecondary }}>
+                    {entryDetail(entry, i18n.language, kind)}
+                  </span>
+                </span>
               </Button>
-              <span className="shrink-0 text-xs" style={{ color: token.colorTextSecondary }}>
-                {entry.kind === "dir" ? t("zdx.label.ssh.kindDir") : linked ? t("zdx.label.ssh.kindLink") : formatBytes(entry.size, i18n.language)}
-              </span>
-            </Flex>
+            </div>
           );
         })}
-      </Flex>
+      </div>
       <Modal
-        title={t(naming?.mode === "rename" ? "zdx.text.ssh.renameTitle" : "zdx.text.ssh.mkdirTitle")}
+        title={t(namingTitle)}
         open={naming !== null}
         okText={t("zdx.label.ssh.confirm")}
         cancelText={t("zdx.label.ssh.cancel")}
         confirmLoading={busy}
-        okButtonProps={{ disabled: !naming || !validName(naming.value) }}
+        okButtonProps={{ disabled: !naming || (naming.mode === "chmod" ? !validMode(naming.value) : !validName(naming.value)) }}
         onCancel={() => setNaming(null)}
         onOk={() => void applyName()}
       >
+        {naming?.mode === "chmod" && <p className="mb-2">{t("zdx.text.ssh.modeHint")}</p>}
         <Input
           autoFocus
-          aria-label={t(naming?.mode === "rename" ? "zdx.placeholder.ssh.newName" : "zdx.placeholder.ssh.dirName")}
-          placeholder={t(naming?.mode === "rename" ? "zdx.placeholder.ssh.newName" : "zdx.placeholder.ssh.dirName")}
+          aria-label={t(namingPlaceholder)}
+          placeholder={t(namingPlaceholder)}
           value={naming?.value ?? ""}
           onChange={(event) => setNaming((current) => current ? { ...current, value: event.target.value } : current)}
           onPressEnter={() => void applyName()}
         />
       </Modal>
-    </Modal>
+    </aside>
   );
 }

@@ -4,6 +4,7 @@ function icon(name: keyof typeof import("@ant-design/icons")) {
   return externals().icons[name];
 }
 
+export const ArrowLeftOutlined = icon("ArrowLeftOutlined");
 export const ArrowUpOutlined = icon("ArrowUpOutlined");
 export const ClearOutlined = icon("ClearOutlined");
 export const CloseOutlined = icon("CloseOutlined");

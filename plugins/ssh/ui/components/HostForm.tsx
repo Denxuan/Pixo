@@ -1,4 +1,5 @@
-import { SshRequestError, sshForgetKey, sshPickKey, sshSaveHost } from "@/api/ssh";
+import { SshRequestError, sshForgetKey, sshGenerateKey, sshPickKey, sshSaveHost } from "@/api/ssh";
+import HostForwards from "./HostForwards";
 import type { SshAuth, SshHost, SshHostDraft } from "@/types/ssh";
 import { isSshAuth } from "@/types/ssh";
 import { sshErrorText } from "@/utils/sshMessage";
@@ -16,6 +17,14 @@ type FormValues = {
   term?: string;
   jumps?: number[];
   agentForward?: boolean;
+  loginCommand?: string;
+  x11Forward?: boolean;
+  compression?: boolean;
+  encoding?: string;
+  remoteCommand?: string;
+  proxyCommand?: string;
+  note?: string;
+  icon?: string;
 };
 
 export default function HostForm({
@@ -60,6 +69,14 @@ export default function HostForm({
       term: host?.term ?? "xterm-256color",
       jumps: host?.jumps ?? [],
       agentForward: host?.agentForward ?? false,
+      loginCommand: host?.loginCommand ?? "",
+      x11Forward: host?.x11Forward ?? false,
+      compression: host?.compression ?? false,
+      encoding: host?.encoding || "utf-8",
+      remoteCommand: host?.remoteCommand ?? "",
+      proxyCommand: host?.proxyCommand ?? "",
+      note: host?.note ?? "",
+      icon: host?.icon || "server",
     });
   }, [form, host, open]);
 
@@ -67,6 +84,17 @@ export default function HostForm({
     try {
       const path = await sshPickKey(t("zdx.label.ssh.chooseKey"));
       if (path) form.setFieldValue("keyPath", path);
+    } catch (caught) {
+      if (caught instanceof SshRequestError) setError(sshErrorText(t, caught));
+    }
+  }
+
+  async function generateKey() {
+    try {
+      const path = await sshGenerateKey(t("zdx.label.ssh.generateKey"));
+      if (!path) return;
+      form.setFieldValue("auth", "key");
+      form.setFieldValue("keyPath", path);
     } catch (caught) {
       if (caught instanceof SshRequestError) setError(sshErrorText(t, caught));
     }
@@ -101,6 +129,14 @@ export default function HostForm({
       term: values.term,
       jumps: values.jumps ?? [],
       agentForward: Boolean(values.agentForward),
+      loginCommand: values.loginCommand,
+      x11Forward: Boolean(values.x11Forward),
+      compression: Boolean(values.compression),
+      encoding: values.encoding || "utf-8",
+      remoteCommand: values.remoteCommand,
+      proxyCommand: values.proxyCommand,
+      note: values.note,
+      icon: values.icon,
     };
     setBusy(true);
     setError("");
@@ -179,6 +215,8 @@ export default function HostForm({
             ]}
           />
         </Form.Item>
+        <Button htmlType="button" className="mb-3" icon={<KeyOutlined />} onClick={() => void generateKey()}>{t("zdx.label.ssh.generateKey")}</Button>
+        <Typography.Paragraph type="secondary">{t("zdx.text.ssh.generateKey")}</Typography.Paragraph>
         {auth === "key" && (
           <Form.Item name="keyPath" label={t("zdx.label.ssh.keyPath")} rules={[{ required: true, whitespace: true, message: t("zdx.text.ssh.required") }]}>
             <Input
@@ -215,6 +253,58 @@ export default function HostForm({
         <Form.Item name="startDir" label={t("zdx.label.ssh.startDir")}>
           <Input placeholder={t("zdx.placeholder.ssh.startDir")} />
         </Form.Item>
+        <Form.Item name="loginCommand" label={t("zdx.label.ssh.loginCommand")} extra={t("zdx.text.ssh.loginCommand")}>
+          <Input.TextArea aria-label={t("zdx.label.ssh.loginCommand")} placeholder={t("zdx.placeholder.ssh.loginCommand")} autoSize={{ minRows: 2, maxRows: 6 }} />
+        </Form.Item>
+        <Collapse
+          ghost
+          items={[{
+            key: "more",
+            forceRender: true,
+            label: t("zdx.label.ssh.more"),
+            children: (
+              <Flex vertical>
+                <Form.Item name="icon" label={t("zdx.label.ssh.icon")}>
+                  <Select
+                    aria-label={t("zdx.label.ssh.icon")}
+                    options={[
+                      { value: "server", label: t("zdx.label.ssh.iconServer") },
+                      { value: "cloud", label: t("zdx.label.ssh.iconCloud") },
+                      { value: "database", label: t("zdx.label.ssh.iconDatabase") },
+                      { value: "code", label: t("zdx.label.ssh.iconCode") },
+                      { value: "desktop", label: t("zdx.label.ssh.iconDesktop") },
+                    ]}
+                  />
+                </Form.Item>
+                <Form.Item name="note" label={t("zdx.label.ssh.note")} extra={t("zdx.text.ssh.note")}>
+                  <Input.TextArea aria-label={t("zdx.label.ssh.note")} placeholder={t("zdx.placeholder.ssh.note")} autoSize={{ minRows: 2, maxRows: 4 }} />
+                </Form.Item>
+                <Form.Item name="encoding" label={t("zdx.label.ssh.encoding")}>
+                  <Select
+                    aria-label={t("zdx.label.ssh.encoding")}
+                    options={[
+                      { value: "utf-8", label: t("zdx.label.ssh.encodingUtf8") },
+                      { value: "gbk", label: t("zdx.label.ssh.encodingGbk") },
+                    ]}
+                  />
+                </Form.Item>
+                <Form.Item name="x11Forward" valuePropName="checked" extra={t("zdx.text.ssh.x11")}>
+                  <Checkbox>{t("zdx.label.ssh.x11")}</Checkbox>
+                </Form.Item>
+                <Form.Item name="compression" valuePropName="checked" extra={t("zdx.text.ssh.compression")}>
+                  <Checkbox>{t("zdx.label.ssh.compression")}</Checkbox>
+                </Form.Item>
+                <Form.Item name="remoteCommand" label={t("zdx.label.ssh.remoteCommand")} extra={t("zdx.text.ssh.remoteCommand")}>
+                  <Input aria-label={t("zdx.label.ssh.remoteCommand")} placeholder={t("zdx.placeholder.ssh.remoteCommand")} />
+                </Form.Item>
+                <Form.Item name="proxyCommand" label={t("zdx.label.ssh.proxyCommand")} extra={t("zdx.text.ssh.proxyCommand")}>
+                  <Input aria-label={t("zdx.label.ssh.proxyCommand")} placeholder={t("zdx.placeholder.ssh.proxyCommand")} />
+                </Form.Item>
+                {host ? <HostForwards hostId={host.id} /> : <Typography.Paragraph type="secondary">{t("zdx.text.ssh.forwardsAfterSave")}</Typography.Paragraph>}
+              </Flex>
+            ),
+          }]}
+        />
         <Form.Item name="term" label={t("zdx.label.ssh.term")}>
           <Input placeholder="xterm-256color" />
         </Form.Item>

@@ -47,6 +47,22 @@ struct HostFile {
     jumps: Vec<i64>,
     #[serde(default)]
     agent_forward: bool,
+    #[serde(default)]
+    login_command: Option<String>,
+    #[serde(default)]
+    x11_forward: bool,
+    #[serde(default)]
+    compression: bool,
+    #[serde(default)]
+    encoding: Option<String>,
+    #[serde(default)]
+    remote_command: Option<String>,
+    #[serde(default)]
+    proxy_command: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    icon: Option<String>,
 }
 
 pub fn prepare_hosts(body: &str) -> Result<Vec<PreparedHost>, SshError> {
@@ -82,6 +98,14 @@ pub fn prepare_hosts(body: &str) -> Result<Vec<PreparedHost>, SshError> {
             term: file.term,
             jumps: Vec::new(),
             agent_forward: file.agent_forward,
+            login_command: file.login_command,
+            x11_forward: file.x11_forward,
+            compression: file.compression,
+            encoding: file.encoding,
+            remote_command: file.remote_command,
+            proxy_command: file.proxy_command,
+            note: file.note,
+            icon: file.icon,
         };
         let normalized = normalize(draft.clone())?;
         prepared.push(PreparedHost {

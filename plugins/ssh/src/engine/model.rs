@@ -37,6 +37,16 @@ pub struct ForwardView {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SavedForwardView {
+    pub id: i64,
+    pub kind: String,
+    pub listen_port: u16,
+    pub target_host: String,
+    pub target_port: u16,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SshStatus {
     pub enabled: bool,
     pub keyring_available: bool,
@@ -66,6 +76,14 @@ mod tests {
             term: None,
             jumps: Vec::new(),
             agent_forward: false,
+            login_command: None,
+            x11_forward: false,
+            compression: false,
+            encoding: None,
+            remote_command: None,
+            proxy_command: None,
+            note: None,
+            icon: None,
         }
     }
 

@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 
 use bollard::Docker;
 use bollard::models::{
-    ContainerCreateBody, ContainerStatsResponse, EndpointSettings, HostConfig, Mount,
-    MountBindOptions, MountTypeEnum, Network, NetworkingConfig, PortBinding, RestartPolicy,
-    RestartPolicyNameEnum,
+    ContainerCreateBody, ContainerStatsResponse, DeviceRequest, EndpointSettings, HostConfig,
+    Ipam, IpamConfig, Mount, MountBindOptions, MountTypeEnum, Network, NetworkCreateRequest,
+    NetworkingConfig, PortBinding, RestartPolicy, RestartPolicyNameEnum, SystemInfo,
 };
 use bollard::query_parameters::{
     CreateContainerOptions, CreateImageOptionsBuilder, ListContainersOptionsBuilder,
@@ -32,9 +32,9 @@ use super::error::DockerError;
 use super::hostdir;
 use super::model::{
     ContainerFile, ContainerListing, ContainerRow, ContainerUsage, DockerStatus, Endpoint,
-    EndpointDraft, EndpointKind, EngineSummary, HostDirListing, ImageRow, NetworkRow,
-    NormalizedEndpoint,
-    normalize, normalize_run, split_command, valid_image_ref, valid_resource_name,
+    EndpointDraft, EndpointKind, EngineSummary, HostDirListing, ImageRecreate,
+    ImageRecreateFailure, ImageRow, NetworkDraft, NetworkRow, NormalizedEndpoint, normalize,
+    normalize_network, normalize_run, split_command, valid_image_ref, valid_resource_name,
 };
 use super::sockets::{self, SocketCandidate};
 use super::store::Store;
@@ -939,65 +939,168 @@ impl DockerState {
         self.require()?;
         let run = normalize_run(request)?;
         let (docker, _) = self.client(endpoint_id)?;
-        let (exposed, bindings) = port_config(&run.ports)?;
-        let restart = run.restart.as_deref().and_then(restart_policy);
-        let mounts = run_mounts(&run.mounts);
-        let has_mounts = !mounts.is_empty();
-        let network = run.network.clone();
-        let host_config =
-            (bindings.is_some() || network.is_some() || restart.is_some() || has_mounts).then(
-                || HostConfig {
-                    port_bindings: bindings,
-                    network_mode: network.clone(),
-                    restart_policy: restart,
-                    mounts: has_mounts.then_some(mounts),
-                    ..HostConfig::default()
-                },
-            );
-        let networking_config = network
-            .filter(|name| !matches!(name.as_str(), "host" | "none" | "bridge"))
-            .map(|name| {
-                let mut endpoints = HashMap::new();
-                endpoints.insert(name, EndpointSettings::default());
-                NetworkingConfig {
-                    endpoints_config: Some(endpoints),
-                }
-            });
-        let created = docker
-            .create_container(
-                Some(CreateContainerOptions {
-                    name: run.name,
-                    platform: String::new(),
-                }),
-                ContainerCreateBody {
-                    image: Some(run.image),
-                    cmd: (!run.command.is_empty()).then_some(run.command),
-                    env: (!run.env.is_empty()).then_some(run.env),
-                    working_dir: run.workdir,
-                    exposed_ports: exposed,
-                    host_config,
-                    networking_config,
-                    ..ContainerCreateBody::default()
-                },
-            )
+        create_container(&docker, &run, super::spec::Preserved::default(), true).await
+    }
+
+    pub async fn container_form(
+        &self,
+        endpoint_id: i64,
+        id: &str,
+    ) -> Result<super::model::ContainerForm, DockerError> {
+        self.require()?;
+        let id = resource_name(id)?;
+        let (docker, _) = self.client(endpoint_id)?;
+        let inspected = docker
+            .inspect_container(id, None::<bollard::query_parameters::InspectContainerOptions>)
             .await
-            .map_err(map_create_error)?;
-        if let Err(error) = docker
-            .start_container(
-                &created.id,
-                None::<bollard::query_parameters::StartContainerOptions>,
-            )
-            .await
-        {
-            let _ = docker
-                .remove_container(
-                    &created.id,
-                    Some(RemoveContainerOptionsBuilder::new().force(true).build()),
-                )
-                .await;
-            return Err(map_run_error(error));
+            .map_err(|error| map_bollard(error, false))?;
+        super::spec::form_of(&inspected)
+    }
+
+    pub async fn container_update(
+        &self,
+        endpoint_id: i64,
+        id: &str,
+        request: super::model::ContainerRunRequest,
+    ) -> Result<String, DockerError> {
+        self.require()?;
+        let id = resource_name(id)?.to_string();
+        let run = normalize_run(request)?;
+        if run.name.is_none() {
+            return Err(DockerError::new("invalid_input"));
         }
-        Ok(created.id)
+        let (docker, _) = self.client(endpoint_id)?;
+        replace_container(&docker, &id, &run).await
+    }
+
+    pub async fn image_recreate(
+        &self,
+        endpoint_id: i64,
+        reference: &str,
+    ) -> Result<ImageRecreate, DockerError> {
+        self.require()?;
+        let reference = image_name(reference)?.to_string();
+        let (docker, _) = self.client(endpoint_id)?;
+        let inspected = docker
+            .inspect_image(&reference)
+            .await
+            .map_err(|error| map_bollard(error, false))?;
+        let image_id = inspected.id.unwrap_or_default();
+        let containers = docker
+            .list_containers(Some(ListContainersOptionsBuilder::new().all(true).build()))
+            .await
+            .map_err(|error| map_bollard(error, false))?;
+        let mut targets = Vec::new();
+        let mut old_ids = Vec::new();
+        for item in containers {
+            let name = item
+                .names
+                .as_ref()
+                .and_then(|names| names.first())
+                .map(|name| name.trim_start_matches('/').to_string())
+                .unwrap_or_default();
+            let id = item.id.clone().unwrap_or_default();
+            let use_image = super::updates::ImageUse {
+                name: name.clone(),
+                image: item.image.clone().unwrap_or_default(),
+                image_id: item.image_id.clone().unwrap_or_default(),
+            };
+            if name.is_empty()
+                || id.is_empty()
+                || !super::updates::uses_image(&use_image, &reference, &image_id)
+            {
+                continue;
+            }
+            if !use_image.image_id.is_empty() && use_image.image_id != image_id {
+                old_ids.push(use_image.image_id);
+            }
+            targets.push((id, name));
+            if targets.len() == 64 {
+                break;
+            }
+        }
+        let mut recreated = Vec::new();
+        let mut failed = Vec::new();
+        for (id, name) in targets {
+            let inspected = match docker
+                .inspect_container(&id, None::<bollard::query_parameters::InspectContainerOptions>)
+                .await
+            {
+                Ok(value) => value,
+                Err(error) => {
+                    failed.push(ImageRecreateFailure {
+                        name,
+                        code: map_bollard(error, false).code.to_string(),
+                    });
+                    continue;
+                }
+            };
+            let form = match super::spec::form_of(&inspected) {
+                Ok(value) => value,
+                Err(error) => {
+                    failed.push(ImageRecreateFailure {
+                        name,
+                        code: error.code.to_string(),
+                    });
+                    continue;
+                }
+            };
+            let request = super::spec::run_request(&form, &reference);
+            let run = match normalize_run(request) {
+                Ok(value) => value,
+                Err(error) => {
+                    failed.push(ImageRecreateFailure {
+                        name,
+                        code: error.code.to_string(),
+                    });
+                    continue;
+                }
+            };
+            match replace_container(&docker, &id, &run).await {
+                Ok(_) => recreated.push(name),
+                Err(error) => failed.push(ImageRecreateFailure {
+                    name,
+                    code: error.code.to_string(),
+                }),
+            }
+        }
+        for old in old_ids {
+            if !valid_image_ref(&old) {
+                continue;
+            }
+            let _ = docker
+                .remove_image(&old, Some(RemoveImageOptionsBuilder::new().build()), None)
+                .await;
+        }
+        Ok(ImageRecreate { recreated, failed })
+    }
+
+    pub async fn network_create(
+        &self,
+        endpoint_id: i64,
+        draft: NetworkDraft,
+    ) -> Result<(), DockerError> {
+        self.require()?;
+        let network = normalize_network(draft)?;
+        let (docker, _) = self.client(endpoint_id)?;
+        let ipam = network.subnet.map(|subnet| Ipam {
+            config: Some(vec![IpamConfig {
+                subnet: Some(subnet),
+                gateway: network.gateway.clone(),
+                ..IpamConfig::default()
+            }]),
+            ..Ipam::default()
+        });
+        docker
+            .create_network(NetworkCreateRequest {
+                name: network.name,
+                driver: Some("bridge".to_string()),
+                ipam,
+                ..NetworkCreateRequest::default()
+            })
+            .await
+            .map_err(map_network_error)?;
+        Ok(())
     }
 
     pub async fn container_stats(
@@ -1468,6 +1571,34 @@ impl DockerState {
             &project.name,
             &project.config_path,
         )
+    }
+
+    pub async fn compose_save(
+        &self,
+        endpoint_id: i64,
+        name: &str,
+        text: &str,
+    ) -> Result<(), DockerError> {
+        compose::compose_document(text)?;
+        let (endpoint, project, location, _) = self.compose_target(endpoint_id, name).await?;
+        match endpoint.kind {
+            EndpointKind::Local => compose::write_compose_file(Path::new(&location.file), text)?,
+            EndpointKind::Ssh => {
+                let session = self.ssh_session(endpoint_id)?;
+                sshlink::overwrite_text(session, &location.file, text)?;
+            }
+        }
+        if let Ok(preview) = compose::parse_compose(text, Path::new(&location.file)) {
+            lock(&self.inner.store).upsert_compose(
+                endpoint_id,
+                &project,
+                &location.file,
+                &location.directory,
+                &preview.services,
+                now_millis(),
+            )?;
+        }
+        Ok(())
     }
 
     pub async fn compose_file(&self, endpoint_id: i64, name: &str) -> Result<String, DockerError> {
@@ -1945,6 +2076,7 @@ async fn read_summary(
         })
         .map(|item| item.name)
         .unwrap_or_else(|| "Docker".to_string());
+    let gpu = engine_gpu(&info);
     Ok(EngineSummary {
         name,
         hostname: info.name.unwrap_or_default(),
@@ -1955,7 +2087,16 @@ async fn read_summary(
         memory: info.mem_total.unwrap_or(0),
         containers: info.containers.unwrap_or(0),
         images: info.images.unwrap_or(0),
+        gpu,
         socket,
+    })
+}
+
+fn engine_gpu(info: &SystemInfo) -> bool {
+    info.runtimes.as_ref().is_some_and(|runtimes| {
+        runtimes
+            .keys()
+            .any(|name| name.to_ascii_lowercase().contains("nvidia"))
     })
 }
 
@@ -2070,6 +2211,193 @@ fn network_row(item: Network) -> NetworkRow {
     }
 }
 
+async fn create_container(
+    docker: &Docker,
+    run: &super::model::NormalizedRun,
+    kept: super::spec::Preserved,
+    start: bool,
+) -> Result<String, DockerError> {
+    let (exposed, host_config, networking_config) = container_parts(run)?;
+    let created = docker
+        .create_container(
+            Some(CreateContainerOptions {
+                name: run.name.clone(),
+                platform: String::new(),
+            }),
+            ContainerCreateBody {
+                image: Some(run.image.clone()),
+                cmd: (!run.command.is_empty()).then(|| run.command.clone()),
+                env: (!run.env.is_empty()).then(|| run.env.clone()),
+                working_dir: run.workdir.clone(),
+                exposed_ports: exposed,
+                host_config: Some(host_config),
+                networking_config,
+                labels: kept.labels,
+                entrypoint: kept.entrypoint,
+                user: kept.user,
+                hostname: kept.hostname,
+                tty: kept.tty,
+                open_stdin: kept.open_stdin,
+                ..ContainerCreateBody::default()
+            },
+        )
+        .await
+        .map_err(map_create_error)?;
+    if start {
+        if let Err(error) = docker
+            .start_container(
+                &created.id,
+                None::<bollard::query_parameters::StartContainerOptions>,
+            )
+            .await
+        {
+            let _ = docker
+                .remove_container(
+                    &created.id,
+                    Some(RemoveContainerOptionsBuilder::new().force(true).build()),
+                )
+                .await;
+            return Err(map_run_error(error));
+        }
+    }
+    Ok(created.id)
+}
+
+async fn replace_container(
+    docker: &Docker,
+    id: &str,
+    run: &super::model::NormalizedRun,
+) -> Result<String, DockerError> {
+    let inspected = docker
+        .inspect_container(id, None::<bollard::query_parameters::InspectContainerOptions>)
+        .await
+        .map_err(|error| map_bollard(error, false))?;
+    let original = inspected
+        .name
+        .clone()
+        .unwrap_or_default()
+        .trim_start_matches('/')
+        .to_string();
+    if !super::model::valid_container_name(&original) {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let resume = super::spec::should_resume(inspected.state.as_ref());
+    let kept = inspected
+        .config
+        .as_ref()
+        .map(super::spec::preserved)
+        .unwrap_or_default();
+    if inspected
+        .state
+        .as_ref()
+        .and_then(|state| state.running)
+        .unwrap_or(false)
+    {
+        docker
+            .stop_container(id, Some(StopContainerOptionsBuilder::new().t(10).build()))
+            .await
+            .map_err(|error| map_bollard(error, false))?;
+    }
+    let parked = super::spec::park_name(inspected.id.as_deref().unwrap_or(id));
+    if let Err(error) = docker
+        .rename_container(
+            id,
+            bollard::query_parameters::RenameContainerOptionsBuilder::new()
+                .name(&parked)
+                .build(),
+        )
+        .await
+    {
+        if resume {
+            let _ = docker
+                .start_container(id, None::<bollard::query_parameters::StartContainerOptions>)
+                .await;
+        }
+        return Err(map_bollard(error, false));
+    }
+    match create_container(docker, run, kept, resume).await {
+        Ok(created) => {
+            let _ = docker
+                .remove_container(
+                    &parked,
+                    Some(RemoveContainerOptionsBuilder::new().force(true).build()),
+                )
+                .await;
+            Ok(created)
+        }
+        Err(error) => {
+            let _ = docker
+                .rename_container(
+                    &parked,
+                    bollard::query_parameters::RenameContainerOptionsBuilder::new()
+                        .name(&original)
+                        .build(),
+                )
+                .await;
+            if resume {
+                let _ = docker
+                    .start_container(
+                        &original,
+                        None::<bollard::query_parameters::StartContainerOptions>,
+                    )
+                    .await;
+            }
+            Err(error)
+        }
+    }
+}
+
+fn container_parts(
+    run: &super::model::NormalizedRun,
+) -> Result<
+    (
+        Option<HashMap<String, HashMap<(), ()>>>,
+        HostConfig,
+        Option<NetworkingConfig>,
+    ),
+    DockerError,
+> {
+    let (exposed, bindings) = port_config(&run.ports)?;
+    let restart = run.restart.as_deref().and_then(restart_policy);
+    let mounts = run_mounts(&run.mounts);
+    let network = run.network.clone();
+    let memory = (run.memory_bytes > 0).then_some(run.memory_bytes);
+    let networking_config = network
+        .as_ref()
+        .filter(|name| {
+            !matches!(name.as_str(), "host" | "none" | "bridge") && !name.starts_with("container:")
+        })
+        .map(|name| {
+            let mut endpoints = HashMap::new();
+            endpoints.insert(name.clone(), EndpointSettings::default());
+            NetworkingConfig {
+                endpoints_config: Some(endpoints),
+            }
+        });
+    let host_config = HostConfig {
+        port_bindings: bindings,
+        network_mode: network,
+        restart_policy: restart,
+        mounts: (!mounts.is_empty()).then_some(mounts),
+        memory,
+        memory_swap: memory,
+        nano_cpus: (run.nano_cpus > 0).then_some(run.nano_cpus),
+        privileged: run.privileged.then_some(true),
+        device_requests: run.gpu.then(gpu_requests),
+        ..HostConfig::default()
+    };
+    Ok((exposed, host_config, networking_config))
+}
+
+fn gpu_requests() -> Vec<DeviceRequest> {
+    vec![DeviceRequest {
+        driver: Some("nvidia".to_string()),
+        count: Some(-1),
+        capabilities: Some(vec![vec!["gpu".to_string()]]),
+        ..DeviceRequest::default()
+    }]
+}
+
 fn port_config(
     ports: &[super::model::PublishedPort],
 ) -> Result<
@@ -2103,6 +2431,14 @@ fn port_config(
         );
     }
     Ok((Some(exposed), Some(bindings)))
+}
+
+fn map_network_error(error: bollard::errors::Error) -> DockerError {
+    let text = error.to_string().to_ascii_lowercase();
+    if text.contains("already exists") || text.contains("already in use") {
+        return DockerError::new("name_taken");
+    }
+    map_bollard(error, false)
 }
 
 fn map_create_error(error: bollard::errors::Error) -> DockerError {

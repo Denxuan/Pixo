@@ -87,6 +87,7 @@ pub struct EngineSummary {
     pub memory: i64,
     pub containers: i64,
     pub images: i64,
+    pub gpu: bool,
     pub socket: Option<String>,
 }
 
@@ -330,7 +331,7 @@ pub fn split_command(value: &str) -> Result<Vec<String>, DockerError> {
     if value.is_empty() {
         return Ok(Vec::new());
     }
-    if value.len() > 512 || value.chars().any(|ch| ch.is_control()) {
+    if value.len() > 4096 || value.chars().any(|ch| ch.is_control()) {
         return Err(DockerError::new("invalid_input"));
     }
     let mut args = Vec::new();
@@ -352,14 +353,14 @@ pub fn split_command(value: &str) -> Result<Vec<String>, DockerError> {
     if quote.is_some() || (!current.is_empty() && push_arg(&mut args, &mut current).is_err()) {
         return Err(DockerError::new("invalid_input"));
     }
-    if args.len() > 32 {
+    if args.len() > 64 {
         return Err(DockerError::new("invalid_input"));
     }
     Ok(args)
 }
 
 fn push_arg(args: &mut Vec<String>, current: &mut String) -> Result<(), DockerError> {
-    if current.chars().count() > 256 {
+    if current.chars().count() > 1024 {
         return Err(DockerError::new("invalid_input"));
     }
     args.push(std::mem::take(current));
@@ -442,9 +443,68 @@ pub struct ContainerRunRequest {
     pub command: String,
     #[serde(default)]
     pub workdir: String,
+    #[serde(default)]
+    pub memory_mb: u64,
+    #[serde(default)]
+    pub cpu: String,
+    #[serde(default)]
+    pub privileged: bool,
+    #[serde(default)]
+    pub gpu: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerForm {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub running: bool,
+    pub restart: String,
+    pub network: String,
+    pub ports: Vec<String>,
+    pub mounts: Vec<MountInput>,
+    pub env: Vec<EnvInput>,
+    pub command: String,
+    pub workdir: String,
+    pub memory_mb: u64,
+    pub cpu: String,
+    pub privileged: bool,
+    pub gpu: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkDraft {
+    pub name: String,
+    #[serde(default)]
+    pub subnet: String,
+    #[serde(default)]
+    pub gateway: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedNetwork {
+    pub name: String,
+    pub subnet: Option<String>,
+    pub gateway: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageRecreate {
+    pub recreated: Vec<String>,
+    pub failed: Vec<ImageRecreateFailure>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageRecreateFailure {
+    pub name: String,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MountInput {
     pub kind: String,
@@ -454,7 +514,7 @@ pub struct MountInput {
     pub read_only: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvInput {
     pub key: String,
@@ -480,6 +540,10 @@ pub struct NormalizedRun {
     pub env: Vec<String>,
     pub command: Vec<String>,
     pub workdir: Option<String>,
+    pub memory_bytes: i64,
+    pub nano_cpus: i64,
+    pub privileged: bool,
+    pub gpu: bool,
 }
 
 pub fn normalize_run(draft: ContainerRunRequest) -> Result<NormalizedRun, DockerError> {
@@ -574,14 +638,136 @@ pub fn normalize_run(draft: ContainerRunRequest) -> Result<NormalizedRun, Docker
         env,
         command: split_command(&draft.command)?,
         workdir,
+        memory_bytes: memory_bytes(draft.memory_mb)?,
+        nano_cpus: nano_cpus(&draft.cpu)?,
+        privileged: draft.privileged,
+        gpu: draft.gpu,
     })
 }
 
+pub fn normalize_network(draft: NetworkDraft) -> Result<NormalizedNetwork, DockerError> {
+    let name = draft.name.trim();
+    if name.contains(':') || !valid_network_name(name) || matches!(name, "bridge" | "host" | "none") {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let subnet = optional_text(Some(draft.subnet));
+    let gateway = optional_text(Some(draft.gateway));
+    if let Some(subnet) = subnet.as_deref() {
+        if !valid_cidr(subnet) {
+            return Err(DockerError::new("invalid_input"));
+        }
+    }
+    if let Some(gateway) = gateway.as_deref() {
+        if subnet.is_none() || !valid_ipv4(gateway) {
+            return Err(DockerError::new("invalid_input"));
+        }
+    }
+    Ok(NormalizedNetwork {
+        name: name.to_string(),
+        subnet,
+        gateway,
+    })
+}
+
+fn memory_bytes(mb: u64) -> Result<i64, DockerError> {
+    if mb == 0 {
+        return Ok(0);
+    }
+    if mb > 1_048_576 {
+        return Err(DockerError::new("invalid_input"));
+    }
+    Ok((mb as i64).saturating_mul(1024 * 1024))
+}
+
+fn nano_cpus(value: &str) -> Result<i64, DockerError> {
+    let value = value.trim();
+    if value.is_empty() || value == "0" || value == "0.0" || value == "0.00" {
+        return Ok(0);
+    }
+    if !value.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.')
+        || value.matches('.').count() > 1
+        || value.starts_with('.')
+        || value.ends_with('.')
+    {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    if whole.len() > 3 || fraction.len() > 2 || whole.is_empty() {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let units: i64 = whole.parse().map_err(|_| DockerError::new("invalid_input"))?;
+    let scale = match fraction.len() {
+        0 => 1_000_000_000,
+        1 => 100_000_000,
+        _ => 10_000_000,
+    };
+    let fraction: i64 = if fraction.is_empty() {
+        0
+    } else {
+        fraction.parse().map_err(|_| DockerError::new("invalid_input"))?
+    };
+    let nanos = units.saturating_mul(1_000_000_000).saturating_add(fraction.saturating_mul(scale));
+    if nanos < 10_000_000 || nanos > 256 * 1_000_000_000 {
+        return Err(DockerError::new("invalid_input"));
+    }
+    Ok(nanos)
+}
+
+pub fn format_cpu(nanos: i64) -> String {
+    if nanos <= 0 {
+        return String::new();
+    }
+    let whole = nanos / 1_000_000_000;
+    let fraction = nanos % 1_000_000_000;
+    if fraction == 0 {
+        return whole.to_string();
+    }
+    let hundredths = (fraction + 5_000_000) / 10_000_000;
+    if hundredths >= 100 {
+        return (whole + 1).to_string();
+    }
+    if hundredths % 10 == 0 {
+        format!("{whole}.{}", hundredths / 10)
+    } else {
+        format!("{whole}.{hundredths:02}")
+    }
+}
+
 fn valid_network_name(value: &str) -> bool {
+    let value = value
+        .strip_prefix("container:")
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(value);
     (1..=128).contains(&value.len())
         && value
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-'))
+}
+
+fn valid_ipv4(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('.').collect();
+    parts.len() == 4
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part.len() <= 3
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && part.parse::<u8>().is_ok()
+                && (*part == "0" || !part.starts_with('0'))
+        })
+}
+
+fn valid_cidr(value: &str) -> bool {
+    let Some((ip, prefix)) = value.split_once('/') else {
+        return false;
+    };
+    if !valid_ipv4(ip) || prefix.is_empty() || prefix.len() > 2 || !prefix.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    prefix.parse::<u8>().is_ok_and(|bits| bits <= 32)
+}
+
+pub(crate) fn env_key_ok(value: &str) -> bool {
+    valid_env_key(value)
 }
 
 fn valid_env_key(value: &str) -> bool {
@@ -619,8 +805,9 @@ fn absolute_path(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        ContainerRunRequest, EndpointDraft, EndpointKind, EnvInput, MountInput, normalize,
-        normalize_run, parse_publish_list, split_command, valid_image_ref, valid_socket_path,
+        ContainerRunRequest, EndpointDraft, EndpointKind, EnvInput, MountInput, NetworkDraft,
+        format_cpu, normalize, normalize_network, normalize_run, parse_publish_list, split_command,
+        valid_image_ref, valid_socket_path,
     };
 
     fn draft(kind: EndpointKind) -> EndpointDraft {
@@ -714,6 +901,10 @@ mod tests {
             }],
             command: "nginx -g 'daemon off;'".into(),
             workdir: "/usr/share/nginx/html".into(),
+            memory_mb: 256,
+            cpu: "1.5".into(),
+            privileged: true,
+            gpu: false,
         })
         .unwrap();
         assert_eq!(run.name.as_deref(), Some("web"));
@@ -724,6 +915,50 @@ mod tests {
         assert!(!run.mounts[1].bind);
         assert_eq!(run.env, vec!["SITE=pixo".to_string()]);
         assert_eq!(run.command, vec!["nginx", "-g", "daemon off;"]);
+        assert_eq!(run.memory_bytes, 256 * 1024 * 1024);
+        assert_eq!(run.nano_cpus, 1_500_000_000);
+        assert!(run.privileged);
+        assert!(!run.gpu);
+    }
+
+    #[test]
+    fn limits_and_networks_reject_unusable_values() {
+        let mut request = ContainerRunRequest {
+            image: "nginx:latest".into(),
+            name: "web".into(),
+            restart: "no".into(),
+            network: "bridge".into(),
+            ports: String::new(),
+            mounts: Vec::new(),
+            env: Vec::new(),
+            command: String::new(),
+            workdir: String::new(),
+            memory_mb: 0,
+            cpu: "0.5".into(),
+            privileged: false,
+            gpu: true,
+        };
+        assert_eq!(normalize_run(request.clone()).unwrap().nano_cpus, 500_000_000);
+        request.cpu = "0.001".into();
+        assert!(normalize_run(request.clone()).is_err());
+        request.cpu = "1.5".into();
+        request.memory_mb = 2_000_000;
+        assert!(normalize_run(request).is_err());
+        assert!(normalize_network(NetworkDraft {
+            name: "bridge".into(),
+            subnet: String::new(),
+            gateway: String::new(),
+        })
+        .is_err());
+        let network = normalize_network(NetworkDraft {
+            name: "apps".into(),
+            subnet: "172.20.0.0/16".into(),
+            gateway: "172.20.0.1".into(),
+        })
+        .unwrap();
+        assert_eq!(network.subnet.as_deref(), Some("172.20.0.0/16"));
+        assert_eq!(format_cpu(2_500_000_000), "2.5");
+        assert_eq!(format_cpu(0), "");
     }
 
     #[test]
@@ -738,6 +973,10 @@ mod tests {
             env: Vec::new(),
             command: String::new(),
             workdir: String::new(),
+            memory_mb: 0,
+            cpu: String::new(),
+            privileged: false,
+            gpu: false,
         };
         assert_eq!(
             normalize_run(request.clone()).unwrap_err().code,
