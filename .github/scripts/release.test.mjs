@@ -143,14 +143,18 @@ test("release assets are named by system, architecture, and version", () => {
 test("plugin packages publish separately from the app", () => {
   const release = readFileSync(new URL("../workflows/release.yml", import.meta.url), "utf8");
   const plugins = readFileSync(new URL("../workflows/plugins.yml", import.meta.url), "utf8");
+  const publish = readFileSync(new URL("./publish-plugins.sh", import.meta.url), "utf8");
+  const copy = readFileSync(new URL("./copy-plugin-catalog.sh", import.meta.url), "utf8");
   assert.equal(release.includes("package-plugins.mjs pack"), false);
-  assert.match(release, /gh release download plugins/);
-  assert.match(release, /release-assets\/plugins\.json/);
+  assert.match(release, /copy-plugin-catalog\.sh release-assets/);
+  assert.match(copy, /gh release download plugins/);
+  assert.match(copy, /plugins\.json/);
   assert.match(plugins, /workflow_dispatch:/);
   assert.match(plugins, /cancel-in-progress:\s*false/);
   assert.match(plugins, /group:\s*plugin-release/);
-  assert.match(plugins, /--prerelease/);
-  assert.match(plugins, /--latest=false/);
-  assert.match(plugins, /Plugin packages for Pixo\./);
+  assert.match(plugins, /publish-plugins\.sh/);
+  assert.match(publish, /--prerelease/);
+  assert.match(publish, /--latest=false/);
+  assert.match(publish, /Plugin packages for Pixo\./);
   assert.doesNotMatch(plugins, /tags:/);
 });

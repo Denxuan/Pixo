@@ -160,10 +160,7 @@ jobs:
           set -euo pipefail
           version=$(node .github/scripts/release-version.mjs)
           node .github/scripts/release-assets.mjs expect --version "$version" --dir release-assets
-          if gh release view plugins >/dev/null 2>&1; then
-            gh release download plugins -p plugins.json -D release-assets
-            test -f release-assets/plugins.json
-          fi
+          bash .github/scripts/copy-plugin-catalog.sh release-assets
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite assets." >&2

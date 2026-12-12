@@ -101,47 +101,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLUGIN: ${{ inputs.plugin }}
-        run: |
-          set -euo pipefail
-          mkdir -p previous
-          : > asset-names.txt
-          if gh release view plugins >/dev/null 2>&1; then
-            gh release download plugins -p plugins.json -D previous
-            gh release view plugins --json assets --jq '.assets[].name' > asset-names.txt
-          fi
-          node .github/scripts/package-plugins.mjs release \
-            --repo "$GITHUB_REPOSITORY" \
-            --plugin "$PLUGIN" \
-            --previous previous/plugins.json \
-            --archives plugin-assets \
-            --assets asset-names.txt \
-            --out plugins.json \
-            --upload-list upload.txt \
-            --delete-list delete.txt
-          if ! gh release view plugins >/dev/null 2>&1; then
-            gh release create plugins --prerelease --latest=false --title "Pixo plugins" --notes "Plugin packages for Pixo."
-          else
-            gh release edit plugins --prerelease --latest=false --title "Pixo plugins"
-          fi
-          upload=(plugins.json)
-          while IFS= read -r name; do
-            [ -n "$name" ] || continue
-            upload+=("plugin-assets/$name")
-          done < upload.txt
-          gh release upload plugins --clobber "${upload[@]}"
-          while IFS= read -r name; do
-            [ -n "$name" ] || continue
-            gh release delete-asset plugins "$name" --yes
-          done < delete.txt
-          copy_err=$(mktemp)
-          if copy_json=$(gh release view --json isPrerelease,tagName 2>"$copy_err"); then
-            tag=$(printf '%s' "$copy_json" | jq -r 'select(.isPrerelease | not) | .tagName')
-            if [ -n "$tag" ] && [ "$tag" != "null" ]; then
-              gh release upload "$tag" plugins.json --clobber
-            fi
-          elif grep -q "release not found" "$copy_err"; then
-            :
-          else
-            cat "$copy_err" >&2
-            exit 1
-          fi
+        run: bash .github/scripts/publish-plugins.sh
