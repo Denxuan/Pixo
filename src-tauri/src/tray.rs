@@ -35,8 +35,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let paused = status.as_ref().is_some_and(|status| status.paused);
     let menu = build_menu(app, &labels)?;
     let icon = TrayIconBuilder::with_id("clipboard-status")
-        .icon(glyph_image(glyph_for(enabled, paused)))
-        .icon_as_template(cfg!(target_os = "macos"))
+        .icon_templated(glyph_image(glyph_for(enabled, paused)))
         .tooltip(tooltip_for(
             &labels,
             enabled,
@@ -464,10 +463,7 @@ fn refresh_now(app: &AppHandle) {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .clone();
-    let _ = host.icon.set_icon_with_as_template(
-        Some(glyph_image(glyph_for(status.enabled, status.paused))),
-        cfg!(target_os = "macos"),
-    );
+    let _ = host.icon.set_icon_templated(Some(glyph_image(glyph_for(status.enabled, status.paused))));
     let _ = host.icon.set_tooltip(Some(tooltip_for(
         &labels,
         status.enabled,
