@@ -78,8 +78,8 @@ pub(crate) fn ensure_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     } else {
         WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
             .title("pixo")
-            .inner_size(1100.0, 720.0)
-            .min_inner_size(860.0, 600.0)
+            .inner_size(1440.0, 900.0)
+            .min_inner_size(1100.0, 720.0)
             .background_color(window_canvas())
             .build()?
     };
