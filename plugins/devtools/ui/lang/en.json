@@ -18,6 +18,7 @@
           "uuid": "UUID generator",
           "password": "Password",
           "hmac": "HMAC",
+          "jwt": "JWT decoder",
           "regex": "Regular expression",
           "json": "JSON diff"
         },
@@ -81,6 +82,16 @@
           "hex": "Hex",
           "base64": "Base64"
         },
+        "jwt": {
+          "token": "JWT",
+          "timezone": "Time zone",
+          "header": "Header",
+          "payload": "Payload",
+          "signature": "Signature",
+          "exp": "Expiration",
+          "iat": "Issued at",
+          "nbf": "Not before"
+        },
         "regex": {
           "pattern": "Pattern",
           "text": "Test text",
@@ -111,6 +122,9 @@
           "key": "Key",
           "message": "Text to sign"
         },
+        "jwt": {
+          "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        },
         "regex": {
           "pattern": "\\d+",
           "text": "Order 12 and 8"
@@ -136,6 +150,7 @@
           "uuid": "Generate UUIDs in batches. Choose random v4 or time-ordered v7, then switch case or drop hyphens.",
           "password": "Generate random passwords from a length and character sets, including an option to skip lookalike characters.",
           "hmac": "Sign a message with a key. Supports SHA-1, SHA-256, SHA-384, and SHA-512, with hex and Base64 output.",
+          "jwt": "Paste a JWT to split the header and payload into formatted JSON, and turn exp, iat, and nbf into readable times. The signature is not verified.",
           "regex": "Test a pattern against text, highlight matches, and expand numbered and named groups. Flags: g, i, m, s, u, y.",
           "json": "Compare two JSON values field by field. Paths such as data.items[0].price list additions, removals, edits, and type changes."
         },
@@ -169,6 +184,16 @@
           "hint": "The key and message are UTF-8. The result updates as you type.",
           "needKey": "Enter a key to calculate.",
           "failed": "The calculation did not finish."
+        },
+        "jwt": {
+          "hint": "Only the header and payload are decoded. The signature is not verified, and the token stays on this computer.",
+          "empty": "Paste a JWT to split the header and payload.",
+          "invalid": "This is not a valid JWT.",
+          "tooLong": "The token is too long.",
+          "expired": "Expired",
+          "current": "Not expired",
+          "pending": "Not valid yet",
+          "unsigned": "No signature"
         },
         "regex": {
           "hint": "Enter a pattern to highlight matches.",

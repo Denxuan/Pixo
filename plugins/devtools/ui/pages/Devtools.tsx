@@ -5,6 +5,7 @@ import { devtoolsSetEnabled, devtoolsStatus, toDevtoolsError, type DevtoolsStatu
 import CronTool from "@plugins/devtools/ui/components/CronTool";
 import HmacTool from "@plugins/devtools/ui/components/HmacTool";
 import JsonDiffTool from "@plugins/devtools/ui/components/JsonDiffTool";
+import JwtTool from "@plugins/devtools/ui/components/JwtTool";
 import PasswordTool from "@plugins/devtools/ui/components/PasswordTool";
 import RegexTool from "@plugins/devtools/ui/components/RegexTool";
 import TimestampTool from "@plugins/devtools/ui/components/TimestampTool";
@@ -22,6 +23,7 @@ const PANES: Record<ToolId, () => ReactNode> = {
   uuid: UuidTool,
   password: PasswordTool,
   hmac: HmacTool,
+  jwt: JwtTool,
   regex: RegexTool,
   json: JsonDiffTool,
 };

@@ -14,4 +14,5 @@ export const KeyOutlined = icon("KeyOutlined");
 export const LockOutlined = icon("LockOutlined");
 export const NumberOutlined = icon("NumberOutlined");
 export const PoweroffOutlined = icon("PoweroffOutlined");
+export const SafetyCertificateOutlined = icon("SafetyCertificateOutlined");
 export const ScheduleOutlined = icon("ScheduleOutlined");

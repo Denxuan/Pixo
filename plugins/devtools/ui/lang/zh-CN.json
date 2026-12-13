@@ -18,6 +18,7 @@
           "uuid": "UUID 生成器",
           "password": "随机密码",
           "hmac": "HMAC",
+          "jwt": "JWT 解码器",
           "regex": "正则测试器",
           "json": "JSON 对比"
         },
@@ -81,6 +82,16 @@
           "hex": "十六进制",
           "base64": "Base64"
         },
+        "jwt": {
+          "token": "JWT",
+          "timezone": "时区",
+          "header": "Header",
+          "payload": "Payload",
+          "signature": "签名",
+          "exp": "过期时间",
+          "iat": "签发时间",
+          "nbf": "生效时间"
+        },
         "regex": {
           "pattern": "正则表达式",
           "text": "测试文本",
@@ -111,6 +122,9 @@
           "key": "密钥",
           "message": "要计算的文本"
         },
+        "jwt": {
+          "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        },
         "regex": {
           "pattern": "\\d+",
           "text": "订单 12 和 8"
@@ -136,6 +150,7 @@
           "uuid": "批量生成 UUID，支持 v4 随机与 v7 时间排序两种版本，可切换大小写或去掉连字符。",
           "password": "按长度和字符集生成随机密码，可选大小写、数字和符号，并能避开易混淆字符。",
           "hmac": "用密钥计算消息的 HMAC，支持 SHA-1、SHA-256、SHA-384 和 SHA-512，输出十六进制与 Base64。",
+          "jwt": "粘贴 JWT 即可拆解 Header、Payload 并美化 JSON，自动把 exp、iat、nbf 转成可读时间。不校验签名。",
           "regex": "输入正则和测试文本，实时高亮匹配，展开编号与命名捕获组，支持 g、i、m、s、u、y 标志。",
           "json": "按结构逐字段比较两份 JSON，用 data.items[0].price 这样的路径列出新增、删除、修改和类型变化。"
         },
@@ -169,6 +184,16 @@
           "hint": "密钥和消息按 UTF-8 计算。结果会随输入立即更新。",
           "needKey": "输入密钥后开始计算。",
           "failed": "这次计算没有完成。"
+        },
+        "jwt": {
+          "hint": "只解码 Header 和 Payload，不校验签名。令牌留在这台电脑上。",
+          "empty": "粘贴 JWT 后拆开 Header 和 Payload。",
+          "invalid": "这不是一段有效的 JWT。",
+          "tooLong": "令牌太长了。",
+          "expired": "已过期",
+          "current": "未过期",
+          "pending": "尚未生效",
+          "unsigned": "没有签名"
         },
         "regex": {
           "hint": "输入正则后会高亮匹配。",
