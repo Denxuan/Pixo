@@ -18,6 +18,8 @@ pub const API_VERSION: u32 = 1;
 pub const CATALOG_URL: &str = "https://github.com/Denxuan/Pixo/releases/download/plugins/plugins.json";
 pub const DOWNLOAD_PREFIX: &str = "https://github.com/Denxuan/Pixo/releases/download/";
 const MAX_BYTES: usize = 80 * 1024 * 1024;
+const RUNTIME_DIR: &str = ".runtime";
+static LIBRARY_SEQ: AtomicU64 = AtomicU64::new(1);
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(8);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const CATALOG_OK: Duration = Duration::from_secs(180);
@@ -633,6 +635,7 @@ fn remove_plugin(app: &AppHandle, id: &str) -> Result<(), String> {
     unload(app, id);
     let root = plugins_root(app)?;
     remove_direct_child(&root, id)?;
+    discard_tree(&root.join(RUNTIME_DIR).join(id));
     let data = app.path().app_data_dir().map_err(|_| "storage".to_string())?;
     remove_plugin_data(&data, id)?;
     let mut records = read_records(&root)?;
@@ -998,13 +1001,16 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
     let tray = package.tray;
     ensure_host(app);
     unload(app, id);
-    let library = unsafe { libloading::Library::new(dir.join(&package.main)) }.map_err(|_| "load".to_string())?;
-    let (start, call, free, stop) = unsafe {
-        let start = library.get::<StartFn>(b"pixo_plugin_start\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
-        let call = library.get::<CallFn>(b"pixo_plugin_call\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
-        let free = library.get::<FreeFn>(b"pixo_plugin_free\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
-        let stop = library.get::<StopFn>(b"pixo_plugin_stop\0").ok().map(|symbol| *symbol);
-        (start, call, free, stop)
+    let root = dir.parent().ok_or_else(|| "load".to_string())?;
+    // The installed file stays put so an update can replace it. The running image is a private copy:
+    // macOS keeps a library mapped after dlclose, and a second start of that same image fails.
+    let (library, load_path) = open_plugin_library(root, id, &dir.join(&package.main))?;
+    let (start, call, free, stop) = match unsafe { plugin_symbols(&library) } {
+        Ok(symbols) => symbols,
+        Err(error) => {
+            release_failed_library(library, &load_path);
+            return Err(error);
+        }
     };
     let mut link = Box::new(PluginLink {
         app: app.clone(),
@@ -1026,8 +1032,13 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
     let mut keep = LibraryKeep { stop: None, library, fns, link };
     let code = unsafe { start(keep.fns.as_ref()) };
     if code != 0 {
+        release_failed_keep(keep, &load_path);
         return Err("load".into());
     }
+    let Some(host) = app.try_state::<PluginHost>() else {
+        release_failed_keep(keep, &load_path);
+        return Err("load".into());
+    };
     keep.stop = stop;
     let events = keep.link.events.clone();
     let loaded = LoadedPlugin {
@@ -1039,11 +1050,154 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
         free,
         keep: Arc::new(keep),
     };
-    let Some(host) = app.try_state::<PluginHost>() else {
-        return Err("load".into());
-    };
     host.plugins.lock().unwrap_or_else(|error| error.into_inner()).push(loaded);
     Ok(())
+}
+
+unsafe fn plugin_symbols(library: &libloading::Library) -> Result<(StartFn, CallFn, FreeFn, Option<StopFn>), String> {
+    unsafe {
+        let start = library.get::<StartFn>(b"pixo_plugin_start\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
+        let call = library.get::<CallFn>(b"pixo_plugin_call\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
+        let free = library.get::<FreeFn>(b"pixo_plugin_free\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
+        let stop = library.get::<StopFn>(b"pixo_plugin_stop\0").ok().map(|symbol| *symbol);
+        Ok((start, call, free, stop))
+    }
+}
+
+fn release_failed_library(library: libloading::Library, load_path: &Path) {
+    drop(library);
+    if let Some(dir) = load_path.parent() {
+        discard_tree(dir);
+    }
+}
+
+fn release_failed_keep(keep: LibraryKeep, load_path: &Path) {
+    drop(keep);
+    if let Some(dir) = load_path.parent() {
+        discard_tree(dir);
+    }
+}
+
+/// Copy the plugin library to a fresh file and open that file.
+/// Opening the installed path again returns the image that is already running.
+fn open_plugin_library(root: &Path, id: &str, source: &Path) -> Result<(libloading::Library, PathBuf), String> {
+    let slot = stage_private_library(root, id, source)?;
+    let library = match unsafe { libloading::Library::new(&slot) } {
+        Ok(library) => library,
+        Err(_) => {
+            release_failed_library_path(&slot);
+            return Err("load".into());
+        }
+    };
+    if let Some(dir) = slot.parent() {
+        sweep_runtime_slots(root, id, dir);
+    }
+    Ok((library, slot))
+}
+
+fn release_failed_library_path(slot: &Path) {
+    if let Some(dir) = slot.parent() {
+        discard_tree(dir);
+    }
+}
+
+fn stage_private_library(root: &Path, id: &str, source: &Path) -> Result<PathBuf, String> {
+    let meta = fs::symlink_metadata(source).map_err(|_| "load".to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err("load".into());
+    }
+    let name = source.file_name().and_then(|item| item.to_str()).filter(|item| valid_file_name(item)).ok_or("load")?;
+    let seq = LIBRARY_SEQ.fetch_add(1, Ordering::Relaxed);
+    let slot = runtime_slot(root, id, seq)?;
+    let dest = slot.join(private_library_name(name, seq));
+    if fs::copy(source, &dest).is_err() {
+        discard_tree(&slot);
+        return Err("load".into());
+    }
+    #[cfg(target_os = "linux")]
+    if let Err(error) = retarget_loaded_name(&dest, name, seq) {
+        discard_tree(&slot);
+        return Err(error);
+    }
+    Ok(dest)
+}
+
+fn private_library_name(original: &str, seq: u64) -> String {
+    match original.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && !ext.contains('.') => format!("{stem}-{seq:x}.{ext}"),
+        _ => format!("{original}-{seq:x}"),
+    }
+}
+
+fn runtime_slot(root: &Path, id: &str, seq: u64) -> Result<PathBuf, String> {
+    if !valid_id(id) {
+        return Err("load".into());
+    }
+    let runtime = root.join(RUNTIME_DIR);
+    ensure_plain_dir(&runtime)?;
+    let plugin = runtime.join(id);
+    ensure_plain_dir(&plugin)?;
+    let slot = plugin.join(format!("{seq:x}"));
+    ensure_plain_dir(&slot)?;
+    Ok(slot)
+}
+
+fn ensure_plain_dir(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => Err("load".into()),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(path).map_err(|_| "load".to_string()),
+        Err(_) => Err("load".into()),
+    }
+}
+
+fn sweep_runtime_slots(root: &Path, id: &str, keep: &Path) {
+    if !valid_id(id) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root.join(RUNTIME_DIR).join(id)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.path() == keep {
+            continue;
+        }
+        discard_tree(&entry.path());
+    }
+}
+
+/// Give this copy its own SONAME so Linux does not hand back the library that is already loaded.
+#[cfg(target_os = "linux")]
+fn retarget_loaded_name(path: &Path, original: &str, seq: u64) -> Result<(), String> {
+    let mut bytes = fs::read(path).map_err(|_| "load".to_string())?;
+    if retarget_soname(&mut bytes, original, seq) {
+        fs::write(path, bytes).map_err(|_| "load".to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn retarget_soname(bytes: &mut [u8], original: &str, seq: u64) -> bool {
+    let old = original.as_bytes();
+    let stamp = format!("{seq:x}");
+    if old.is_empty() || stamp.len() > old.len() {
+        return false;
+    }
+    let mut next = old.to_vec();
+    next[..stamp.len()].copy_from_slice(stamp.as_bytes());
+    let mut found = false;
+    let mut index = 0;
+    while index + old.len() < bytes.len() {
+        let end = index + old.len();
+        let standalone = (index == 0 || bytes[index - 1] == 0) && bytes[end] == 0;
+        if standalone && &bytes[index..end] == old {
+            bytes[index..end].copy_from_slice(&next);
+            found = true;
+            index = end;
+        }
+        index += 1;
+    }
+    found
 }
 
 fn unload(app: &AppHandle, id: &str) {
@@ -2511,4 +2665,109 @@ mod tests {
         super::push_names(&mut names, &serde_json::json!({ "name": "nope" }));
         assert_eq!(names, ["build", "lab"]);
     }
+
+    #[test]
+    fn a_private_library_copy_lives_outside_the_plugin_directory() {
+        let root = std::env::temp_dir().join(format!("pixo-private-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let plugin = root.join("demo");
+        std::fs::create_dir_all(&plugin).unwrap();
+        let source = plugin.join("libdemo.dylib");
+        std::fs::write(&source, b"plugin-bytes").unwrap();
+        let first = super::stage_private_library(&root, "demo", &source).unwrap();
+        let second = super::stage_private_library(&root, "demo", &source).unwrap();
+        assert_ne!(first, second);
+        assert!(first.starts_with(root.join(".runtime").join("demo")));
+        assert!(!first.starts_with(&plugin));
+        assert_eq!(std::fs::read(&first).unwrap(), b"plugin-bytes");
+        assert_eq!(std::fs::read(&source).unwrap(), b"plugin-bytes");
+        super::sweep_runtime_slots(&root, "demo", second.parent().unwrap());
+        assert!(!first.parent().unwrap().exists());
+        assert!(second.is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_library_is_not_loaded_from_outside_the_plugin_directory() {
+        let root = std::env::temp_dir().join(format!("pixo-private-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let plugin = root.join("demo");
+        let outside = root.join("outside.dylib");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(&outside, b"outside").unwrap();
+        std::os::unix::fs::symlink(&outside, plugin.join("libdemo.dylib")).unwrap();
+        assert!(super::stage_private_library(&root, "demo", &plugin.join("libdemo.dylib")).is_err());
+        assert!(!root.join(".runtime").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_copied_library_name_does_not_keep_the_original_soname() {
+        let mut bytes = b"\0libpixo_brew.so\0other".to_vec();
+        assert!(super::retarget_soname(&mut bytes, "libpixo_brew.so", 1));
+        let mut expected = b"\0libpixo_brew.so\0other".to_vec();
+        expected[1] = b'1';
+        assert_eq!(bytes, expected);
+        assert!(!super::retarget_soname(&mut bytes, "missing.so", 2));
+    }
+
+    #[test]
+    fn a_second_private_copy_starts_while_the_first_image_is_still_loaded() {
+        let dylib = super::fixture_dylib();
+        let root = std::env::temp_dir().join(format!("pixo-reload-image-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let plugin = root.join("demo");
+        std::fs::create_dir_all(&plugin).unwrap();
+        let main = plugin.join(dylib.file_name().unwrap());
+        std::fs::copy(&dylib, &main).unwrap();
+        unsafe {
+            let direct = libloading::Library::new(&main).unwrap();
+            let again = libloading::Library::new(&main).unwrap();
+            type Start = unsafe extern "C" fn() -> i32;
+            let first: libloading::Symbol<Start> = direct.get(b"pixo_plugin_start\0").unwrap();
+            let second: libloading::Symbol<Start> = again.get(b"pixo_plugin_start\0").unwrap();
+            assert_eq!(first(), 0);
+            assert_eq!(second(), 1);
+            let loaded = super::open_plugin_library(&root, "demo", &main).unwrap();
+            let third: libloading::Symbol<Start> = loaded.0.get(b"pixo_plugin_start\0").unwrap();
+            assert_eq!(third(), 0);
+            let updated = super::open_plugin_library(&root, "demo", &main).unwrap();
+            let fourth: libloading::Symbol<Start> = updated.0.get(b"pixo_plugin_start\0").unwrap();
+            assert_eq!(fourth(), 0);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+fn fixture_dylib() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("pixo-plugin-image-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let name = if cfg!(windows) {
+        "demo.dll"
+    } else if cfg!(target_os = "macos") {
+        "libdemo.dylib"
+    } else {
+        "libdemo.so"
+    };
+    let out = dir.join(name);
+    if out.is_file() {
+        return out;
+    }
+    let src = dir.join("start.rs");
+    std::fs::write(
+        &src,
+        "use std::sync::OnceLock;\nstatic STARTED: OnceLock<()> = OnceLock::new();\n#[no_mangle]\npub extern \"C\" fn pixo_plugin_start() -> i32 {\n    if STARTED.set(()).is_ok() { 0 } else { 1 }\n}\n",
+    )
+    .unwrap();
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let status = std::process::Command::new(rustc)
+        .args(["--crate-type", "cdylib", "--edition", "2021", "-o"])
+        .arg(&out)
+        .arg(&src)
+        .status()
+        .expect("rustc");
+    assert!(status.success());
+    out
 }
