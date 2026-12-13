@@ -123,6 +123,16 @@ test("release assets are named by system, architecture, and version", () => {
     writeFileSync(join(universal, "pixo_0.1.36_universal.dmg"), "dmg");
     assert.throws(() => collectReleaseAssets({ system: "macos", arch: "arm64", version: "0.1.36", bundle: universal, out: join(universal, "out") }), /Unrecognized bundle files: pixo_0\.1\.36_universal\.dmg/);
 
+    const tools = join(root, "tools");
+    mkdirSync(join(tools, "appimage"), { recursive: true });
+    writeFileSync(join(tools, "appimage", "pixo_0.1.36_amd64.deb"), "deb");
+    writeFileSync(join(tools, "appimage", "pixo_0.1.36_amd64.AppImage"), "image");
+    writeFileSync(join(tools, "appimage", "linuxdeploy-07333c6-x86_64.AppImage"), "tool");
+    writeFileSync(join(tools, "appimage", "linuxdeploy-07333c6-aarch64.AppImage"), "tool");
+    writeFileSync(join(tools, "appimage", "linuxdeploy-plugin-appimage.AppImage"), "tool");
+    const toolNames = collectReleaseAssets({ system: "linux", arch: "amd64", version: "0.1.36", bundle: tools, out: join(tools, "out") });
+    assert.deepEqual(toolNames, ["pixo-linux-amd64-0.1.36.AppImage", "pixo-linux-amd64-0.1.36.deb"]);
+
     const unknown = join(root, "unknown");
     mkdirSync(unknown);
     writeFileSync(join(unknown, "pixo_0.1.36_riscv64.AppImage"), "image");

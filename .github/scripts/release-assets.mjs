@@ -52,6 +52,10 @@ export function parseBundleFilename(filename) {
   return null;
 }
 
+function isBundlerTool(filename) {
+  return /^linuxdeploy(?:-.+)?\.AppImage$/i.test(filename);
+}
+
 function walk(dir) {
   const found = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -74,6 +78,7 @@ export function collectReleaseAssets({ system, arch, version, bundle, out }) {
     const filename = basename(path);
     const parsed = parseBundleFilename(filename);
     if (!parsed) {
+      if (isBundlerTool(filename)) continue;
       if (/\.(deb|AppImage|exe|msi|dmg)$/.test(filename)) unrecognized.push(filename);
       continue;
     }
