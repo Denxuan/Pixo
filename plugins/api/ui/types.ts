@@ -1,4 +1,16 @@
-export type Field = { enabled: boolean; name: string; value: string };
+export type Field = {
+  enabled: boolean;
+  name: string;
+  value: string;
+  description: string;
+  required: boolean;
+  type: string;
+};
+
+export type ResponseExample = { status: number; contentType: string; body: string };
+
+export const API_STATUSES = ["developing", "done", "deprecated"] as const;
+export const FIELD_TYPES = ["string", "integer", "number", "boolean", "array", "object"] as const;
 
 export type Part =
   | { kind: "text"; enabled: boolean; name: string; value: string }
@@ -23,11 +35,18 @@ export type HttpRequest = {
   url: string;
   query: Field[];
   headers: Field[];
+  path: Field[];
+  cookies: Field[];
   body: Body;
   auth: Auth;
   timeoutSeconds: number;
   followRedirects: boolean;
   insecureTls: boolean;
+  description: string;
+  status: (typeof API_STATUSES)[number];
+  example: ResponseExample | null;
+  preScript: string;
+  postScript: string;
 };
 
 export type GrpcRequest = {
@@ -43,17 +62,34 @@ export type GrpcRequest = {
   timeoutSeconds: number;
 };
 
+export type RequestProtocol = "http" | "sse" | "websocket" | "socketio" | "grpc";
+
 export type Document = {
-  protocol: "http" | "grpc";
+  protocol: RequestProtocol;
   http?: HttpRequest;
   grpc?: GrpcRequest;
 };
 
 export type Variable = { name: string; secret: boolean; value: string };
 
+export type JarCookie = { enabled: boolean; name: string; value: string; domain: string; path: string };
+
+export type Globals = {
+  headers: Field[];
+  query: Field[];
+  body: Field[];
+  cookies: Field[];
+  auth: Auth;
+  authSecret: string;
+  preScript: string;
+  postScript: string;
+  jar: JarCookie[];
+  variables: Variable[];
+};
+
 export type FolderNode = { id: number; parentId: number | null; name: string; sort: number };
 
-export type RequestNode = { id: number; folderId: number | null; name: string; protocol: string; sort: number };
+export type RequestNode = { id: number; folderId: number | null; name: string; protocol: string; method: string; sort: number };
 
 export type Collection = {
   id: number;
@@ -64,7 +100,7 @@ export type Collection = {
   requests: RequestNode[];
 };
 
-export type Environment = { id: number; name: string; sort: number; variables: Variable[] };
+export type Environment = { id: number; name: string; sort: number; baseUrl: string; variables: Variable[] };
 
 export type Environments = { activeId: number | null; environments: Environment[] };
 
@@ -123,6 +159,7 @@ export type ExchangeResult = {
   contentType?: string;
   headers?: Field[];
   bodyPreview?: string;
+  request?: unknown;
   grpcStatus?: number;
   grpcMessage?: string;
   messages?: number;
@@ -147,6 +184,11 @@ export type ExchangeEvent = {
   bodyKind?: string;
   code?: string;
   params?: Record<string, unknown>;
+  direction?: string;
+  event?: string;
+  data?: string;
+  id?: string;
+  binary?: boolean;
 };
 
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;

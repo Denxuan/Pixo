@@ -1,7 +1,7 @@
 import type { ApiSettings, Auth, Body, Document, Draft, Field, FolderNode, GrpcRequest, HttpRequest, Part, RequestNode } from "@plugins/api/ui/types";
 
 export function blankField(): Field {
-  return { enabled: true, name: "", value: "" };
+  return { enabled: true, name: "", value: "", description: "", required: false, type: "string" };
 }
 
 export function blankHttp(settings: Pick<ApiSettings, "timeoutSeconds" | "followRedirects">): HttpRequest {
@@ -10,11 +10,18 @@ export function blankHttp(settings: Pick<ApiSettings, "timeoutSeconds" | "follow
     url: "",
     query: [],
     headers: [],
+    path: [],
+    cookies: [],
     body: { kind: "none" },
     auth: { kind: "none" },
     timeoutSeconds: settings.timeoutSeconds,
     followRedirects: settings.followRedirects,
     insecureTls: false,
+    description: "",
+    status: "developing",
+    example: null,
+    preScript: "",
+    postScript: "",
   };
 }
 
@@ -35,6 +42,13 @@ export function blankGrpc(settings: Pick<ApiSettings, "timeoutSeconds">): GrpcRe
 
 export function httpDocument(settings: Pick<ApiSettings, "timeoutSeconds" | "followRedirects">): Document {
   return { protocol: "http", http: blankHttp(settings) };
+}
+
+export function streamDocument(protocol: "sse" | "websocket" | "socketio", settings: Pick<ApiSettings, "timeoutSeconds" | "followRedirects">): Document {
+  const http = blankHttp(settings);
+  http.method = "GET";
+  if (protocol === "websocket" || protocol === "socketio") http.followRedirects = false;
+  return { protocol, http };
 }
 
 export function grpcDocument(settings: Pick<ApiSettings, "timeoutSeconds" | "followRedirects">): Document {
@@ -86,11 +100,11 @@ export function folderPath(folders: FolderNode[], id: number): string {
 export function normalizeDocument(value: unknown, settings: Pick<ApiSettings, "timeoutSeconds" | "followRedirects">): Document | null {
   const record = asRecord(value);
   if (!record) return null;
-  const protocol = record.protocol === "grpc" ? "grpc" : record.protocol === "http" ? "http" : null;
+  const protocol = record.protocol === "grpc" || record.protocol === "http" || record.protocol === "sse" || record.protocol === "websocket" || record.protocol === "socketio" ? record.protocol : null;
   if (!protocol) return null;
   const http = normalizeHttp(record.http, settings);
   const grpc = normalizeGrpc(record.grpc, settings);
-  if (protocol === "http" && !http) return null;
+  if (protocol !== "grpc" && !http) return null;
   if (protocol === "grpc" && !grpc) return null;
   return { protocol, http: http ?? undefined, grpc: grpc ?? undefined };
 }
@@ -104,11 +118,18 @@ function normalizeHttp(value: unknown, settings: Pick<ApiSettings, "timeoutSecon
     url: text(record.url, ""),
     query: fields(record.query),
     headers: fields(record.headers),
+    path: fields(record.path),
+    cookies: fields(record.cookies),
     body: body(record.body),
     auth: auth(record.auth),
     timeoutSeconds: numberIn(record.timeoutSeconds, 1, 600, fallback.timeoutSeconds),
     followRedirects: record.followRedirects !== false,
     insecureTls: record.insecureTls === true,
+    description: text(record.description, ""),
+    status: record.status === "done" || record.status === "deprecated" ? record.status : "developing",
+    example: example(record.example),
+    preScript: text(record.preScript, ""),
+    postScript: text(record.postScript, ""),
   };
 }
 
@@ -164,6 +185,9 @@ function fields(value: unknown): Field[] {
       enabled: record?.enabled !== false,
       name: text(record?.name, ""),
       value: text(record?.value, ""),
+      description: text(record?.description, ""),
+      required: record?.required === true,
+      type: fieldType(record?.type),
     };
   });
 }
@@ -177,6 +201,22 @@ function parts(value: unknown): Part[] {
     }
     return { kind: "text", enabled: record?.enabled !== false, name: text(record?.name, ""), value: text(record?.value, "") };
   });
+}
+
+function example(value: unknown): HttpRequest["example"] {
+  const record = asRecord(value);
+  if (!record) return null;
+  const body = text(record.body, "").slice(0, 65536);
+  if (!body && typeof record.status !== "number") return null;
+  return {
+    status: numberIn(record.status, 0, 999, 0),
+    contentType: text(record.contentType, ""),
+    body,
+  };
+}
+
+function fieldType(value: unknown): string {
+  return value === "integer" || value === "number" || value === "boolean" || value === "array" || value === "object" ? value : "string";
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

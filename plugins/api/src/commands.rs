@@ -32,9 +32,11 @@ pub fn dispatch(command: &str, payload: &Value) -> Result<Value, ApiError> {
         "api.request_duplicate" => app.request_duplicate(need_i64(payload, "id")?, text(payload, "name")),
         "api.reorder" => app.reorder(text(payload, "kind"), opt_i64(payload, "collectionId"), opt_i64(payload, "parentId"), &id_list(payload, "ids")),
         "api.environments" => app.environments(),
-        "api.environment_save" => app.environment_save(opt_i64(payload, "id"), text(payload, "name")),
+        "api.environment_save" => app.environment_save(opt_i64(payload, "id"), text(payload, "name"), text(payload, "baseUrl")),
         "api.environment_delete" => app.environment_delete(need_i64(payload, "id")?),
         "api.environment_activate" => app.environment_activate(opt_i64(payload, "id")),
+        "api.globals_get" => app.globals_get(),
+        "api.globals_save" => app.globals_save(payload),
         "api.variable_save" => app.variable_save(text(payload, "scope"), need_i64(payload, "ownerId")?, text(payload, "name"), text(payload, "value"), flag(payload, "secret")),
         "api.variable_delete" => app.variable_delete(text(payload, "scope"), need_i64(payload, "ownerId")?, text(payload, "name")),
         "api.exchange_send" => {
@@ -42,6 +44,7 @@ pub fn dispatch(command: &str, payload: &Value) -> Result<Value, ApiError> {
             app.exchange_send(send)
         }
         "api.exchange_cancel" => app.exchange_cancel(need_u64(payload, "exchangeId")?),
+        "api.exchange_frame" => app.exchange_frame(need_u64(payload, "exchangeId")?, text(payload, "text")),
         "api.history" => app.history(),
         "api.history_delete" => app.history_delete(need_i64(payload, "id")?),
         "api.history_clear" => app.history_clear(),
@@ -52,6 +55,7 @@ pub fn dispatch(command: &str, payload: &Value) -> Result<Value, ApiError> {
         "api.export_collection" => app.export_collection(need_i64(payload, "collectionId")?, text(payload, "title"), text(payload, "fileName")),
         "api.import_collection" => app.import_collection(text(payload, "title")),
         "api.save_body" => app.save_body(need_i64(payload, "historyId")?, text(payload, "title"), text(payload, "fileName")),
+        "api.pick_file" => app.pick_file(text(payload, "title")),
         "api.settings_get" => app.settings_get(),
         "api.settings_set" => app.settings_set(opt_u64(payload, "timeoutSeconds"), opt_bool(payload, "followRedirects"), opt_text(payload, "ca"), text(payload, "title")),
         _ => Err(ApiError::new("unknown")),

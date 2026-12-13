@@ -10,7 +10,7 @@ use super::error::ApiError;
 use super::grpc_call::{self, GrpcOutcome};
 use super::host;
 use super::http_call::{self, HttpOutcome};
-use super::model::{Document, SecretInput, SendPayload, timeout_ok};
+use super::model::{Auth, Document, Field, Globals, HttpRequest, SecretInput, SendPayload, timeout_ok};
 use super::prepare::{self, PreparedGrpc, PreparedHttp};
 use super::proto;
 use super::secret::{self, SecretStore};
@@ -22,6 +22,7 @@ static NEXT_EXCHANGE: AtomicU64 = AtomicU64::new(1);
 struct Inflight {
     id: u64,
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
+    outbound: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 }
 
 struct Inner {
@@ -200,10 +201,10 @@ impl App {
         Ok(value)
     }
 
-    pub fn environment_save(&self, id: Option<i64>, name: &str) -> Result<serde_json::Value, ApiError> {
+    pub fn environment_save(&self, id: Option<i64>, name: &str, base_url: &str) -> Result<serde_json::Value, ApiError> {
         self.ensure()?;
-        let id = self.store().save_environment(id, name.trim())?;
-        Ok(serde_json::json!({ "id": id, "name": name.trim() }))
+        let id = self.store().save_environment(id, name.trim(), base_url.trim())?;
+        Ok(serde_json::json!({ "id": id, "name": name.trim(), "baseUrl": base_url.trim() }))
     }
 
     pub fn environment_delete(&self, id: i64) -> Result<serde_json::Value, ApiError> {
@@ -219,6 +220,49 @@ impl App {
         self.ensure()?;
         self.store().activate_environment(id)?;
         Ok(serde_json::json!({ "id": id }))
+    }
+
+    pub fn globals_get(&self) -> Result<serde_json::Value, ApiError> {
+        self.ensure()?;
+        let globals = self.store().globals()?;
+        let mut value = serde_json::to_value(&globals).map_err(|_| ApiError::invalid())?;
+        let secret = self.secrets().get(&secret::global_auth())?.unwrap_or_default();
+        value["authSecret"] = serde_json::json!(secret);
+        let rows = self.store().variables("global", 0)?;
+        let mut variables = rows
+            .iter()
+            .map(|row| {
+                serde_json::json!({
+                    "name": row.name,
+                    "secret": row.secret,
+                    "value": if row.secret { String::new() } else { row.value.clone() },
+                })
+            })
+            .collect::<Vec<_>>();
+        self.fill_secrets(&mut variables, "global", 0);
+        value["variables"] = serde_json::json!(variables);
+        Ok(value)
+    }
+
+    pub fn globals_save(&self, payload: &serde_json::Value) -> Result<serde_json::Value, ApiError> {
+        self.ensure()?;
+        let globals: Globals = serde_json::from_value(payload.clone()).map_err(|_| ApiError::invalid())?;
+        validate_globals(&globals)?;
+        let secret = payload.get("authSecret").and_then(|value| value.as_str()).unwrap_or("");
+        if secret.len() > super::model::SECRET_MAX {
+            return Err(ApiError::invalid());
+        }
+        let account = secret::global_auth();
+        if globals.auth.needs_secret() && !secret.is_empty() {
+            if !self.secrets().available() {
+                return Err(ApiError::new("keychain_unavailable"));
+            }
+            self.secrets().set(&account, secret)?;
+        } else {
+            self.forget(&account)?;
+        }
+        self.store().save_globals(&globals)?;
+        Ok(serde_json::json!({}))
     }
 
     pub fn variable_save(&self, scope: &str, owner: i64, name: &str, value: &str, secret: bool) -> Result<serde_json::Value, ApiError> {
@@ -251,25 +295,52 @@ impl App {
 
     pub fn exchange_send(&self, payload: SendPayload) -> Result<serde_json::Value, ApiError> {
         self.ensure()?;
-        let (exchange_id, cancel) = self.begin()?;
+        let plan = self.plan(&payload)?;
+        let (exchange_id, cancel, outbound) = self.begin()?;
         let _finish = Finish(Arc::clone(&self.inner));
         host::event(payload.events, &serde_json::json!({ "kind": "started", "exchangeId": exchange_id }));
-        let plan = match self.plan(&payload) {
-            Ok(plan) => plan,
-            Err(error) => return Err(error),
-        };
         let ca = self.ca_bytes()?;
         let runtime = &self.inner.runtime;
         match plan {
             Plan::Http { prepared, redacted, title } => {
+                drop(outbound);
                 let result = runtime.block_on(http_call::execute(prepared, payload.events, payload.output, ca, cancel));
                 self.finish_http(result, redacted, &title, payload.events)
             }
+            Plan::Sse { prepared, redacted, title } => {
+                drop(outbound);
+                let result = runtime.block_on(super::sse::execute(prepared, payload.events, ca, cancel));
+                self.finish_http(result, redacted, &title, payload.events)
+            }
+            Plan::WebSocket { prepared, redacted, title } => {
+                let result = runtime.block_on(super::ws_call::execute(prepared, ca, payload.events, outbound, cancel));
+                self.finish_http(result, redacted, &title, payload.events)
+            }
+            Plan::SocketIo { prepared, namespace, redacted, title } => {
+                let result = runtime.block_on(super::socketio::execute(prepared, namespace, ca, payload.events, outbound, cancel));
+                self.finish_http(result, redacted, &title, payload.events)
+            }
             Plan::Grpc { prepared, redacted, title, output, request, server } => {
+                drop(outbound);
                 let result = runtime.block_on(grpc_call::execute(prepared, output, request, server, payload.events, ca, cancel));
                 self.finish_grpc(result, redacted, &title, payload.events)
             }
         }
+    }
+
+    pub fn exchange_frame(&self, id: u64, text: &str) -> Result<serde_json::Value, ApiError> {
+        self.ensure()?;
+        if text.is_empty() || text.len() > 64 * 1024 {
+            return Err(ApiError::invalid());
+        }
+        let slot = self.inner.inflight.lock().unwrap_or_else(|error| error.into_inner());
+        let Some(item) = slot.as_ref() else { return Err(ApiError::new("not_found")) };
+        if item.id != id {
+            return Err(ApiError::new("not_found"));
+        }
+        let Some(sender) = item.outbound.as_ref() else { return Err(ApiError::new("not_found")) };
+        sender.send(text.to_string()).map_err(|_| ApiError::new("not_found"))?;
+        Ok(serde_json::json!({}))
     }
 
     pub fn exchange_cancel(&self, id: u64) -> Result<serde_json::Value, ApiError> {
@@ -363,6 +434,11 @@ impl App {
         Ok(serde_json::json!({ "id": id, "path": path }))
     }
 
+    pub fn pick_file(&self, title: &str) -> Result<serde_json::Value, ApiError> {
+        self.ensure()?;
+        Ok(serde_json::json!({ "path": host::pick_file(title)? }))
+    }
+
     pub fn save_body(&self, id: i64, title: &str, file_name: &str) -> Result<serde_json::Value, ApiError> {
         self.ensure()?;
         let source = self.store().body_file(id)?;
@@ -435,14 +511,45 @@ impl App {
             payload.title.trim().to_string()
         };
         match payload.document.protocol.as_str() {
-            "http" => {
-                let http = payload.document.http.clone().ok_or_else(ApiError::invalid)?;
-                let (mut prepared, redacted_http) = prepare::prepare_http(&http, &vars, &auth_secret)?;
+            "http" | "sse" => {
+                let protocol = payload.document.protocol.clone();
+                let mut http = payload.document.http.clone().ok_or_else(ApiError::invalid)?;
+                let base_url = self.store().active_base_url()?;
+                let auth_secret = self.apply_globals(&mut http, &vars, &base_url, &auth_secret)?;
+                let (mut prepared, mut redacted_http) = prepare::prepare_http(&http, &vars, &auth_secret, &base_url)?;
+                if protocol == "sse" && !prepared.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("accept")) {
+                    prepared.headers.push(("Accept".to_string(), "text/event-stream".to_string()));
+                    redacted_http.headers.push(Field {
+                        name: "Accept".to_string(),
+                        value: "text/event-stream".to_string(),
+                        ..Field::default()
+                    });
+                }
                 if let Some(content_type) = http_call::content_type_for(&http) {
                     prepared.headers.push(("content-type".to_string(), content_type));
                 }
-                let redacted = Document { protocol: "http".to_string(), http: Some(redacted_http), grpc: None };
-                Ok(Plan::Http { prepared, redacted, title })
+                let redacted = Document { protocol: protocol.clone(), http: Some(redacted_http), grpc: None };
+                if protocol == "sse" {
+                    Ok(Plan::Sse { prepared, redacted, title })
+                } else {
+                    Ok(Plan::Http { prepared, redacted, title })
+                }
+            }
+            "websocket" => {
+                let mut http = payload.document.http.clone().ok_or_else(ApiError::invalid)?;
+                let base_url = self.store().active_base_url()?;
+                let auth_secret = self.apply_globals(&mut http, &vars, &base_url, &auth_secret)?;
+                let (prepared, redacted_http) = prepare::prepare_websocket(&http, &vars, &auth_secret, &base_url)?;
+                let redacted = Document { protocol: "websocket".to_string(), http: Some(redacted_http), grpc: None };
+                Ok(Plan::WebSocket { prepared, redacted, title })
+            }
+            "socketio" => {
+                let mut http = payload.document.http.clone().ok_or_else(ApiError::invalid)?;
+                let base_url = self.store().active_base_url()?;
+                let auth_secret = self.apply_globals(&mut http, &vars, &base_url, &auth_secret)?;
+                let (prepared, redacted_http, namespace) = prepare::prepare_socketio(&http, &vars, &auth_secret, &base_url)?;
+                let redacted = Document { protocol: "socketio".to_string(), http: Some(redacted_http), grpc: None };
+                Ok(Plan::SocketIo { prepared, namespace, redacted, title })
             }
             "grpc" => {
                 let grpc = payload.document.grpc.clone().ok_or_else(ApiError::invalid)?;
@@ -480,17 +587,18 @@ impl App {
                     "contentType": outcome.content_type,
                     "headers": http_call::history_headers(&outcome.headers),
                 });
-                let history_id = self.store().insert_history("http", title, &serde_json::to_string(&redacted).unwrap_or_else(|_| "{}".to_string()), &summary.to_string(), None, Some(&outcome.body))?;
+                let history_id = self.store().insert_history(&redacted.protocol, title, &serde_json::to_string(&redacted).unwrap_or_else(|_| "{}".to_string()), &summary.to_string(), None, Some(&outcome.body))?;
                 host::event(events, &serde_json::json!({ "kind": "done", "timeMs": outcome.time_ms, "size": outcome.size, "truncated": outcome.truncated, "bodyKind": outcome.body_kind }));
                 let mut value = summary;
                 value["historyId"] = serde_json::json!(history_id);
-                value["protocol"] = serde_json::json!("http");
+                value["protocol"] = serde_json::json!(redacted.protocol);
                 value["headers"] = serde_json::json!(outcome.headers);
                 value["bodyPreview"] = serde_json::json!(http_call::preview(&outcome.body, &outcome.body_kind));
+                value["request"] = serde_json::to_value(&redacted).unwrap_or(serde_json::Value::Null);
                 Ok(value)
             }
             Err(error) => {
-                self.record_failure("http", title, &redacted, &error);
+                self.record_failure(&redacted.protocol, title, &redacted, &error);
                 host::event(events, &serde_json::json!({ "kind": "error", "code": error.code, "params": error.params }));
                 Err(error)
             }
@@ -523,6 +631,7 @@ impl App {
                     "messages": outcome.messages.len(),
                     "truncated": outcome.truncated,
                     "preview": grpc_call::preview(&outcome.messages),
+                    "request": redacted,
                 }))
             }
             Err(error) => {
@@ -539,12 +648,22 @@ impl App {
         let _ = self.store().insert_history(protocol, title, &request, &summary, Some(error.code), None);
     }
 
+    fn apply_globals(&self, http: &mut HttpRequest, vars: &BTreeMap<String, Binding>, base_url: &str, request_secret: &str) -> Result<String, ApiError> {
+        let globals = self.store().globals()?;
+        let global_secret = self.secrets().get(&secret::global_auth())?.unwrap_or_default();
+        let raw = super::vars::apply(&http.url, vars, false)?;
+        let absolute = prepare::join_base(base_url, &raw).unwrap_or(raw);
+        Ok(prepare::merge_globals(http, &globals, request_secret, &global_secret, &absolute))
+    }
+
     fn bindings(&self, collection_id: Option<i64>, secrets: &SecretInput) -> Result<BTreeMap<String, Binding>, ApiError> {
         let mut map = BTreeMap::new();
+        self.load_scope("global", 0, &mut map)?;
         if let Some(id) = collection_id {
             self.load_scope("collection", id, &mut map)?;
         }
-        if let Some(id) = self.store().active_environment()? {
+        let environment_id = self.store().active_environment()?;
+        if let Some(id) = environment_id {
             self.load_scope("environment", id, &mut map)?;
         }
         for (name, value) in &secrets.variables {
@@ -629,15 +748,16 @@ impl App {
         std::fs::read(path).map(Some).map_err(|_| ApiError::new("storage"))
     }
 
-    fn begin(&self) -> Result<(u64, tokio::sync::oneshot::Receiver<()>), ApiError> {
+    fn begin(&self) -> Result<(u64, tokio::sync::oneshot::Receiver<()>, tokio::sync::mpsc::UnboundedReceiver<String>), ApiError> {
         let mut slot = self.inner.inflight.lock().unwrap_or_else(|error| error.into_inner());
         if slot.is_some() {
             return Err(ApiError::new("busy"));
         }
         let id = NEXT_EXCHANGE.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        *slot = Some(Inflight { id, cancel: Some(sender) });
-        Ok((id, receiver))
+        let (outbound, incoming) = tokio::sync::mpsc::unbounded_channel();
+        *slot = Some(Inflight { id, cancel: Some(sender), outbound: Some(outbound) });
+        Ok((id, receiver, incoming))
     }
 
     fn cancel_current(&self) {
@@ -676,6 +796,22 @@ enum Plan {
         redacted: Document,
         title: String,
     },
+    Sse {
+        prepared: PreparedHttp,
+        redacted: Document,
+        title: String,
+    },
+    WebSocket {
+        prepared: PreparedHttp,
+        redacted: Document,
+        title: String,
+    },
+    SocketIo {
+        prepared: PreparedHttp,
+        namespace: String,
+        redacted: Document,
+        title: String,
+    },
     Grpc {
         prepared: PreparedGrpc,
         redacted: Document,
@@ -688,7 +824,7 @@ enum Plan {
 
 fn document_needs_secret(document: &Document) -> bool {
     match document.protocol.as_str() {
-        "http" => document.http.as_ref().is_some_and(|http| http.auth.needs_secret()),
+        "http" | "sse" | "websocket" | "socketio" => document.http.as_ref().is_some_and(|http| http.auth.needs_secret()),
         "grpc" => document.grpc.as_ref().is_some_and(|grpc| grpc.auth.needs_secret()),
         _ => false,
     }
@@ -698,8 +834,49 @@ fn variable_account(scope: &str, owner: i64, name: &str) -> Result<String, ApiEr
     match scope {
         "collection" => Ok(secret::collection_var(owner, name)),
         "environment" => Ok(secret::env_var(owner, name)),
+        "global" if owner == 0 => Ok(secret::global_var(name)),
         _ => Err(ApiError::invalid()),
     }
+}
+
+fn validate_globals(globals: &Globals) -> Result<(), ApiError> {
+    super::check::check_headers(&globals.headers)?;
+    super::check::check_pairs(&globals.query, false)?;
+    super::check::check_pairs(&globals.body, false)?;
+    super::check::check_pairs(&globals.cookies, false)?;
+    cookie_text_ok(&globals.cookies)?;
+    if globals.jar.len() > 200 || globals.pre_script.len() > 64 * 1024 || globals.post_script.len() > 64 * 1024 {
+        return Err(ApiError::invalid());
+    }
+    for cookie in &globals.jar {
+        if cookie.name.len() > super::model::MAX_HEADER_NAME
+            || cookie.value.len() > super::model::MAX_HEADER_VALUE
+            || cookie.domain.len() > 253
+            || cookie.path.len() > 512
+        {
+            return Err(ApiError::invalid());
+        }
+        if cookie.name.contains(';') || cookie.name.contains('=') || cookie.value.contains(';') || cookie.domain.chars().any(char::is_whitespace) {
+            return Err(ApiError::invalid());
+        }
+    }
+    match &globals.auth {
+        Auth::Basic { username } if username.len() > super::model::MAX_NAME => Err(ApiError::invalid()),
+        Auth::Apikey { location, name } if (location != "header" && location != "query") || name.len() > super::model::MAX_HEADER_NAME => Err(ApiError::invalid()),
+        _ => Ok(()),
+    }
+}
+
+fn cookie_text_ok(fields: &[super::model::Field]) -> Result<(), ApiError> {
+    for field in fields {
+        if !field.enabled || field.name.is_empty() {
+            continue;
+        }
+        if field.name.contains(';') || field.name.contains('=') || field.value.contains(';') {
+            return Err(ApiError::invalid());
+        }
+    }
+    Ok(())
 }
 
 fn list_proto(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), ApiError> {
@@ -754,11 +931,18 @@ mod tests {
                     url: url.to_string(),
                     query: Vec::new(),
                     headers: Vec::new(),
+                    path: Vec::new(),
+                    cookies: Vec::new(),
                     body: Body::None,
                     auth: Auth::None,
                     timeout_seconds: 2,
                     follow_redirects: true,
                     insecure_tls: false,
+                    description: String::new(),
+                    status: "developing".to_string(),
+                    example: None,
+                    pre_script: String::new(),
+                    post_script: String::new(),
                 }),
                 grpc: None,
             },
@@ -826,6 +1010,32 @@ mod tests {
         assert_eq!(summary["status"], 200);
         let history = app.history().unwrap();
         assert_eq!(history.as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn send_with_an_active_environment_returns() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut buf);
+            let body = b"ok";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+            let _ = std::io::Write::write_all(&mut stream, body);
+        });
+        let (dir, app) = scratch_app();
+        let id = app.environment_save(None, "dev", &format!("http://{addr}")).unwrap()["id"].as_i64().unwrap();
+        app.environment_activate(Some(id)).unwrap();
+        let summary = app.exchange_send(http_payload("/users")).unwrap();
+        assert_eq!(summary["status"], 200);
+        assert!(summary["finalUrl"].as_str().unwrap().contains("/users"));
+        assert!(summary["request"]["http"]["url"].as_str().unwrap().contains("/users"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

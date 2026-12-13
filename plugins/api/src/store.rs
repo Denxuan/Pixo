@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS variables (
 CREATE TABLE IF NOT EXISTS environments (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
-  sort INTEGER NOT NULL
+  sort INTEGER NOT NULL,
+  base_url TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS proto_sets (
   id INTEGER PRIMARY KEY,
@@ -93,6 +94,7 @@ impl Store {
         conn.busy_timeout(std::time::Duration::from_millis(2_000)).map_err(storage)?;
         conn.execute_batch("PRAGMA journal_mode = WAL;").map_err(storage)?;
         conn.execute_batch(SCHEMA).map_err(storage)?;
+        let _ = conn.execute("ALTER TABLE environments ADD COLUMN base_url TEXT NOT NULL DEFAULT ''", []);
         Ok(Self {
             conn,
             root: root.to_path_buf(),
@@ -136,6 +138,24 @@ impl Store {
             Some(id) => self.put_setting("environment", &id.to_string()),
             None => self.put_setting("environment", ""),
         }
+    }
+
+    pub fn globals(&self) -> Result<super::model::Globals, ApiError> {
+        let Some(text) = self.setting("globals")? else {
+            return Ok(super::model::Globals::default());
+        };
+        if text.is_empty() {
+            return Ok(super::model::Globals::default());
+        }
+        serde_json::from_str(&text).map_err(|_| ApiError::invalid())
+    }
+
+    pub fn save_globals(&self, globals: &super::model::Globals) -> Result<(), ApiError> {
+        let text = serde_json::to_string(globals).map_err(|_| ApiError::invalid())?;
+        if text.len() > 256 * 1024 {
+            return Err(ApiError::invalid());
+        }
+        self.put_setting("globals", &text)
     }
 
     pub fn db_path(&self) -> PathBuf {
@@ -271,7 +291,7 @@ impl Store {
             self.folder_in_collection(folder, collection_id)?;
         }
         let protocol = document.protocol.clone();
-        if protocol != "http" && protocol != "grpc" {
+        if !matches!(protocol.as_str(), "http" | "grpc" | "sse" | "websocket" | "socketio") {
             return Err(ApiError::invalid());
         }
         let body = serde_json::to_string(document).map_err(|_| ApiError::invalid())?;
@@ -373,34 +393,49 @@ impl Store {
 
     pub fn environments(&self) -> Result<serde_json::Value, ApiError> {
         let active = self.active_environment()?;
-        let mut stmt = self.conn.prepare("SELECT id, name, sort FROM environments ORDER BY sort, id").map_err(storage)?;
+        let mut stmt = self.conn.prepare("SELECT id, name, sort, base_url FROM environments ORDER BY sort, id").map_err(storage)?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?)))
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, String>(3)?)))
             .map_err(storage)?;
         let mut environments = Vec::new();
         for row in rows {
-            let (id, name, sort) = row.map_err(storage)?;
+            let (id, name, sort, base_url) = row.map_err(storage)?;
             environments.push(serde_json::json!({
                 "id": id,
                 "name": name,
                 "sort": sort,
+                "baseUrl": base_url,
                 "variables": variable_json(&self.variables("environment", id)?, true),
             }));
         }
         Ok(serde_json::json!({ "activeId": active, "environments": environments }))
     }
 
-    pub fn save_environment(&self, id: Option<i64>, name: &str) -> Result<i64, ApiError> {
+    pub fn save_environment(&self, id: Option<i64>, name: &str, base_url: &str) -> Result<i64, ApiError> {
         require_name(name)?;
+        valid_base_url(base_url)?;
         if let Some(id) = id {
             self.must_environment(id)?;
-            self.conn.execute("UPDATE environments SET name = ?1 WHERE id = ?2", params![name, id]).map_err(storage)?;
+            self.conn.execute("UPDATE environments SET name = ?1, base_url = ?2 WHERE id = ?3", params![name, base_url, id]).map_err(storage)?;
             return Ok(id);
         }
         self.ensure_room("SELECT COUNT(*) FROM environments", MAX_ENVIRONMENTS)?;
         let sort = self.next_sort("SELECT COALESCE(MAX(sort), -1) + 1 FROM environments", [])?;
-        self.conn.execute("INSERT INTO environments (name, sort) VALUES (?1, ?2)", params![name, sort]).map_err(storage)?;
+        self.conn
+            .execute("INSERT INTO environments (name, sort, base_url) VALUES (?1, ?2, ?3)", params![name, sort, base_url])
+            .map_err(storage)?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn active_base_url(&self) -> Result<String, ApiError> {
+        let Some(id) = self.active_environment()? else {
+            return Ok(String::new());
+        };
+        self.conn
+            .query_row("SELECT base_url FROM environments WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()
+            .map_err(storage)?
+            .ok_or_else(ApiError::invalid)
     }
 
     pub fn delete_environment(&self, id: i64) -> Result<(), ApiError> {
@@ -421,7 +456,7 @@ impl Store {
     }
 
     pub fn save_variable(&self, scope: &str, owner: i64, name: &str, value: &str, secret: bool) -> Result<(), ApiError> {
-        if scope != "collection" && scope != "environment" {
+        if scope != "collection" && scope != "environment" && scope != "global" {
             return Err(ApiError::invalid());
         }
         if !super::model::valid_var_name(name) {
@@ -429,8 +464,10 @@ impl Store {
         }
         if scope == "collection" {
             self.must_collection(owner)?;
-        } else {
+        } else if scope == "environment" {
             self.must_environment(owner)?;
+        } else if owner != 0 {
+            return Err(ApiError::invalid());
         }
         let exists = self
             .conn
@@ -691,16 +728,24 @@ impl Store {
     fn request_nodes(&self, collection_id: i64) -> Result<Vec<serde_json::Value>, ApiError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, folder_id, name, protocol, sort FROM requests WHERE collection_id = ?1 ORDER BY sort, id")
+            .prepare("SELECT id, folder_id, name, protocol, sort, document FROM requests WHERE collection_id = ?1 ORDER BY sort, id")
             .map_err(storage)?;
         let rows = stmt
             .query_map(params![collection_id], |row| {
+                let id = row.get::<_, i64>(0)?;
+                let folder_id = row.get::<_, Option<i64>>(1)?;
+                let name = row.get::<_, String>(2)?;
+                let protocol = row.get::<_, String>(3)?;
+                let sort = row.get::<_, i64>(4)?;
+                let document = row.get::<_, String>(5)?;
+                let method = crate::model::listed_method(&protocol, &document);
                 Ok(serde_json::json!({
-                    "id": row.get::<_, i64>(0)?,
-                    "folderId": row.get::<_, Option<i64>>(1)?,
-                    "name": row.get::<_, String>(2)?,
-                    "protocol": row.get::<_, String>(3)?,
-                    "sort": row.get::<_, i64>(4)?,
+                    "id": id,
+                    "folderId": folder_id,
+                    "name": name,
+                    "protocol": protocol,
+                    "method": method,
+                    "sort": sort,
                 }))
             })
             .map_err(storage)?;
@@ -818,6 +863,20 @@ fn variable_json(rows: &[VariableRow], include_secret_values: bool) -> Vec<serde
         .collect()
 }
 
+fn valid_base_url(text: &str) -> Result<(), ApiError> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    if text.chars().count() > super::model::MAX_URL {
+        return Err(ApiError::invalid());
+    }
+    let url = super::check::parse_http_url(text)?;
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(ApiError::invalid());
+    }
+    Ok(())
+}
+
 fn require_name(name: &str) -> Result<(), ApiError> {
     if valid_name(name.trim()) && name == name.trim() { Ok(()) } else { Err(ApiError::invalid()) }
 }
@@ -860,11 +919,18 @@ mod tests {
                 url: "https://example.com".to_string(),
                 query: Vec::new(),
                 headers: Vec::new(),
+                path: Vec::new(),
+                cookies: Vec::new(),
                 body: Body::None,
                 auth: Auth::None,
                 timeout_seconds: 30,
                 follow_redirects: true,
                 insecure_tls: false,
+                description: String::new(),
+                status: "developing".to_string(),
+                example: None,
+                pre_script: String::new(),
+                post_script: String::new(),
             }),
             grpc: None,
         }
@@ -906,6 +972,21 @@ mod tests {
         assert_eq!(rows.len(), 200);
         assert!(store.body_file(first).is_err());
         assert!(!dir.join(format!("bodies/{first}")).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn global_variables_and_parameters_round_trip() {
+        let dir = scratch();
+        let store = Store::open(&dir).unwrap();
+        store.save_variable("global", 0, "token", "abc", false).unwrap();
+        assert_eq!(store.save_variable("global", 1, "token", "no", false).unwrap_err().code, "invalid_input");
+        assert_eq!(store.save_variable("other", 0, "token", "no", false).unwrap_err().code, "invalid_input");
+        assert_eq!(store.variables("global", 0).unwrap()[0].value, "abc");
+        let mut globals = crate::model::Globals::default();
+        globals.headers.push(crate::model::Field { name: "X-Trace".to_string(), value: "1".to_string(), ..crate::model::Field::default() });
+        store.save_globals(&globals).unwrap();
+        assert_eq!(store.globals().unwrap().headers[0].name, "X-Trace");
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -8,6 +8,7 @@ import type {
   Draft,
   Environments,
   ExchangeEvent,
+  Globals,
   ExchangeResult,
   HistoryItem,
   ProtoMethod,
@@ -84,12 +85,15 @@ export const apiRequestDuplicate = (id: number, name: string) => call<{ id: numb
 export const apiReorder = (kind: "collection" | "folder" | "request", collectionId: number | null, parentId: number | null, ids: number[]) =>
   call<void>("api.reorder", { kind, collectionId, parentId, ids });
 export const apiEnvironments = () => call<Environments>("api.environments");
-export const apiEnvironmentSave = (id: number | null, name: string) => call<{ id: number }>("api.environment_save", { id, name });
+export const apiEnvironmentSave = (id: number | null, name: string, baseUrl = "") =>
+  call<{ id: number }>("api.environment_save", { id, name, baseUrl });
 export const apiEnvironmentDelete = (id: number) => call<void>("api.environment_delete", { id });
 export const apiEnvironmentActivate = (id: number | null) => call<void>("api.environment_activate", { id });
-export const apiVariableSave = (scope: "collection" | "environment", ownerId: number, name: string, value: string, secret: boolean) =>
+export const apiGlobals = () => call<Globals>("api.globals_get");
+export const apiGlobalsSave = (globals: Globals) => call<void>("api.globals_save", globals);
+export const apiVariableSave = (scope: "collection" | "environment" | "global", ownerId: number, name: string, value: string, secret: boolean) =>
   call<void>("api.variable_save", { scope, ownerId, name, value, secret });
-export const apiVariableDelete = (scope: "collection" | "environment", ownerId: number, name: string) =>
+export const apiVariableDelete = (scope: "collection" | "environment" | "global", ownerId: number, name: string) =>
   call<void>("api.variable_delete", { scope, ownerId, name });
 export const apiHistory = () => call<HistoryItem[]>("api.history");
 export const apiHistoryDelete = (id: number) => call<void>("api.history_delete", { id });
@@ -101,12 +105,14 @@ export const apiProtoImport = (title: string) => call<{ id?: number; path: strin
 export const apiExportCollection = (collectionId: number, title: string, fileName: string) =>
   call<{ path: string | null }>("api.export_collection", { collectionId, title, fileName });
 export const apiImportCollection = (title: string) => call<{ id?: number; path: string | null }>("api.import_collection", { title });
+export const apiPickFile = (title: string) => call<{ path: string | null }>("api.pick_file", { title });
 export const apiSaveBody = (historyId: number, title: string, fileName: string) =>
   call<{ path: string | null }>("api.save_body", { historyId, title, fileName });
 export const apiSettingsGet = () => call<ApiSettings>("api.settings_get");
 export const apiSettingsSet = (payload: { timeoutSeconds?: number; followRedirects?: boolean; ca?: "pick" | "clear" | null; title?: string }) =>
   call<ApiSettings>("api.settings_set", payload);
 export const apiExchangeCancel = (exchangeId: number) => call<void>("api.exchange_cancel", { exchangeId });
+export const apiExchangeFrame = (exchangeId: number, text: string) => call<void>("api.exchange_frame", { exchangeId, text });
 
 export async function apiExchangeSend(
   draft: Draft,

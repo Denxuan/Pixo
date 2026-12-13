@@ -50,12 +50,13 @@ pub async fn execute(
     }
 }
 
-async fn send_all(prepared: PreparedHttp, events: u64, output: u64, ca_pem: Option<Vec<u8>>) -> Result<HttpOutcome, ApiError> {
+pub(crate) async fn open_response(prepared: &PreparedHttp, ca_pem: Option<&[u8]>) -> Result<(reqwest::Response, Url, usize), ApiError> {
     let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(prepared.timeout_seconds))
         .danger_accept_invalid_certs(prepared.insecure_tls)
         .user_agent("Pixo/api");
-    if let Some(pem) = ca_pem.as_ref() {
+    if let Some(pem) = ca_pem {
         let certificate = reqwest::Certificate::from_pem(pem).map_err(|_| ApiError::new("ca_invalid"))?;
         builder = builder.add_root_certificate(certificate);
     }
@@ -93,8 +94,13 @@ async fn send_all(prepared: PreparedHttp, events: u64, output: u64, ca_pem: Opti
             redirects += 1;
             continue;
         }
-        return read_response(response, url, redirects, output, events).await;
+        return Ok((response, url, redirects));
     }
+}
+
+async fn send_all(prepared: PreparedHttp, events: u64, output: u64, ca_pem: Option<Vec<u8>>) -> Result<HttpOutcome, ApiError> {
+    let (response, url, redirects) = open_response(&prepared, ca_pem.as_deref()).await?;
+    read_response(response, url, redirects, output, events).await
 }
 
 async fn send_once(
@@ -158,6 +164,7 @@ async fn read_response(response: reqwest::Response, url: Url, redirects: usize, 
             enabled: true,
             name: name.to_string(),
             value: value.to_str().unwrap_or("").to_string(),
+            ..Field::default()
         })
         .collect::<Vec<_>>();
     let content_type = response

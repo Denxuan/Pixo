@@ -18,9 +18,9 @@ test("sibling ids stay inside one parent and follow sort", () => {
     { id: 3, parentId: 1, name: "c", sort: 0 },
   ];
   const requests: RequestNode[] = [
-    { id: 8, folderId: 1, name: "later", protocol: "http", sort: 2 },
-    { id: 7, folderId: 1, name: "first", protocol: "http", sort: 0 },
-    { id: 9, folderId: null, name: "root", protocol: "grpc", sort: 0 },
+    { id: 8, folderId: 1, name: "later", protocol: "http", method: "POST", sort: 2 },
+    { id: 7, folderId: 1, name: "first", protocol: "http", method: "GET", sort: 0 },
+    { id: 9, folderId: null, name: "root", protocol: "grpc", method: "Once", sort: 0 },
   ];
   expect(siblingFolderIds(folders, null)).toEqual([1, 2]);
   expect(siblingRequestIds(requests, 1)).toEqual([7, 8]);
@@ -38,4 +38,7 @@ test("normalizeDocument fills defaults and keeps a saved http request", () => {
   expect(document?.http?.body).toEqual({ kind: "json", text: "{}" });
   expect(blankHttp(settings).method).toBe("GET");
   expect(normalizeDocument({ protocol: "mqtt" }, settings)).toBeNull();
+  expect(normalizeDocument({ protocol: "sse", http: { url: "https://example.com/events" } }, settings)?.protocol).toBe("sse");
+  expect(normalizeDocument({ protocol: "websocket", http: { url: "wss://example.com/ws" } }, settings)?.http?.url).toBe("wss://example.com/ws");
+  expect(normalizeDocument({ protocol: "socketio", http: { url: "http://localhost:3000" } }, settings)?.protocol).toBe("socketio");
 });

@@ -5,17 +5,21 @@ import CodeMirror from "@uiw/react-codemirror";
 import { useSettingsStore } from "@/stores/settings";
 import { inkFrameStyle, isDarkTheme } from "@/utils/theme";
 
-const extensions = [json(), EditorView.lineWrapping];
-
 export default function JsonEditor({
   value,
   label,
   readOnly = false,
+  height = "220px",
+  minHeight = "120px",
+  language = "json",
   onChange,
 }: {
   value: string;
   label: string;
   readOnly?: boolean;
+  height?: string;
+  minHeight?: string;
+  language?: "json" | "text";
   onChange?: (value: string) => void;
 }) {
   const { token } = antdTheme.useToken();
@@ -33,16 +37,23 @@ export default function JsonEditor({
   return (
     <CodeMirror
       value={value}
-      height="220px"
-      minHeight="120px"
+      height={height}
+      minHeight={minHeight}
       theme={isDarkTheme(mode, systemDark) ? "dark" : "light"}
-      extensions={extensions}
+      extensions={[
+        ...(language === "json" ? [json()] : []),
+        EditorView.lineWrapping,
+        EditorView.theme({
+          "&": { height: "100%", maxHeight: "100%" },
+          ".cm-scroller": { overflow: "auto" },
+        }),
+      ]}
       indentWithTab
       editable={!readOnly}
       readOnly={readOnly}
       aria-label={label}
       onChange={onChange}
-      style={{ overflow: "hidden", ...inkFrameStyle(token, token.borderRadius) }}
+      style={{ height, minHeight: height.endsWith("%") ? 0 : height, overflow: "hidden", ...inkFrameStyle(token, token.borderRadius) }}
     />
   );
 }

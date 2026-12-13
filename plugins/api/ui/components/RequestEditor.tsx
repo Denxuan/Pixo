@@ -1,8 +1,17 @@
-import FieldList from "@plugins/api/ui/components/FieldList";
+import { ClearOutlined, FolderOpenOutlined, SaveOutlined, SendOutlined, StopOutlined } from "@ant-design/icons";
+import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
+
+import { apiPickFile } from "@plugins/api/ui/api";
+import { SAVE_REQUEST_SHORTCUT } from "@plugins/api/ui/saveShortcut";
+import { parseCurl } from "@plugins/api/ui/curl";
+import FieldList, { ParamTable } from "@plugins/api/ui/components/FieldList";
 import JsonEditor from "@plugins/api/ui/components/JsonEditor";
-import { blankField, blankGrpc, blankHttp, folderPath } from "@plugins/api/ui/model";
+import { methodColor } from "@plugins/api/ui/method";
+import { bodySelection, formatJsonText, RAW_LANGUAGES, selectBodyMode, selectRawLanguage, type BodyMode, type RawLanguage } from "@plugins/api/ui/bodyMode";
+import { blankGrpc, blankHttp, folderPath } from "@plugins/api/ui/model";
+import { appendPathToken, bodyCount, removePathToken, syncPathFields } from "@plugins/api/ui/params";
 import type { Auth, Body, Collection, Draft, Part, ProtoMethod, ProtoSet } from "@plugins/api/ui/types";
-import { HTTP_METHODS } from "@plugins/api/ui/types";
+import { API_STATUSES, HTTP_METHODS } from "@plugins/api/ui/types";
 
 export default function RequestEditor({
   draft,
@@ -10,10 +19,14 @@ export default function RequestEditor({
   protoSets,
   methods,
   sending,
+  dirty,
+  baseUrl,
   onDraft,
   onSave,
   onSend,
   onCancel,
+  onFrame,
+  canFrame,
   onImportProto,
   onDeleteProto,
 }: {
@@ -22,10 +35,14 @@ export default function RequestEditor({
   protoSets: ProtoSet[];
   methods: ProtoMethod[];
   sending: boolean;
+  dirty: boolean;
+  baseUrl: string;
   onDraft: (draft: Draft) => void;
   onSave: () => void;
   onSend: () => void;
   onCancel: () => void;
+  onFrame: (text: string) => void;
+  canFrame: boolean;
   onImportProto: () => void;
   onDeleteProto: (id: number) => void;
 }) {
@@ -38,76 +55,58 @@ export default function RequestEditor({
   const serviceMethods = methods.filter((method) => method.service === grpc.service);
 
   function patchHttp(next: typeof http) {
-    onDraft({ ...draft, document: { ...draft.document, protocol: "http", http: next, grpc: draft.document.grpc } });
+    const protocol = draft.document.protocol === "sse" || draft.document.protocol === "websocket" || draft.document.protocol === "socketio" ? draft.document.protocol : "http";
+    onDraft({ ...draft, document: { ...draft.document, protocol, http: next, grpc: draft.document.grpc } });
   }
 
   function patchGrpc(next: typeof grpc) {
     onDraft({ ...draft, document: { ...draft.document, protocol: "grpc", http: draft.document.http, grpc: next } });
   }
 
-  function setProtocol(protocol: string | number) {
-    if (protocol !== "http" && protocol !== "grpc") return;
-    onDraft({
-      ...draft,
-      document: {
-        protocol,
-        http: draft.document.http ?? blankHttp({ timeoutSeconds: grpc.timeoutSeconds, followRedirects: true }),
-        grpc: draft.document.grpc ?? blankGrpc({ timeoutSeconds: http.timeoutSeconds }),
-      },
-    });
+  const { token } = antdTheme.useToken();
+  const send = () => {
+    if (!sending) onSend();
+  };
+
+  async function chooseFile() {
+    const picked = await apiPickFile(t("zdx.label.api.chooseFile"));
+    return picked.path;
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
-      <Flex gap={8} wrap>
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
+      <Flex gap={8} align="center" wrap className="shrink-0">
         <Input
           aria-label={t("zdx.label.api.name")}
           placeholder={t("zdx.placeholder.api.name")}
           value={draft.name}
           onChange={(event) => onDraft({ ...draft, name: event.target.value })}
-          style={{ width: 220 }}
+          style={{ flex: "1 1 140px", minWidth: 120 }}
         />
         <Select
           aria-label={t("zdx.label.api.collection")}
           value={draft.collectionId ?? undefined}
           placeholder={t("zdx.label.api.collection")}
-          style={{ minWidth: 160 }}
+          style={{ width: 148 }}
           options={collections.map((item) => ({ value: item.id, label: item.name }))}
           onChange={(collectionId) => onDraft({ ...draft, collectionId, folderId: null })}
         />
         <Select
           aria-label={t("zdx.label.api.folder")}
           value={draft.folderId ?? 0}
-          style={{ minWidth: 160 }}
+          style={{ width: 132 }}
           options={[
             { value: 0, label: t("zdx.label.api.folderRoot") },
             ...(collection?.folders ?? []).map((folder) => ({ value: folder.id, label: folderPath(collection?.folders ?? [], folder.id) })),
           ]}
           onChange={(folderId) => onDraft({ ...draft, folderId: folderId === 0 ? null : folderId })}
         />
-        <Segmented
-          value={draft.document.protocol}
-          options={[
-            { value: "http", label: t("zdx.label.api.protocolHttp") },
-            { value: "grpc", label: t("zdx.label.api.protocolGrpc") },
-          ]}
-          onChange={setProtocol}
-        />
+        <Tooltip title={t("zdx.label.api.saveShortcut", { shortcut: formatShortcut(SAVE_REQUEST_SHORTCUT, isApplePlatform()) })}>
+          <Button aria-label={t("zdx.label.api.save")} type={dirty ? "primary" : "default"} ghost={dirty} icon={<SaveOutlined />} onClick={onSave} />
+        </Tooltip>
       </Flex>
 
-      {draft.document.protocol === "http" ? (
-        <HttpForm
-          request={http}
-          authSecret={draft.authSecret}
-          customMethod={customMethod}
-          sending={sending}
-          onChange={patchHttp}
-          onSecret={(authSecret) => onDraft({ ...draft, authSecret })}
-          onSave={onSave}
-          onSend={onSend}
-          onCancel={onCancel}
-        />
-      ) : (
+      {draft.document.protocol === "grpc" ? (
         <GrpcForm
           request={grpc}
           authSecret={draft.authSecret}
@@ -115,13 +114,42 @@ export default function RequestEditor({
           services={services}
           methods={serviceMethods}
           sending={sending}
+          tabBarBackground={token.colorBgContainer}
           onChange={patchGrpc}
           onSecret={(authSecret) => onDraft({ ...draft, authSecret })}
-          onSave={onSave}
-          onSend={onSend}
+          onSend={send}
           onCancel={onCancel}
           onImportProto={onImportProto}
           onDeleteProto={onDeleteProto}
+        />
+      ) : draft.document.protocol === "websocket" || draft.document.protocol === "socketio" ? (
+        <SocketForm
+          mode={draft.document.protocol}
+          request={http}
+          authSecret={draft.authSecret}
+          sending={sending}
+          canFrame={canFrame}
+          tabBarBackground={token.colorBgContainer}
+          onChange={patchHttp}
+          onSecret={(authSecret) => onDraft({ ...draft, authSecret })}
+          onSend={send}
+          onCancel={onCancel}
+          onFrame={onFrame}
+        />
+      ) : (
+        <HttpForm
+          request={http}
+          authSecret={draft.authSecret}
+          baseUrl={baseUrl}
+          customMethod={customMethod}
+          variant={draft.document.protocol === "sse" ? "sse" : "http"}
+          sending={sending}
+          tabBarBackground={token.colorBgContainer}
+          onPickFile={chooseFile}
+          onChange={patchHttp}
+          onSecret={(authSecret) => onDraft({ ...draft, authSecret })}
+          onSend={send}
+          onCancel={onCancel}
         />
       )}
     </div>
@@ -131,73 +159,170 @@ export default function RequestEditor({
 function HttpForm({
   request,
   authSecret,
+  baseUrl,
   customMethod,
+  variant,
   sending,
+  tabBarBackground,
+  onPickFile,
   onChange,
   onSecret,
-  onSave,
   onSend,
   onCancel,
 }: {
   request: NonNullable<Draft["document"]["http"]>;
   authSecret: string;
+  baseUrl: string;
   customMethod: boolean;
+  variant: "http" | "sse";
   sending: boolean;
+  tabBarBackground: string;
+  onPickFile: () => Promise<string | null>;
   onChange: (request: NonNullable<Draft["document"]["http"]>) => void;
   onSecret: (secret: string) => void;
-  onSave: () => void;
   onSend: () => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const [curlOpen, setCurlOpen] = useState(false);
+  const [curlText, setCurlText] = useState("");
+  const [curlError, setCurlError] = useState("");
+  const relative = !request.url.includes("://");
+  const showBase = relative && baseUrl.trim().length > 0;
+
+  function applyCurl() {
+    const parsed = parseCurl(curlText);
+    if (!parsed) {
+      setCurlError(t("zdx.text.api.curlInvalid"));
+      return;
+    }
+    onChange({
+      ...request,
+      method: parsed.method,
+      url: parsed.url,
+      query: parsed.query,
+      headers: parsed.headers,
+      body: parsed.body,
+      auth: parsed.auth,
+    });
+    if (parsed.auth.kind !== "none") onSecret(parsed.authSecret);
+    setCurlOpen(false);
+    setCurlText("");
+    setCurlError("");
+  }
+
   return (
     <>
-      <Flex gap={8}>
-        <Select
-          aria-label={t("zdx.label.api.method")}
-          value={customMethod ? "__custom" : request.method}
-          style={{ width: 130 }}
-          options={[
-            ...HTTP_METHODS.map((method) => ({ value: method, label: method })),
-            { value: "__custom", label: t("zdx.label.api.customMethod") },
-          ]}
-          onChange={(method) => onChange({ ...request, method: method === "__custom" ? "" : method })}
-        />
-        {customMethod && (
-          <Input
-            aria-label={t("zdx.label.api.customMethod")}
-            placeholder={t("zdx.placeholder.api.method")}
-            value={request.method}
-            style={{ width: 120 }}
-            onChange={(event) => onChange({ ...request, method: event.target.value })}
-          />
+      <Flex gap={8} align="center" className="shrink-0">
+        <div className="min-w-0 flex-1">
+          <Space.Compact block>
+            <Select
+              aria-label={t("zdx.label.api.method")}
+              value={customMethod ? "__custom" : request.method}
+              style={{ width: 118 }}
+              options={[
+                ...HTTP_METHODS.map((method) => ({ value: method, label: <span style={{ color: methodColor(method) }}>{method}</span> })),
+                { value: "__custom", label: t("zdx.label.api.customMethod") },
+              ]}
+              onChange={(method) => onChange({ ...request, method: method === "__custom" ? "" : method })}
+            />
+            {customMethod && (
+              <Input
+                aria-label={t("zdx.label.api.customMethod")}
+                placeholder={t("zdx.placeholder.api.method")}
+                value={request.method}
+                style={{ width: 112 }}
+                onChange={(event) => onChange({ ...request, method: event.target.value })}
+              />
+            )}
+            {showBase && (
+              <Input aria-label={t("zdx.label.api.baseUrl")} value={baseUrl} disabled style={{ width: 220 }} />
+            )}
+            <Input
+              aria-label={t("zdx.label.api.url")}
+              placeholder={showBase ? t("zdx.placeholder.api.path") : t("zdx.placeholder.api.url")}
+              value={request.url}
+              onPressEnter={onSend}
+              onChange={(event) => {
+                const url = event.target.value;
+                onChange({ ...request, url, path: syncPathFields(url, request.path) });
+              }}
+            />
+          </Space.Compact>
+        </div>
+        <Tooltip title={t("zdx.label.api.importCurl")}>
+          <Button aria-label={t("zdx.label.api.importCurl")} icon={<ImportOutlined />} onClick={() => { setCurlError(""); setCurlOpen(true); }} />
+        </Tooltip>
+        <Tooltip title={t("zdx.label.api.send")}>
+          <Button type="primary" aria-label={t("zdx.label.api.send")} icon={<SendOutlined />} loading={sending} onClick={onSend} />
+        </Tooltip>
+        {sending && (
+          <Tooltip title={t("zdx.label.api.cancel")}>
+            <Button aria-label={t("zdx.label.api.cancel")} icon={<StopOutlined />} onClick={onCancel} />
+          </Tooltip>
         )}
-        <Input
-          aria-label={t("zdx.label.api.url")}
-          placeholder={t("zdx.placeholder.api.url")}
-          value={request.url}
-          onChange={(event) => onChange({ ...request, url: event.target.value })}
-        />
-        <Button type="primary" icon={<SendOutlined />} loading={sending} onClick={onSend}>{t("zdx.label.api.send")}</Button>
-        <Button icon={<StopOutlined />} disabled={!sending} onClick={onCancel}>{t("zdx.label.api.cancel")}</Button>
-        <Button onClick={onSave}>{t("zdx.label.api.save")}</Button>
       </Flex>
+      <Modal
+        open={curlOpen}
+        title={t("zdx.label.api.importCurl")}
+        okText={t("zdx.label.api.import")}
+        cancelText={t("zdx.label.api.cancel")}
+        onCancel={() => setCurlOpen(false)}
+        onOk={applyCurl}
+      >
+        <Input.TextArea
+          aria-label={t("zdx.label.api.importCurl")}
+          rows={8}
+          value={curlText}
+          placeholder={t("zdx.placeholder.api.curl")}
+          onChange={(event) => { setCurlText(event.target.value); setCurlError(""); }}
+        />
+        {curlError && <Alert className="mt-2" type="error" showIcon message={curlError} />}
+      </Modal>
+      <div className="min-h-0 flex-1 overflow-hidden">
       <Tabs
+        className="h-full"
+        size="small"
+        defaultActiveKey="headers"
+        styles={{ body: { height: "100%" }, content: { height: "100%", overflow: "auto" } }}
+        tabBarStyle={{ position: "sticky", top: 0, zIndex: 1, background: tabBarBackground, marginBottom: 8 }}
         items={[
           {
-            key: "query",
-            label: t("zdx.label.api.query"),
-            children: <FieldList rows={request.query} nameLabel={t("zdx.label.api.name")} valueLabel={t("zdx.label.api.value")} onChange={(query) => onChange({ ...request, query })} />,
+            key: "headers",
+            label: t("zdx.label.api.tabHeader"),
+            children: <ParamTable title={t("zdx.label.api.commonHeader")} rows={request.headers} onChange={(headers) => onChange({ ...request, headers })} />,
           },
           {
-            key: "headers",
-            label: t("zdx.label.api.headers"),
-            children: <FieldList rows={request.headers} nameLabel={t("zdx.label.api.name")} valueLabel={t("zdx.label.api.value")} onChange={(headers) => onChange({ ...request, headers })} />,
+            key: "query",
+            label: t("zdx.label.api.tabQuery"),
+            children: <ParamTable title={t("zdx.label.api.tabQuery")} rows={request.query} onChange={(query) => onChange({ ...request, query })} />,
+          },
+          {
+            key: "path",
+            label: t("zdx.label.api.tabPath"),
+            children: (
+              <ParamTable
+                title={t("zdx.label.api.tabPath")}
+                rows={syncPathFields(request.url, request.path)}
+                lockNames
+                hint={t("zdx.text.api.pathHint")}
+                onChange={(path) => {
+                  const current = syncPathFields(request.url, request.path);
+                  const removed = current.filter((field) => !path.some((item) => item.name === field.name));
+                  const url = removed.reduce((next, field) => removePathToken(next, field.name), request.url);
+                  onChange({ ...request, url, path: syncPathFields(url, path) });
+                }}
+                onAdd={() => {
+                  const url = appendPathToken(request.url);
+                  onChange({ ...request, url, path: syncPathFields(url, request.path) });
+                }}
+              />
+            ),
           },
           {
             key: "body",
-            label: t("zdx.label.api.body"),
-            children: <BodyEditor body={request.body} onChange={(body) => onChange({ ...request, body })} />,
+            label: <BodyTab count={bodyCount(request.body)} />,
+            children: <BodyEditor body={request.body} onPickFile={onPickFile} onChange={(body) => onChange({ ...request, body })} />,
           },
           {
             key: "auth",
@@ -205,12 +330,23 @@ function HttpForm({
             children: <AuthEditor auth={request.auth} secret={authSecret} onAuth={(auth) => onChange({ ...request, auth })} onSecret={onSecret} />,
           },
           {
+            key: "cookie",
+            label: t("zdx.label.api.cookies"),
+            children: <ParamTable title={t("zdx.label.api.cookies")} rows={request.cookies} onChange={(cookies) => onChange({ ...request, cookies })} />,
+          },
+          {
+            key: "doc",
+            label: t("zdx.label.api.doc"),
+            children: <ApiDoc request={request} onChange={onChange} />,
+          },
+          {
             key: "settings",
             label: t("zdx.label.api.requestSettings"),
             children: <RequestSettings request={request} onChange={onChange} />,
           },
-        ]}
+        ].filter((item) => variant === "http" || item.key !== "body")}
       />
+      </div>
     </>
   );
 }
@@ -222,9 +358,9 @@ function GrpcForm({
   services,
   methods,
   sending,
+  tabBarBackground,
   onChange,
   onSecret,
-  onSave,
   onSend,
   onCancel,
   onImportProto,
@@ -236,9 +372,9 @@ function GrpcForm({
   services: string[];
   methods: ProtoMethod[];
   sending: boolean;
+  tabBarBackground: string;
   onChange: (request: NonNullable<Draft["document"]["grpc"]>) => void;
   onSecret: (secret: string) => void;
-  onSave: () => void;
   onSend: () => void;
   onCancel: () => void;
   onImportProto: () => void;
@@ -249,38 +385,52 @@ function GrpcForm({
   const blocked = selected?.kind === "client" || selected?.kind === "bidi";
   return (
     <>
-      <Flex gap={8} wrap>
+      <Flex gap={8} align="center" className="shrink-0">
         <Input
           aria-label={t("zdx.label.api.address")}
           placeholder={t("zdx.placeholder.api.address")}
           value={request.address}
-          style={{ width: 240 }}
+          style={{ flex: "1 1 180px", minWidth: 140 }}
+          onPressEnter={onSend}
           onChange={(event) => onChange({ ...request, address: event.target.value })}
         />
-        <Button type="primary" icon={<SendOutlined />} loading={sending} disabled={blocked} onClick={onSend}>{t("zdx.label.api.send")}</Button>
-        <Button icon={<StopOutlined />} disabled={!sending} onClick={onCancel}>{t("zdx.label.api.cancel")}</Button>
-        <Button onClick={onSave}>{t("zdx.label.api.save")}</Button>
+        <Flex align="center" gap={6} className="shrink-0">
+          <Switch size="small" checked={request.tls} onChange={(tls) => onChange({ ...request, tls })} />
+          <span>{t("zdx.label.api.tls")}</span>
+        </Flex>
+        <Tooltip title={blocked ? t("zdx.text.api.grpcBlocked") : t("zdx.label.api.send")}>
+          <span>
+            <Button type="primary" aria-label={t("zdx.label.api.send")} icon={<SendOutlined />} loading={sending} disabled={blocked} onClick={onSend} />
+          </span>
+        </Tooltip>
+        {sending && (
+          <Tooltip title={t("zdx.label.api.cancel")}>
+            <Button aria-label={t("zdx.label.api.cancel")} icon={<StopOutlined />} onClick={onCancel} />
+          </Tooltip>
+        )}
       </Flex>
-      <Flex gap={8} wrap align="center">
-        <Switch checked={request.tls} onChange={(tls) => onChange({ ...request, tls })} />
-        <span>{t("zdx.label.api.tls")}</span>
+      <Flex gap={8} align="center" wrap className="shrink-0">
         <Select
           aria-label={t("zdx.label.api.proto")}
           value={request.protoSetId || undefined}
           placeholder={t("zdx.label.api.proto")}
-          style={{ minWidth: 180 }}
+          style={{ flex: "1 1 160px", minWidth: 140 }}
           options={protoSets.map((set) => ({ value: set.id, label: set.name }))}
           onChange={(protoSetId) => onChange({ ...request, protoSetId, service: "", method: "" })}
         />
-        <Button icon={<FolderOpenOutlined />} onClick={onImportProto}>{t("zdx.label.api.importProto")}</Button>
-        <Button icon={<DeleteOutlined />} disabled={!request.protoSetId} onClick={() => onDeleteProto(request.protoSetId)}>{t("zdx.label.api.deleteProto")}</Button>
-      </Flex>
-      <Flex gap={8} wrap>
+        <Tooltip title={t("zdx.label.api.importProto")}>
+          <Button aria-label={t("zdx.label.api.importProto")} icon={<FolderOpenOutlined />} onClick={onImportProto} />
+        </Tooltip>
+        <Tooltip title={t("zdx.label.api.deleteProto")}>
+          <span>
+            <Button aria-label={t("zdx.label.api.deleteProto")} icon={<DeleteOutlined />} disabled={!request.protoSetId} onClick={() => onDeleteProto(request.protoSetId)} />
+          </span>
+        </Tooltip>
         <Select
           aria-label={t("zdx.label.api.service")}
           value={request.service || undefined}
           placeholder={t("zdx.label.api.service")}
-          style={{ minWidth: 220 }}
+          style={{ flex: "1 1 160px", minWidth: 140 }}
           options={services.map((service) => ({ value: service, label: service }))}
           onChange={(service) => onChange({ ...request, service, method: "" })}
         />
@@ -288,18 +438,20 @@ function GrpcForm({
           aria-label={t("zdx.label.api.methodName")}
           value={request.method || undefined}
           placeholder={t("zdx.label.api.methodName")}
-          style={{ minWidth: 180 }}
+          style={{ flex: "1 1 160px", minWidth: 140 }}
           options={methods.map((method) => ({ value: method.method, label: `${method.method} · ${t(`zdx.label.api.kind.${method.kind}`)}` }))}
           onChange={(method) => onChange({ ...request, method })}
         />
       </Flex>
-      {blocked && <Alert type="warning" showIcon message={t("zdx.text.api.grpcBlocked")} />}
+      {blocked && <Alert className="shrink-0" type="warning" showIcon message={t("zdx.text.api.grpcBlocked")} />}
+      <div className="min-h-0 flex-1 overflow-auto">
       <Tabs
+        tabBarStyle={{ position: "sticky", top: 0, zIndex: 1, background: tabBarBackground }}
         items={[
           {
             key: "json",
             label: t("zdx.label.api.json"),
-            children: <JsonEditor value={request.json} label={t("zdx.label.api.json")} onChange={(json) => onChange({ ...request, json })} />,
+            children: <JsonEditor value={request.json} label={t("zdx.label.api.json")} height="320px" onChange={(json) => onChange({ ...request, json })} />,
           },
           {
             key: "metadata",
@@ -326,39 +478,98 @@ function GrpcForm({
           },
         ]}
       />
+      </div>
     </>
   );
 }
 
-function BodyEditor({ body, onChange }: { body: Body; onChange: (body: Body) => void }) {
+function BodyTab({ count }: { count: number }) {
   const { t } = useTranslation();
-  const text = body.kind === "json" || body.kind === "text" ? body.text : "";
+  const { token } = antdTheme.useToken();
   return (
-    <div className="flex flex-col gap-3">
-      <Segmented
-        value={body.kind}
-        options={[
-          { value: "none", label: t("zdx.label.api.bodyNone") },
-          { value: "json", label: t("zdx.label.api.bodyJson") },
-          { value: "text", label: t("zdx.label.api.bodyText") },
-          { value: "form", label: t("zdx.label.api.bodyForm") },
-          { value: "multipart", label: t("zdx.label.api.bodyMultipart") },
-          { value: "file", label: t("zdx.label.api.bodyFile") },
-        ]}
-        onChange={(kind) => onChange(nextBody(String(kind), text))}
-      />
-      {body.kind === "json" && <JsonEditor value={body.text} label={t("zdx.label.api.body")} onChange={(value) => onChange({ kind: "json", text: value })} />}
-      {body.kind === "text" && (
-        <>
-          <Input aria-label={t("zdx.label.api.contentType")} value={body.contentType} placeholder={t("zdx.placeholder.api.contentType")} onChange={(event) => onChange({ ...body, contentType: event.target.value })} />
-          <Input.TextArea aria-label={t("zdx.label.api.body")} rows={8} value={body.text} onChange={(event) => onChange({ ...body, text: event.target.value })} />
-        </>
+    <span>
+      {t("zdx.label.api.tabBody")}
+      {count > 0 ? <span style={{ color: token.colorSuccess }}>{` (${count})`}</span> : null}
+    </span>
+  );
+}
+
+function BodyEditor({ body, onPickFile, onChange }: { body: Body; onPickFile: () => Promise<string | null>; onChange: (body: Body) => void }) {
+  const { t } = useTranslation();
+  const selection = bodySelection(body);
+  const text = body.kind === "json" || body.kind === "text" ? body.text : "";
+  const showEditor = selection.mode === "raw" || selection.mode === "msgpack";
+  const jsonEditor = selection.mode === "msgpack" || selection.language === "json";
+  return (
+    <div className={showEditor ? "flex h-full min-h-0 flex-col gap-2" : "flex flex-col gap-2"}>
+      <Flex align="center" gap={8} wrap>
+        <Radio.Group
+          value={selection.mode}
+          onChange={(event) => onChange(selectBodyMode(body, event.target.value as BodyMode))}
+        >
+          <Radio value="none">{t("zdx.label.api.bodyMode.none")}</Radio>
+          <Radio value="form-data">{t("zdx.label.api.bodyMode.formData")}</Radio>
+          <Radio value="urlencoded">{t("zdx.label.api.bodyMode.urlencoded")}</Radio>
+          <Radio value="binary">{t("zdx.label.api.bodyMode.binary")}</Radio>
+          <Radio value="msgpack">{t("zdx.label.api.bodyMode.msgpack")}</Radio>
+          <Radio value="raw">{t("zdx.label.api.bodyMode.raw")}</Radio>
+        </Radio.Group>
+        {selection.mode === "raw" && (
+          <Select
+            size="small"
+            aria-label={t("zdx.label.api.bodyFormat")}
+            value={selection.language}
+            style={{ width: 132 }}
+            options={RAW_LANGUAGES.map((language) => ({ value: language, label: t(`zdx.label.api.rawLanguage.${language}`) }))}
+            onChange={(language) => onChange(selectRawLanguage(body, language as RawLanguage))}
+          />
+        )}
+      </Flex>
+      {showEditor && jsonEditor && (
+        <Button
+          type="link"
+          size="small"
+          className="self-start px-0"
+          icon={<ReloadOutlined />}
+          onClick={() => {
+            const next = formatJsonText(text);
+            if (next == null) return;
+            onChange(selection.mode === "msgpack"
+              ? { kind: "text", contentType: "application/msgpack", text: next }
+              : { kind: "json", text: next });
+          }}
+        >
+          {t("zdx.label.api.generateBody")}
+        </Button>
+      )}
+      {showEditor && (
+        <div className="min-h-0 flex-1">
+        <JsonEditor
+          value={text}
+          label={t("zdx.label.api.body")}
+          language={jsonEditor ? "json" : "text"}
+          height="100%"
+          minHeight="0"
+          onChange={(value) => {
+            if (selection.mode === "msgpack") {
+              onChange({ kind: "text", contentType: "application/msgpack", text: value });
+              return;
+            }
+            const current: Body = body.kind === "text" ? { ...body, text: value } : { kind: "json", text: value };
+            onChange(selectRawLanguage(current, selection.language));
+          }}
+        />
+        </div>
       )}
       {body.kind === "form" && <FieldList rows={body.fields} nameLabel={t("zdx.label.api.name")} valueLabel={t("zdx.label.api.value")} onChange={(fields) => onChange({ kind: "form", fields })} />}
-      {body.kind === "multipart" && <PartList parts={body.fields} onChange={(fields) => onChange({ kind: "multipart", fields })} />}
+      {body.kind === "multipart" && <PartList parts={body.fields} onPickFile={onPickFile} onChange={(fields) => onChange({ kind: "multipart", fields })} />}
       {body.kind === "file" && (
         <Flex gap={8} vertical>
-          <Input aria-label={t("zdx.label.api.filePath")} placeholder={t("zdx.placeholder.api.filePath")} value={body.path} onChange={(event) => onChange({ ...body, path: event.target.value })} />
+          <FileChooser path={body.path} onPick={() => {
+            void onPickFile().then((path) => {
+              if (path) onChange({ ...body, path });
+            });
+          }} />
           <Input aria-label={t("zdx.label.api.contentType")} placeholder={t("zdx.placeholder.api.contentType")} value={body.contentType} onChange={(event) => onChange({ ...body, contentType: event.target.value })} />
         </Flex>
       )}
@@ -366,26 +577,17 @@ function BodyEditor({ body, onChange }: { body: Body; onChange: (body: Body) => 
   );
 }
 
-function nextBody(kind: string, text: string): Body {
-  if (kind === "json") return { kind: "json", text: text || "{\n}\n" };
-  if (kind === "text") return { kind: "text", contentType: "text/plain", text };
-  if (kind === "form") return { kind: "form", fields: [blankField()] };
-  if (kind === "multipart") return { kind: "multipart", fields: [{ kind: "text", enabled: true, name: "", value: "" }] };
-  if (kind === "file") return { kind: "file", path: "", contentType: "" };
-  return { kind: "none" };
-}
-
-function PartList({ parts, onChange }: { parts: Part[]; onChange: (parts: Part[]) => void }) {
+function PartList({ parts, onPickFile, onChange }: { parts: Part[]; onPickFile: () => Promise<string | null>; onChange: (parts: Part[]) => void }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-2">
       {parts.map((part, index) => (
-        <Flex gap={8} key={index} align="center">
+        <div key={index} className="grid items-center gap-2" style={{ gridTemplateColumns: "auto 110px minmax(0, 1fr) minmax(168px, 1.4fr) auto" }}>
           <Checkbox checked={part.enabled} aria-label={t("zdx.label.api.rowEnabled")} onChange={(event) => onChange(parts.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: event.target.checked } : item))} />
           <Select
             aria-label={t("zdx.label.api.partKind")}
             value={part.kind}
-            style={{ width: 110 }}
+            style={{ width: "100%" }}
             options={[
               { value: "text", label: t("zdx.label.api.bodyText") },
               { value: "file", label: t("zdx.label.api.bodyFile") },
@@ -401,13 +603,41 @@ function PartList({ parts, onChange }: { parts: Part[]; onChange: (parts: Part[]
           {part.kind === "text" ? (
             <Input aria-label={t("zdx.label.api.value")} placeholder={t("zdx.label.api.value")} value={part.value} onChange={(event) => onChange(parts.map((item, itemIndex) => itemIndex === index && item.kind === "text" ? { ...item, value: event.target.value } : item))} />
           ) : (
-            <Input aria-label={t("zdx.label.api.filePath")} placeholder={t("zdx.placeholder.api.filePath")} value={part.path} onChange={(event) => onChange(parts.map((item, itemIndex) => itemIndex === index && item.kind === "file" ? { ...item, path: event.target.value } : item))} />
+            <div className="min-w-0 overflow-hidden">
+              <FileChooser path={part.path} onPick={() => {
+                void onPickFile().then((path) => {
+                  if (!path) return;
+                  onChange(parts.map((item, itemIndex) => itemIndex === index && item.kind === "file" ? { ...item, path } : item));
+                });
+              }} />
+            </div>
           )}
-          <Button aria-label={t("zdx.label.api.delete")} icon={<DeleteOutlined />} onClick={() => onChange(parts.filter((_, itemIndex) => itemIndex !== index))} />
-        </Flex>
+          <Tooltip title={t("zdx.label.api.delete")}>
+            <Button aria-label={t("zdx.label.api.delete")} icon={<DeleteOutlined />} onClick={() => onChange(parts.filter((_, itemIndex) => itemIndex !== index))} />
+          </Tooltip>
+        </div>
       ))}
-      <Button icon={<PlusOutlined />} onClick={() => onChange([...parts, { kind: "text", enabled: true, name: "", value: "" }])}>{t("zdx.label.api.add")}</Button>
+      <Tooltip title={t("zdx.label.api.add")}>
+        <Button type="dashed" aria-label={t("zdx.label.api.add")} icon={<PlusOutlined />} onClick={() => onChange([...parts, { kind: "text", enabled: true, name: "", value: "" }])} />
+      </Tooltip>
     </div>
+  );
+}
+
+function FileChooser({ path, onPick }: { path: string; onPick: () => void }) {
+  const { t } = useTranslation();
+  const name = path.split(/[/\\]/).filter(Boolean).pop() ?? "";
+  return (
+    <Flex gap={8} align="center" className="min-w-0 w-full">
+      <Tooltip title={t("zdx.label.api.chooseFile")}>
+        <Button className="shrink-0" aria-label={t("zdx.label.api.chooseFile")} icon={<FolderOpenOutlined />} onClick={onPick} />
+      </Tooltip>
+      <Tooltip title={path || undefined}>
+        <span className="min-w-0 flex-1">
+          <Typography.Text ellipsis type={name ? undefined : "secondary"}>{name || t("zdx.text.api.noFile")}</Typography.Text>
+        </span>
+      </Tooltip>
+    </Flex>
   );
 }
 
@@ -425,21 +655,21 @@ function AuthEditor({
   const { t } = useTranslation();
   return (
     <div className="flex max-w-xl flex-col gap-3">
-      <Radio.Group
+      <Segmented
         value={auth.kind}
-        onChange={(event) => {
-          const kind = event.target.value;
+        options={[
+          { value: "none", label: t("zdx.label.api.authNone") },
+          { value: "basic", label: t("zdx.label.api.basic") },
+          { value: "bearer", label: t("zdx.label.api.bearer") },
+          { value: "apikey", label: t("zdx.label.api.apikey") },
+        ]}
+        onChange={(kind) => {
           if (kind === "basic") onAuth({ kind: "basic", username: "" });
           else if (kind === "bearer") onAuth({ kind: "bearer" });
           else if (kind === "apikey") onAuth({ kind: "apikey", in: "header", name: "" });
           else onAuth({ kind: "none" });
         }}
-      >
-        <Radio value="none">{t("zdx.label.api.authNone")}</Radio>
-        <Radio value="basic">{t("zdx.label.api.basic")}</Radio>
-        <Radio value="bearer">{t("zdx.label.api.bearer")}</Radio>
-        <Radio value="apikey">{t("zdx.label.api.apikey")}</Radio>
-      </Radio.Group>
+      />
       {auth.kind === "basic" && (
         <Input aria-label={t("zdx.label.api.username")} placeholder={t("zdx.label.api.username")} value={auth.username} onChange={(event) => onAuth({ ...auth, username: event.target.value })} />
       )}
@@ -471,7 +701,153 @@ function AuthEditor({
   );
 }
 
+function SocketForm({
+  mode,
+  request,
+  authSecret,
+  sending,
+  canFrame,
+  tabBarBackground,
+  onChange,
+  onSecret,
+  onSend,
+  onCancel,
+  onFrame,
+}: {
+  mode: "websocket" | "socketio";
+  request: NonNullable<Draft["document"]["http"]>;
+  authSecret: string;
+  sending: boolean;
+  canFrame: boolean;
+  tabBarBackground: string;
+  onChange: (request: NonNullable<Draft["document"]["http"]>) => void;
+  onSecret: (secret: string) => void;
+  onSend: () => void;
+  onCancel: () => void;
+  onFrame: (text: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [eventName, setEventName] = useState("message");
+  const [text, setText] = useState("");
+
+  function submit() {
+    const value = text;
+    if (!value || !canFrame) return;
+    onFrame(mode === "socketio" ? JSON.stringify({ event: eventName.trim() || "message", data: value }) : value);
+    setText("");
+  }
+
+  return (
+    <>
+      <Flex gap={8} align="center" className="shrink-0">
+        <Input
+          aria-label={t("zdx.label.api.url")}
+          placeholder={mode === "socketio" ? t("zdx.placeholder.api.socketio") : t("zdx.placeholder.api.websocket")}
+          value={request.url}
+          className="min-w-0 flex-1"
+          onPressEnter={onSend}
+          onChange={(event) => onChange({ ...request, url: event.target.value })}
+        />
+        <Tooltip title={sending ? t("zdx.label.api.cancel") : t("zdx.label.api.connect")}>
+          <Button type="primary" aria-label={t("zdx.label.api.connect")} icon={<SendOutlined />} loading={sending} onClick={() => { if (!sending) onSend(); }} />
+        </Tooltip>
+        {sending && (
+          <Tooltip title={t("zdx.label.api.cancel")}>
+            <Button aria-label={t("zdx.label.api.cancel")} icon={<StopOutlined />} onClick={onCancel} />
+          </Tooltip>
+        )}
+      </Flex>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <Tabs
+          className="h-full"
+          size="small"
+          defaultActiveKey="headers"
+          styles={{ body: { height: "100%" }, content: { height: "100%", overflow: "auto" } }}
+          tabBarStyle={{ position: "sticky", top: 0, zIndex: 1, background: tabBarBackground, marginBottom: 8 }}
+          items={[
+            {
+              key: "headers",
+              label: t("zdx.label.api.tabHeader"),
+              children: <ParamTable title={t("zdx.label.api.commonHeader")} rows={request.headers} onChange={(headers) => onChange({ ...request, headers })} />,
+            },
+            {
+              key: "query",
+              label: t("zdx.label.api.tabQuery"),
+              children: <ParamTable title={t("zdx.label.api.tabQuery")} rows={request.query} onChange={(query) => onChange({ ...request, query })} />,
+            },
+            {
+              key: "auth",
+              label: t("zdx.label.api.auth"),
+              children: <AuthEditor auth={request.auth} secret={authSecret} onAuth={(auth) => onChange({ ...request, auth })} onSecret={onSecret} />,
+            },
+            {
+              key: "cookie",
+              label: t("zdx.label.api.cookies"),
+              children: <ParamTable title={t("zdx.label.api.cookies")} rows={request.cookies} onChange={(cookies) => onChange({ ...request, cookies })} />,
+            },
+            {
+              key: "settings",
+              label: t("zdx.label.api.requestSettings"),
+              children: <RequestSettings request={request} onChange={onChange} redirects={false} />,
+            },
+          ]}
+        />
+      </div>
+      {sending && (
+        <Flex gap={8} align="center" className="shrink-0">
+          {mode === "socketio" && (
+            <Input
+              aria-label={t("zdx.placeholder.api.socketEvent")}
+              placeholder={t("zdx.placeholder.api.socketEvent")}
+              value={eventName}
+              style={{ width: 140 }}
+              onChange={(event) => setEventName(event.target.value)}
+            />
+          )}
+          <Input
+            aria-label={t("zdx.placeholder.api.socketMessage")}
+            placeholder={t("zdx.placeholder.api.socketMessage")}
+            value={text}
+            maxLength={65536}
+            onChange={(event) => setText(event.target.value)}
+            onPressEnter={submit}
+          />
+          <Tooltip title={t("zdx.label.api.send")}>
+            <Button aria-label={t("zdx.label.api.send")} type="primary" icon={<SendOutlined />} disabled={!canFrame || text.length === 0} onClick={submit} />
+          </Tooltip>
+        </Flex>
+      )}
+    </>
+  );
+}
+
 function RequestSettings({
+  request,
+  onChange,
+  redirects = true,
+}: {
+  request: NonNullable<Draft["document"]["http"]>;
+  onChange: (request: NonNullable<Draft["document"]["http"]>) => void;
+  redirects?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-3">
+      <Timeout value={request.timeoutSeconds} onChange={(timeoutSeconds) => onChange({ ...request, timeoutSeconds })} />
+      {redirects && (
+        <Checkbox checked={request.followRedirects} onChange={(event) => onChange({ ...request, followRedirects: event.target.checked })}>
+          {t("zdx.label.api.followRedirects")}
+        </Checkbox>
+      )}
+      <Checkbox checked={request.insecureTls} onChange={(event) => onChange({ ...request, insecureTls: event.target.checked })}>
+        {t("zdx.label.api.insecureTls")}
+      </Checkbox>
+      {request.insecureTls && <Alert type="warning" showIcon message={t("zdx.text.api.insecureTls")} />}
+    </div>
+  );
+}
+
+function ApiDoc({
   request,
   onChange,
 }: {
@@ -479,16 +855,46 @@ function RequestSettings({
   onChange: (request: NonNullable<Draft["document"]["http"]>) => void;
 }) {
   const { t } = useTranslation();
+  const example = request.example;
+  const json = Boolean(example && (example.contentType.includes("json") || example.body.trim().startsWith("{") || example.body.trim().startsWith("[")));
   return (
-    <div className="flex flex-col gap-3">
-      <Timeout value={request.timeoutSeconds} onChange={(timeoutSeconds) => onChange({ ...request, timeoutSeconds })} />
-      <Checkbox checked={request.followRedirects} onChange={(event) => onChange({ ...request, followRedirects: event.target.checked })}>
-        {t("zdx.label.api.followRedirects")}
-      </Checkbox>
-      <Checkbox checked={request.insecureTls} onChange={(event) => onChange({ ...request, insecureTls: event.target.checked })}>
-        {t("zdx.label.api.insecureTls")}
-      </Checkbox>
-      {request.insecureTls && <Alert type="warning" showIcon message={t("zdx.text.api.insecureTls")} />}
+    <div className="flex max-w-3xl flex-col gap-3">
+      <Flex gap={8} align="center">
+        <span>{t("zdx.label.api.status")}</span>
+        <Segmented
+          value={request.status}
+          options={API_STATUSES.map((status) => ({ value: status, label: t(`zdx.label.api.statusValue.${status}`) }))}
+          onChange={(status) => {
+            if (status === "developing" || status === "done" || status === "deprecated") onChange({ ...request, status });
+          }}
+        />
+      </Flex>
+      <Input.TextArea
+        aria-label={t("zdx.label.api.description")}
+        rows={5}
+        value={request.description}
+        placeholder={t("zdx.placeholder.api.apiDescription")}
+        onChange={(event) => onChange({ ...request, description: event.target.value })}
+      />
+      <Typography.Text>{t("zdx.label.api.example")}</Typography.Text>
+      {example ? (
+        <div className="flex flex-col gap-2">
+          <Flex gap={8} align="center">
+            {example.status > 0 && <Tag>{example.status}</Tag>}
+            {example.contentType && <Typography.Text type="secondary">{example.contentType}</Typography.Text>}
+            <Tooltip title={t("zdx.label.api.clearExample")}>
+              <Button aria-label={t("zdx.label.api.clearExample")} icon={<ClearOutlined />} onClick={() => onChange({ ...request, example: null })} />
+            </Tooltip>
+          </Flex>
+          {json ? (
+            <JsonEditor value={example.body} label={t("zdx.label.api.example")} readOnly height="220px" />
+          ) : (
+            <Input.TextArea aria-label={t("zdx.label.api.example")} rows={8} readOnly value={example.body} />
+          )}
+        </div>
+      ) : (
+        <Typography.Text type="secondary">{t("zdx.text.api.noExample")}</Typography.Text>
+      )}
     </div>
   );
 }

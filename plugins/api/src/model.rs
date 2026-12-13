@@ -36,6 +36,25 @@ pub struct Field {
     pub name: String,
     #[serde(default)]
     pub value: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(rename = "type", default = "string_type")]
+    pub field_type: String,
+}
+
+impl Default for Field {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            name: String::new(),
+            value: String::new(),
+            description: String::new(),
+            required: false,
+            field_type: string_type(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -128,6 +147,42 @@ impl Auth {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Globals {
+    #[serde(default)]
+    pub headers: Vec<Field>,
+    #[serde(default)]
+    pub query: Vec<Field>,
+    #[serde(default)]
+    pub body: Vec<Field>,
+    #[serde(default)]
+    pub cookies: Vec<Field>,
+    #[serde(default)]
+    pub auth: Auth,
+    #[serde(default)]
+    pub pre_script: String,
+    #[serde(default)]
+    pub post_script: String,
+    #[serde(default)]
+    pub jar: Vec<JarCookie>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JarCookie {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub domain: String,
+    #[serde(default)]
+    pub path: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRequest {
@@ -140,6 +195,10 @@ pub struct HttpRequest {
     #[serde(default)]
     pub headers: Vec<Field>,
     #[serde(default)]
+    pub path: Vec<Field>,
+    #[serde(default)]
+    pub cookies: Vec<Field>,
+    #[serde(default)]
     pub body: Body,
     #[serde(default)]
     pub auth: Auth,
@@ -149,10 +208,39 @@ pub struct HttpRequest {
     pub follow_redirects: bool,
     #[serde(default)]
     pub insecure_tls: bool,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "developing")]
+    pub status: String,
+    #[serde(default)]
+    pub example: Option<ResponseExample>,
+    #[serde(default)]
+    pub pre_script: String,
+    #[serde(default)]
+    pub post_script: String,
 }
 
 fn get_method() -> String {
     "GET".to_string()
+}
+
+fn string_type() -> String {
+    "string".to_string()
+}
+
+fn developing() -> String {
+    "developing".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ResponseExample {
+    #[serde(default)]
+    pub status: i64,
+    #[serde(default)]
+    pub content_type: String,
+    #[serde(default)]
+    pub body: String,
 }
 
 pub fn default_timeout() -> u64 {
@@ -251,4 +339,52 @@ pub fn valid_var_name(name: &str) -> bool {
 
 pub fn timeout_ok(seconds: u64) -> bool {
     (1..=600).contains(&seconds)
+}
+
+pub fn listed_method(protocol: &str, document: &str) -> String {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(document) else {
+        return if protocol == "grpc" { String::new() } else { "GET".to_string() };
+    };
+    if protocol == "grpc" {
+        return text_at(&value, &["grpc", "method"]);
+    }
+    if protocol == "sse" {
+        return "SSE".to_string();
+    }
+    if protocol == "websocket" {
+        return "WS".to_string();
+    }
+    if protocol == "socketio" {
+        return "IO".to_string();
+    }
+    let method = text_at(&value, &["http", "method"]);
+    if method.is_empty() { "GET".to_string() } else { method }
+}
+
+fn text_at(value: &serde_json::Value, path: &[&str]) -> String {
+    let mut current = value;
+    for key in path {
+        current = match current.get(*key) {
+            Some(next) => next,
+            None => return String::new(),
+        };
+    }
+    current.as_str().unwrap_or("").trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listed_method;
+
+    #[test]
+    fn listed_method_reads_http_and_grpc_names() {
+        assert_eq!(listed_method("http", r#"{"protocol":"http","http":{"method":"POST"}}"#), "POST");
+        assert_eq!(listed_method("http", r#"{"protocol":"http","http":{}}"#), "GET");
+        assert_eq!(listed_method("http", "not-json"), "GET");
+        assert_eq!(listed_method("grpc", r#"{"protocol":"grpc","grpc":{"method":"Once"}}"#), "Once");
+        assert_eq!(listed_method("grpc", r#"{"protocol":"grpc"}"#), "");
+        assert_eq!(listed_method("sse", r#"{"protocol":"sse","http":{"method":"POST"}}"#), "SSE");
+        assert_eq!(listed_method("websocket", r#"{"protocol":"websocket","http":{"method":"GET"}}"#), "WS");
+        assert_eq!(listed_method("socketio", r#"{"protocol":"socketio","http":{"url":"http://localhost:3000"}}"#), "IO");
+    }
 }

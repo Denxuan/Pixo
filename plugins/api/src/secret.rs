@@ -97,6 +97,14 @@ pub fn collection_var(id: i64, name: &str) -> String {
     format!("collection/{id}/{name}")
 }
 
+pub fn global_var(name: &str) -> String {
+    format!("global/{name}")
+}
+
+pub fn global_auth() -> String {
+    "global/auth".to_string()
+}
+
 fn entry(account: &str) -> Result<Entry, ApiError> {
     Entry::new(SERVICE, account).map_err(map_keyring)
 }

@@ -121,18 +121,21 @@ mod tests {
             enabled: true,
             name: "Host".to_string(),
             value: "evil".to_string(),
+            ..Field::default()
         }];
         assert_eq!(check_headers(&headers).unwrap_err().code, "invalid_input");
         let length = vec![Field {
             enabled: true,
             name: "Content-Length".to_string(),
             value: "1".to_string(),
+            ..Field::default()
         }];
         assert_eq!(check_headers(&length).unwrap_err().code, "invalid_input");
         let broken = vec![Field {
             enabled: true,
             name: "X-Name".to_string(),
             value: "a\r\nb".to_string(),
+            ..Field::default()
         }];
         assert_eq!(check_headers(&broken).unwrap_err().code, "invalid_input");
         assert!(parse_http_url("https://example.com/users").is_ok());
