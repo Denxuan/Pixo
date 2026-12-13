@@ -1,0 +1,116 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import AutoImport from "unplugin-auto-import/vite";
+import UnoCSS from "unocss/vite";
+import { presetWind3 } from "unocss";
+// @ts-expect-error type error without @types/node package
+import path from "node:path";
+// @ts-expect-error type error without @types/node package
+import { fileURLToPath } from "node:url";
+
+const pluginRoot = path.dirname(fileURLToPath(import.meta.url));
+const shim = (name: string) => path.join(pluginRoot, "shims", name);
+
+export default defineConfig({
+  root: pluginRoot,
+  plugins: [
+    AutoImport({
+      dts: false,
+      imports: [
+        { react: ["useState", "useEffect", "useRef", "useCallback", "useMemo", "useId", "useSyncExternalStore"] },
+        { "react-i18next": ["useTranslation"] },
+        {
+          antd: [
+            ["theme", "antdTheme"],
+            "Alert",
+            "Button",
+            "Card",
+            "Checkbox",
+            "Dropdown",
+            "Empty",
+            "Flex",
+            "Input",
+            "InputNumber",
+            "Modal",
+            "Popconfirm",
+            "Radio",
+            "Segmented",
+            "Select",
+            "Space",
+            "Spin",
+            "Switch",
+            "Tabs",
+            "Tag",
+            "Tooltip",
+            "Typography",
+          ],
+        },
+        {
+          "@ant-design/icons": [
+            "ApiOutlined",
+            "ArrowUpOutlined",
+            "CopyOutlined",
+            "DeleteOutlined",
+            "EditOutlined",
+            "EllipsisOutlined",
+            "FileTextOutlined",
+            "FolderOpenOutlined",
+            "FolderOutlined",
+            "HistoryOutlined",
+            "ImportOutlined",
+            "KeyOutlined",
+            "PlusOutlined",
+            "ReloadOutlined",
+            "SendOutlined",
+            "SettingOutlined",
+            "StopOutlined",
+            "UploadOutlined",
+          ],
+        },
+      ],
+    }),
+    UnoCSS({
+      presets: [presetWind3({ dark: "class" })],
+      content: {
+        filesystem: [
+          path.join(pluginRoot, "ui/**/*.{ts,tsx}"),
+          path.join(pluginRoot, "shims/**/*.{ts,tsx}"),
+        ],
+      },
+    }),
+    react(),
+  ],
+  resolve: {
+    alias: [
+      { find: /^react$/, replacement: shim("react.ts") },
+      { find: /^react\/jsx-runtime$/, replacement: shim("jsx-runtime.ts") },
+      { find: /^react\/jsx-dev-runtime$/, replacement: shim("jsx-runtime.ts") },
+      { find: /^antd$/, replacement: shim("antd.ts") },
+      { find: /^@ant-design\/icons$/, replacement: shim("icons.ts") },
+      { find: /^react-i18next$/, replacement: shim("i18n.ts") },
+      { find: /^react-router$/, replacement: shim("router.ts") },
+      { find: /^@tauri-apps\/api\/event$/, replacement: shim("event.ts") },
+      { find: /^@tauri-apps\/plugin-opener$/, replacement: shim("opener.ts") },
+      { find: /^@\/components\/Page$/, replacement: shim("page.tsx") },
+      { find: /^@\/components\/ToolState$/, replacement: shim("tool-state.tsx") },
+      { find: /^@\/components\/SettingGroup$/, replacement: shim("setting-group.tsx") },
+      { find: /^@\/utils\/desktop$/, replacement: shim("desktop.ts") },
+      { find: /^@\/utils\/theme$/, replacement: shim("theme.ts") },
+      { find: /^@\/stores\/settings$/, replacement: shim("settings.ts") },
+      { find: /^@plugins\/api/, replacement: pluginRoot },
+    ],
+  },
+  build: {
+    outDir: "target/ui",
+    emptyOutDir: true,
+    cssCodeSplit: false,
+    lib: {
+      entry: path.join(pluginRoot, "ui/register.tsx"),
+      formats: ["es"],
+      fileName: () => "ui.js",
+    },
+    rollupOptions: {
+      output: { codeSplitting: false },
+    },
+  },
+});

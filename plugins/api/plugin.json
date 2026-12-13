@@ -1,0 +1,62 @@
+{
+  "manifestVersion": 1,
+  "name": "api",
+  "displayName": { "zh-CN": "接口", "en": "API" },
+  "description": { "zh-CN": "调试 HTTP 和 gRPC 接口", "en": "Debug HTTP and gRPC APIs" },
+  "version": "1.0.0",
+  "order": 40,
+  "engines": { "pixo": "^1.0.0" },
+  "activationEvents": ["onStartupFinished"],
+  "platforms": ["macos", "windows", "linux"],
+  "main": {
+    "macos": "libpixo_api.dylib",
+    "linux": "libpixo_api.so",
+    "windows": "pixo_api.dll"
+  },
+  "browser": "ui.js",
+  "permissions": ["path:appdata", "dialog:allow-open", "opener:allow-reveal-item-in-dir"],
+  "process": [],
+  "contributes": {
+    "views": [{
+      "id": "api",
+      "group": "more",
+      "icon": "ApiOutlined",
+      "category": { "id": "api", "zh-CN": "接口", "en": "API" }
+    }],
+    "commands": [
+      { "command": "api.status", "title": "Status" },
+      { "command": "api.set_enabled", "title": "Set enabled" },
+      { "command": "api.collections", "title": "Collections" },
+      { "command": "api.collection_save", "title": "Save collection" },
+      { "command": "api.collection_delete", "title": "Delete collection" },
+      { "command": "api.folder_save", "title": "Save folder" },
+      { "command": "api.folder_delete", "title": "Delete folder" },
+      { "command": "api.request_get", "title": "Get request" },
+      { "command": "api.request_save", "title": "Save request" },
+      { "command": "api.request_delete", "title": "Delete request" },
+      { "command": "api.request_duplicate", "title": "Duplicate request" },
+      { "command": "api.reorder", "title": "Reorder" },
+      { "command": "api.environments", "title": "Environments" },
+      { "command": "api.environment_save", "title": "Save environment" },
+      { "command": "api.environment_delete", "title": "Delete environment" },
+      { "command": "api.environment_activate", "title": "Activate environment" },
+      { "command": "api.variable_save", "title": "Save variable" },
+      { "command": "api.variable_delete", "title": "Delete variable" },
+      { "command": "api.exchange_send", "title": "Send exchange" },
+      { "command": "api.exchange_cancel", "title": "Cancel exchange" },
+      { "command": "api.history", "title": "History" },
+      { "command": "api.history_delete", "title": "Delete history" },
+      { "command": "api.history_clear", "title": "Clear history" },
+      { "command": "api.proto_import", "title": "Import proto" },
+      { "command": "api.proto_sets", "title": "Proto sets" },
+      { "command": "api.proto_delete", "title": "Delete proto set" },
+      { "command": "api.proto_methods", "title": "Proto methods" },
+      { "command": "api.export_collection", "title": "Export collection" },
+      { "command": "api.import_collection", "title": "Import collection" },
+      { "command": "api.save_body", "title": "Save response body" },
+      { "command": "api.settings_get", "title": "Get settings" },
+      { "command": "api.settings_set", "title": "Set settings" }
+    ],
+    "events": ["api.enabled"]
+  }
+}
