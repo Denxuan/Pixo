@@ -1,13 +1,13 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { ClipboardRequestError, clipboardSetLabel, dismissClipboardPanel } from "@/api/clipboard";
+import { ClipboardRequestError, clipboardReveal, clipboardSetLabel, dismissClipboardPanel } from "@/api/clipboard";
 import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
 import { ClearHistoryButton, ClipboardUseHints, confirmClipboardClear } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
 import NoticeBar from "@/components/NoticeBar";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
-import { clipboardErrorText } from "@/utils/clipboardMessage";
+import { clipboardErrorText, clipboardRevealLabel } from "@/utils/clipboardMessage";
 import { clipGesture, isTextEditingTarget } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
@@ -31,6 +31,7 @@ export default function ClipboardPanel() {
   const [index, setIndex] = useState(0);
   const [message, setMessage] = useState("");
   const [stickingId, setStickingId] = useState<number | null>(null);
+  const [revealingId, setRevealingId] = useState<number | null>(null);
   const [messageTone, setMessageTone] = useState<"success" | "warning">("success");
   const [clearOpen, setClearOpen] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
@@ -201,6 +202,24 @@ export default function ClipboardPanel() {
       pendingClose.current = null;
       setMessageTone("warning");
       if (error instanceof ClipboardRequestError) setMessage(clipboardErrorText(t, error));
+    }
+  }
+
+  async function reveal(id: number) {
+    if (revealingId !== null) return;
+    setRevealingId(id);
+    setMessage("");
+    try {
+      const result = await clipboardReveal(id);
+      if (result.missing.length > 0) {
+        setMessageTone("warning");
+        setMessage(t("zdx.text.clipboard.revealMissing", { count: result.missing.length }));
+      }
+    } catch (error) {
+      setMessageTone("warning");
+      setMessage(error instanceof ClipboardRequestError ? clipboardErrorText(t, error) : t("zdx.text.clipboard.error.unknown"));
+    } finally {
+      setRevealingId(null);
     }
   }
 
@@ -410,6 +429,12 @@ export default function ClipboardPanel() {
                 }).finally(() => setStickingId(null));
               }}
               stickingId={stickingId}
+              onReveal={(id) => {
+                window.clearTimeout(copyTimer.current);
+                void reveal(id);
+              }}
+              revealingId={revealingId}
+              revealLabel={clipboardRevealLabel(t, history.status?.platform)}
               onDelete={(id) => void history.deleteItem(id)}
               numberShortcuts={numberShortcuts}
               labelFor={(item) => item.pinned && item.id === active?.id ? (

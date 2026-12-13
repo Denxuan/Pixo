@@ -17,8 +17,8 @@ use super::monitor::{self, MonitorEvent};
 use super::store::{self, Store, UpsertRequest, UpsertResult};
 use super::util::{
     PRODUCED_IMAGE_LIMIT, app_excluded, decode_png, encode_png, files_size_bytes, gif_still_png,
-    hash_files, hash_image, image_rgba_len, is_gif, now_millis, png_dimensions, thumbnail_png,
-    type_ignored,
+    hash_files, hash_image, image_rgba_len, is_gif, now_millis, partition_existing_paths,
+    png_dimensions, thumbnail_png, type_ignored,
 };
 use crate::shortcut;
 
@@ -139,6 +139,27 @@ impl ClipboardState {
         let (png, thumbnail) = store::image_paths(&self.inner.images_dir, &hash);
         let path = if thumb { thumbnail } else { png };
         fs::read(&path).map_err(|_| ClipboardError::new("not_found"))
+    }
+
+    pub fn files_to_reveal(&self, id: i64) -> Result<(Vec<String>, Vec<String>), ClipboardError> {
+        let detail = lock(&self.inner.store).get(id)?;
+        if detail.kind.as_str() != "files" {
+            return Err(ClipboardError::new("not_found"));
+        }
+        let mut resolved = Vec::new();
+        let mut missing = Vec::new();
+        for path in detail.files {
+            match self.inner.platform.prepare_file_path(&path) {
+                Some(real) => resolved.push(real),
+                None => missing.push(path),
+            }
+        }
+        let (existing, gone) = partition_existing_paths(&resolved);
+        missing.extend(gone);
+        if existing.is_empty() {
+            return Err(ClipboardError::new("file_missing"));
+        }
+        Ok((existing, missing))
     }
 
     pub fn copy(&self, id: i64, plain: bool) -> Result<CopyOutcome, ClipboardError> {

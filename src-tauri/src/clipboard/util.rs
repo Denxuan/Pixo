@@ -122,6 +122,21 @@ pub fn files_size_bytes(paths: &[String]) -> i64 {
         .sum()
 }
 
+/// Split resolved paths into those still on disk and those that are gone.
+/// A directory counts as present so a copied folder can be shown in the file manager.
+pub fn partition_existing_paths(paths: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut existing = Vec::new();
+    let mut missing = Vec::new();
+    for path in paths {
+        if std::fs::metadata(path).is_ok() {
+            existing.push(path.clone());
+        } else {
+            missing.push(path.clone());
+        }
+    }
+    (existing, missing)
+}
+
 pub fn opaque_cache_file(path: &str) -> bool {
     let name = file_name(path);
     let stem = match name.rsplit_once('.') {
@@ -530,6 +545,37 @@ mod tests {
             files_size_bytes(&[path.to_string_lossy().into_owned(), "/missing/nope".into()]),
             5
         );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn partition_existing_paths_keeps_files_and_folders_that_remain() {
+        let directory = std::env::temp_dir().join(format!(
+            "pixo-reveal-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let folder = directory.join("kept");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = directory.join("note.txt");
+        std::fs::write(&file, b"hello").unwrap();
+        let gone = directory.join("gone.txt");
+        let (existing, missing) = partition_existing_paths(&[
+            file.to_string_lossy().into_owned(),
+            folder.to_string_lossy().into_owned(),
+            gone.to_string_lossy().into_owned(),
+        ]);
+        assert_eq!(
+            existing,
+            vec![
+                file.to_string_lossy().into_owned(),
+                folder.to_string_lossy().into_owned(),
+            ]
+        );
+        assert_eq!(missing, vec![gone.to_string_lossy().into_owned()]);
         let _ = std::fs::remove_dir_all(directory);
     }
 

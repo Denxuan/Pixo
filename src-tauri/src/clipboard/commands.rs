@@ -2,8 +2,8 @@ use tauri::State;
 
 use super::error::ClipboardError;
 use super::model::{
-    ClipKind, CopyOutcome, Detail, InstalledApp, ListPage, Settings, SettingsUpdate, SourceMark,
-    Status, Summary,
+    ClipKind, CopyOutcome, Detail, InstalledApp, ListPage, RevealOutcome, Settings, SettingsUpdate,
+    SourceMark, Status, Summary,
 };
 use super::service::ClipboardState;
 
@@ -83,6 +83,19 @@ pub fn clipboard_copy(
         }
     }
     Ok(outcome)
+}
+
+#[tauri::command]
+pub fn clipboard_reveal(
+    state: State<'_, ClipboardState>,
+    id: i64,
+) -> Result<RevealOutcome, ClipboardError> {
+    let (existing, missing) = state.files_to_reveal(id)?;
+    tauri_plugin_opener::reveal_items_in_dir(&existing).map_err(|error| {
+        eprintln!("clipboard reveal: {error}");
+        ClipboardError::new("unsupported")
+    })?;
+    Ok(RevealOutcome { missing })
 }
 
 #[tauri::command]

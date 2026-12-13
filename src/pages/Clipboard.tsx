@@ -1,4 +1,4 @@
-import { ClipboardRequestError, clipboardSaveText, clipboardSetEnabled, clipboardSetLabel } from "@/api/clipboard";
+import { ClipboardRequestError, clipboardReveal, clipboardSaveText, clipboardSetEnabled, clipboardSetLabel } from "@/api/clipboard";
 import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
 import { confirmClipboardClear, ClipboardUseHints } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
@@ -9,7 +9,7 @@ import { StatusDot } from "@/components/ToolState";
 import ClipboardSettingsPage from "@/pages/ClipboardSettings";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
-import { clipboardErrorText, clipboardReasonText, clipboardStatusText } from "@/utils/clipboardMessage";
+import { clipboardErrorText, clipboardReasonText, clipboardRevealLabel, clipboardStatusText } from "@/utils/clipboardMessage";
 import { clipGesture, isTextEditingTarget, type ClipGesture } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
@@ -25,6 +25,7 @@ export default function ClipboardPage() {
   const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState<"success" | "warning">("success");
   const [stickingId, setStickingId] = useState<number | null>(null);
+  const [revealingId, setRevealingId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const askedEnable = useRef(false);
   const [labelDraft, setLabelDraft] = useState("");
@@ -106,6 +107,24 @@ export default function ClipboardPage() {
   function choose(id: number, pointer?: { altKey: boolean; shiftKey: boolean }) {
     setActiveId(id);
     void applyClip(id, clipGesture(pasteAutomatically, pointer));
+  }
+
+  async function reveal(id: number) {
+    if (revealingId !== null) return;
+    setRevealingId(id);
+    setNotice("");
+    try {
+      const result = await clipboardReveal(id);
+      if (result.missing.length > 0) {
+        setNoticeTone("warning");
+        setNotice(t("zdx.text.clipboard.revealMissing", { count: result.missing.length }));
+      }
+    } catch (error) {
+      setNoticeTone("warning");
+      setNotice(error instanceof ClipboardRequestError ? clipboardErrorText(t, error) : t("zdx.text.clipboard.error.unknown"));
+    } finally {
+      setRevealingId(null);
+    }
   }
 
   async function stick(id: number) {
@@ -290,6 +309,9 @@ export default function ClipboardPage() {
                         onPin={(id, pinned) => void history.pinItem(id, pinned)}
                         onStick={(id) => void stick(id)}
                         stickingId={stickingId}
+                        onReveal={(id) => { setActiveId(id); void reveal(id); }}
+                        revealingId={revealingId}
+                        revealLabel={clipboardRevealLabel(t, status?.platform)}
                         onDelete={(id) => void history.deleteItem(id)}
                         labelFor={(item) => item.pinned ? (
                           <Input

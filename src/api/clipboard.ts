@@ -8,6 +8,7 @@ import type {
   ClipboardSettingsUpdate,
   ClipboardStatus,
   CopyResult,
+  RevealResult,
   ClipSummary,
 } from "@/types/clipboard";
 import { isDesktop } from "@/utils/desktop";
@@ -118,6 +119,10 @@ export function clipboardCopy(id: number, options?: { plain?: boolean; paste?: b
     plain: options?.plain ?? false,
     paste: options?.paste ?? false,
   });
+}
+
+export function clipboardReveal(id: number): Promise<RevealResult> {
+  return call("clipboard_reveal", { id });
 }
 
 export function clipboardPasteText(text: string) {

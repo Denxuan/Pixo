@@ -116,6 +116,10 @@ export interface CopyResult {
   pasteError: string | null;
 }
 
+export interface RevealResult {
+  missing: string[];
+}
+
 export function toSettingsUpdate(settings: ClipboardSettings, confirm = false): ClipboardSettingsUpdate {
   return {
     enabled: settings.enabled,

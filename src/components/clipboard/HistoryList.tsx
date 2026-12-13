@@ -201,6 +201,9 @@ export default function HistoryList({
   onPin,
   onStick,
   stickingId,
+  onReveal,
+  revealingId,
+  revealLabel,
   onDelete,
   numberShortcuts,
   labelFor,
@@ -214,6 +217,9 @@ export default function HistoryList({
   onPin: (id: number, pinned: boolean) => void;
   onStick?: (id: number) => void;
   stickingId?: number | null;
+  onReveal?: (id: number) => void;
+  revealingId?: number | null;
+  revealLabel?: string;
   onDelete: (id: number) => void;
   numberShortcuts?: Array<{ copy: string; paste: string }>;
   labelFor?: (item: ClipSummary) => ReactNode;
@@ -284,6 +290,7 @@ export default function HistoryList({
                 <div className={active ? "flex items-center" : "flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"}>
                   <Button type="text" size="small" aria-label={item.pinned ? t("zdx.label.clipboard.unpin") : t("zdx.label.clipboard.pin")} aria-pressed={item.pinned} icon={item.pinned ? <PushpinFilled /> : <PushpinOutlined />} style={item.pinned ? { color: token.colorWarning } : { color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPin(item.id, !item.pinned); }} />
                   {item.kind === "image" && onStick && <Button type="text" size="small" loading={stickingId === item.id} aria-label={t("zdx.label.clipboard.stick")} icon={<BorderOuterOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onStick(item.id); }} />}
+                  {item.kind === "files" && onReveal && <Button type="text" size="small" loading={revealingId === item.id} aria-label={revealLabel || t("zdx.label.clipboard.reveal")} icon={<FolderOpenOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onReveal(item.id); }} />}
                   {item.kind === "text" && onPlain && <Button type="text" size="small" aria-label={t("zdx.label.clipboard.pastePlain")} icon={<FontSizeOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPlain(item.id); }} />}
                   <Button type="text" size="small" aria-label={t("zdx.label.clipboard.copy")} icon={<CopyOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onCopy(item.id); }} />
                   <Button type="text" size="small" danger aria-label={t("zdx.label.clipboard.delete")} icon={<DeleteOutlined />} onClick={(event) => { event.stopPropagation(); onDelete(item.id); }} />

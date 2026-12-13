@@ -381,6 +381,12 @@ impl CopyOutcome {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevealOutcome {
+    pub missing: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PlatformCaps {
     pub platform: &'static str,

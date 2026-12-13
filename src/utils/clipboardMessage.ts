@@ -3,6 +3,10 @@ import type { ClipboardRequestError } from "@/api/clipboard";
 
 type Translate = TFunction;
 
+export function clipboardRevealLabel(t: Translate, platform: string | null | undefined) {
+  return t(platform === "macos" ? "zdx.label.clipboard.revealFinder" : "zdx.label.clipboard.reveal");
+}
+
 export function clipboardErrorText(t: Translate, error: ClipboardRequestError): string {
   if (error.code === "invalid_input" && error.params.reason === "kind_disabled") {
     return t("zdx.text.clipboard.kindDisabled");
