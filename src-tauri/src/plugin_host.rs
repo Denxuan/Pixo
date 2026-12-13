@@ -79,6 +79,7 @@ struct CatalogCache {
 }
 
 static CATALOG_CACHE: Mutex<Option<CatalogCache>> = Mutex::new(None);
+static CATALOG_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -314,11 +315,14 @@ async fn catalog_for(language: String) -> Result<Vec<CatalogEntry>, String> {
     if let Some(cached) = cached_catalog(&language) {
         return cached;
     }
+    let epoch = CATALOG_EPOCH.load(Ordering::Acquire);
     let language_for_fetch = language.clone();
     let parsed = tauri::async_runtime::spawn_blocking(move || fetch_catalog(&language_for_fetch))
         .await
         .map_err(|_| "download".to_string())?;
-    remember_catalog(&language, parsed.clone());
+    if CATALOG_EPOCH.load(Ordering::Acquire) == epoch {
+        remember_catalog(&language, parsed.clone());
+    }
     parsed
 }
 
@@ -346,6 +350,18 @@ fn remember_catalog(language: &str, result: Result<Vec<CatalogEntry>, String>) {
             result,
         });
     }
+}
+
+fn forget_catalog_cache() {
+    CATALOG_EPOCH.fetch_add(1, Ordering::AcqRel);
+    if let Ok(mut guard) = CATALOG_CACHE.lock() {
+        *guard = None;
+    }
+}
+
+#[tauri::command]
+pub fn plugin_refresh_catalog() {
+    forget_catalog_cache();
 }
 
 #[tauri::command]
@@ -1943,6 +1959,14 @@ mod tests {
         assert!(super::workspace_ui("../ssh").is_none());
         assert!(super::workspace_ui("ssh/../../ssh").is_none());
         assert!(super::workspace_ui("SSH").is_none());
+    }
+
+    #[test]
+    fn refresh_drops_the_cached_catalog() {
+        super::remember_catalog("zh-CN", Ok(Vec::new()));
+        assert!(super::cached_catalog("zh-CN").is_some());
+        super::forget_catalog_cache();
+        assert!(super::cached_catalog("zh-CN").is_none());
     }
 
     #[test]

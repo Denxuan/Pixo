@@ -1,6 +1,7 @@
+import type { TFunction } from "i18next";
 import type { ScreenshotRequestError } from "@/api/screenshot";
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = TFunction;
 
 export function screenshotErrorText(t: Translate, error: ScreenshotRequestError) {
   const reason = error.params.reason;

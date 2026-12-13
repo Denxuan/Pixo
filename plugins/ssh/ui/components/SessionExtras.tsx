@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { SshRequestError, sshDeleteSnippet, sshForwardClose, sshForwardOpen, sshForwards, sshSaveSnippet, sshSnippets } from "@/api/ssh";
 import type { SshForward, SshSnippet } from "@/types/ssh";
 import { sshErrorText } from "@/utils/sshMessage";
@@ -223,7 +224,7 @@ export default function SessionExtras({
   );
 }
 
-function forwardLabel(t: (key: string, options?: Record<string, unknown>) => string, item: SshForward) {
+function forwardLabel(t: TFunction, item: SshForward) {
   if (item.kind === "dynamic") return t("zdx.text.ssh.forwardDynamicRow", { port: item.listenPort });
   if (item.kind === "remote") return t("zdx.text.ssh.forwardRemoteRow", { listen: item.listenPort, host: item.targetHost, port: item.targetPort });
   return t("zdx.text.ssh.forwardLocalRow", { listen: item.listenPort, host: item.targetHost, port: item.targetPort });

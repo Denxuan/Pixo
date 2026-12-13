@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { DockerEndpoint, DockerKind } from "@plugins/docker/ui/types";
 
 export default function EndpointList({
@@ -98,7 +99,7 @@ function EndpointCard({
   phase: string;
   sshOff: boolean;
   token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorWarning: string; colorFillQuaternary: string; colorFillSecondary: string; colorSuccess: string; colorError: string };
-  t: (key: string, options?: Record<string, unknown>) => string;
+  t: TFunction;
   onConnect: (endpoint: DockerEndpoint) => void;
   onEdit: (endpoint: DockerEndpoint) => void;
   onDelete: (endpoint: DockerEndpoint) => void;
@@ -157,14 +158,14 @@ function EndpointCard({
   );
 }
 
-function phaseText(t: (key: string) => string, phase: string) {
+function phaseText(t: TFunction, phase: string) {
   if (phase === "ready") return t("zdx.text.docker.ready");
   if (phase === "closed") return t("zdx.text.docker.unreachableTitle");
   if (phase === "connecting") return t("zdx.text.docker.connecting");
   return "";
 }
 
-function kindLabel(t: (key: string) => string, kind: DockerKind) {
+function kindLabel(t: TFunction, kind: DockerKind) {
   if (kind === "local") return t("zdx.label.docker.kindLocal");
   return t("zdx.label.docker.kindSsh");
 }

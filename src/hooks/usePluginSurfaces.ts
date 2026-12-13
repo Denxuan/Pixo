@@ -15,7 +15,7 @@ export function usePluginSurfaces() {
     void (async () => {
       const next: PluginSurface[] = [];
       for (const plugin of ready) {
-        const result = await loadPluginSurface(plugin, { navigate, i18n, t });
+        const result = await loadPluginSurface(plugin, { navigate, i18n, t: (key, options) => (options ? t(key, options) : t(key)) });
         if (result.surface) next.push(result.surface);
       }
       if (alive) setSurfaces(next);

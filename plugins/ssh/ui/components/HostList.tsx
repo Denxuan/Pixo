@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { DragEvent } from "react";
 
 import type { SshHost } from "@/types/ssh";
@@ -151,7 +152,7 @@ function HostCard({
   host: SshHost;
   phase?: string;
   token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string; colorSuccess: string; colorError: string; colorWarning: string };
-  t: (key: string, options?: Record<string, unknown>) => string;
+  t: TFunction;
   draggable?: boolean;
   dragging?: boolean;
   onConnect: (host: SshHost) => void;
@@ -227,7 +228,7 @@ function HostCard({
 
 const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" };
 
-function phaseText(t: (key: string) => string, phase?: string) {
+function phaseText(t: TFunction, phase?: string) {
   if (phase === "ready") return t("zdx.text.ssh.ready");
   if (phase === "closed") return t("zdx.text.ssh.closed");
   if (phase === "connecting" || phase === "authenticating" || phase === "verifying") return t("zdx.text.ssh.connecting");

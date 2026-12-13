@@ -1,6 +1,7 @@
+import type { TFunction } from "i18next";
 import type { SshRequestError } from "@/api/ssh";
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = TFunction;
 
 export function sshErrorText(t: Translate, error: Pick<SshRequestError, "code" | "params">): string {
   const key = `zdx.text.ssh.error.${error.code}`;

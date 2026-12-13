@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { InputRef } from "antd";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
@@ -704,7 +705,7 @@ export default function TerminalView({
   );
 }
 
-function transferText(t: (key: string, options?: Record<string, unknown>) => string, language: string, task: TransferRow) {
+function transferText(t: TFunction, language: string, task: TransferRow) {
   const downloading = task.direction === "download";
   if (task.status === "failed") return sshErrorText(t, { code: task.code || "transfer_failed", params: {} });
   if (task.status === "done") {
@@ -736,7 +737,7 @@ async function copySelection(term: Terminal) {
   await navigator.clipboard.writeText(selection);
 }
 
-function paste(term: Terminal, text: string, t: (key: string) => string) {
+function paste(term: Terminal, text: string, t: TFunction) {
   if (!text) return;
   const multiline = text.includes("\n") || text.includes("\r");
   if (multiline && useSshAppearanceStore.getState().confirmPaste) {

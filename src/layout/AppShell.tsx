@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { clipboardStatus, takeClipboardMainRequest } from "@/api/clipboard";
-import { pluginUpdates } from "@/api/plugins";
+import { pluginUpdates, subscribePluginUpdates } from "@/api/plugins";
 import { screenshotGetSettings } from "@/api/screenshot";
 import FirstRun from "@/components/FirstRun";
 import PermissionPrompt from "@/components/PermissionPrompt";
@@ -76,22 +76,18 @@ export default function AppShell() {
   };
   const availablePlugins = pluginsFor(hostOs);
 
+  useEffect(() => subscribePluginUpdates((items) => setPluginUpdateCount(items.length)), []);
+
   useEffect(() => {
     if (!isDesktop()) return;
-    let alive = true;
     const load = () => {
-      void pluginUpdates(i18n.language || "zh-CN").then((items) => {
-        if (alive) setPluginUpdateCount(items.length);
-      }).catch(() => {
-        if (alive) setPluginUpdateCount(0);
-      });
+      void pluginUpdates(i18n.language || "zh-CN").catch(() => {});
     };
     load();
     const unlisten = listen("plugin://changed", () => {
       load();
     });
     return () => {
-      alive = false;
       void unlisten.then((stop) => stop());
     };
   }, [i18n.language]);

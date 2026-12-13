@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { MenuProps } from "antd";
 import { SshRequestError, sshCreateFile, sshEditFile, sshListDir, sshMakeDir, sshRemove, sshRename, sshSetMode } from "@/api/ssh";
 import type { SshRemoteEntry, SshRemoteListing } from "@/types/ssh";
@@ -14,7 +15,7 @@ function validMode(mode: string) {
   return /^[0-7]{3,4}$/.test(mode.trim());
 }
 
-function fileMenuItems(entry: SshRemoteEntry | null, selected: string[], hasParent: boolean, t: (key: string) => string): NonNullable<MenuProps["items"]> {
+function fileMenuItems(entry: SshRemoteEntry | null, selected: string[], hasParent: boolean, t: TFunction): NonNullable<MenuProps["items"]> {
   const linked = entry?.kind === "link" || entry?.kind === "other";
   const bulk = entry && selected.includes(entry.path) ? selected : entry && !linked ? [entry.path] : [];
   const items: NonNullable<MenuProps["items"]> = [];

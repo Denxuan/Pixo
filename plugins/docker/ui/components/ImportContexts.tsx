@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { DockerRequestError, dockerContextImport, dockerContextPreview } from "@plugins/docker/ui/api";
 import type { DockerContextPreview } from "@plugins/docker/ui/types";
 import { dockerErrorText } from "@plugins/docker/ui/message";
@@ -85,13 +86,13 @@ export default function ImportContexts({
   );
 }
 
-function kindLabel(t: (key: string) => string, kind: string) {
+function kindLabel(t: TFunction, kind: string) {
   if (kind === "local") return t("zdx.label.docker.kindLocal");
   if (kind === "ssh") return t("zdx.label.docker.kindSsh");
   return kind;
 }
 
-function warningText(t: (key: string) => string, row: DockerContextPreview) {
+function warningText(t: TFunction, row: DockerContextPreview) {
   if (row.warning === "unsupported") return t("zdx.text.docker.contextSkipped");
   if (row.warning === "ssh_unmatched") return t("zdx.text.docker.contextSsh");
   if (row.current) return t("zdx.text.docker.contextCurrent");

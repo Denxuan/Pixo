@@ -29,6 +29,7 @@
       "plugin": {
         "install": "Install",
         "update": "Update",
+        "refresh": "Refresh",
         "remove": "Remove",
         "cancel": "Cancel",
         "other": "Other"

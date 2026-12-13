@@ -56,6 +56,19 @@ export type PluginUiHost = {
 };
 
 let installedRequest: { language: string; promise: Promise<InstalledPlugin[]> } | null = null;
+let updateRequest = 0;
+const updateListeners = new Set<(updates: PluginUpdate[]) => void>();
+
+export function subscribePluginUpdates(listener: (updates: PluginUpdate[]) => void) {
+  updateListeners.add(listener);
+  return () => {
+    updateListeners.delete(listener);
+  };
+}
+
+function emitPluginUpdates(updates: PluginUpdate[]) {
+  for (const listener of updateListeners) listener(updates);
+}
 
 export function invalidatePluginInstalled() {
   installedRequest = null;
@@ -66,9 +79,21 @@ export function pluginCatalog(language: string) {
   return invoke<CatalogEntry[]>("plugin_catalog", { language });
 }
 
+export function pluginRefreshCatalog() {
+  if (!isDesktop()) return Promise.resolve();
+  return invoke<void>("plugin_refresh_catalog");
+}
+
 export function pluginUpdates(language: string) {
   if (!isDesktop()) return Promise.resolve([] as PluginUpdate[]);
-  return invoke<PluginUpdate[]>("plugin_updates", { language });
+  const current = ++updateRequest;
+  return invoke<PluginUpdate[]>("plugin_updates", { language }).then((items) => {
+    if (current === updateRequest) emitPluginUpdates(items);
+    return items;
+  }, (error: unknown) => {
+    if (current === updateRequest) emitPluginUpdates([]);
+    throw error;
+  });
 }
 
 export function pluginInstalled(language: string) {

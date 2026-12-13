@@ -21,7 +21,11 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
     let alive = true;
     setPhase("loading");
     setNode(null);
-    void loadPluginSurface(pluginRef.current, { navigate, i18n, t: (key, options) => translate.current(key, options) }).then((result) => {
+    void loadPluginSurface(pluginRef.current, {
+      navigate,
+      i18n,
+      t: (key, options) => (options ? translate.current(key, options) : translate.current(key)),
+    }).then((result) => {
       if (!alive) return;
       if (result.status === "missing") {
         setPhase("missing");

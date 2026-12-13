@@ -1,6 +1,7 @@
+import type { TFunction } from "i18next";
 import type { ClipboardRequestError } from "@/api/clipboard";
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = TFunction;
 
 export function clipboardErrorText(t: Translate, error: ClipboardRequestError): string {
   if (error.code === "invalid_input" && error.params.reason === "kind_disabled") {

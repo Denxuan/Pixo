@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { SshRequestError, sshConfigImport, sshConfigPreview } from "@/api/ssh";
 import type { SshConfigPreview } from "@/types/ssh";
 import { sshErrorText } from "@/utils/sshMessage";
@@ -95,7 +96,7 @@ export default function ImportConfig({
   );
 }
 
-function warningText(t: (key: string, options?: Record<string, unknown>) => string, warning: string) {
+function warningText(t: TFunction, warning: string) {
   if (warning === "duplicate") return t("zdx.text.ssh.importDuplicate");
   if (warning === "jump_missing") return t("zdx.text.ssh.importJumpMissing");
   if (warning === "identity_missing") return t("zdx.text.ssh.importIdentityMissing");

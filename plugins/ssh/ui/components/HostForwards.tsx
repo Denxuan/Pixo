@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { SshRequestError, sshHostForwardDelete, sshHostForwardSave, sshHostForwards } from "@/api/ssh";
 import type { SshForwardKind, SshSavedForward } from "@/types/ssh";
 import { sshErrorText } from "@/utils/sshMessage";
@@ -108,7 +109,7 @@ export default function HostForwards({ hostId }: { hostId: number }) {
   );
 }
 
-function forwardText(t: (key: string, options?: Record<string, unknown>) => string, item: SshSavedForward) {
+function forwardText(t: TFunction, item: SshSavedForward) {
   if (item.kind === "dynamic") return t("zdx.text.ssh.forwardDynamicRow", { port: item.listenPort });
   if (item.kind === "remote") return t("zdx.text.ssh.forwardRemoteRow", { listen: item.listenPort, host: item.targetHost, port: item.targetPort });
   return t("zdx.text.ssh.forwardLocalRow", { listen: item.listenPort, host: item.targetHost, port: item.targetPort });

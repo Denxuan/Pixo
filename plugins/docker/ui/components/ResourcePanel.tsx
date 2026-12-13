@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -1238,7 +1239,7 @@ function Overview({ summary }: { summary: EngineSummary }) {
   );
 }
 
-function actionsColumn<T>(t: (key: string) => string, width: number, render: (value: unknown, row: T, index: number) => ReactNode) {
+function actionsColumn<T>(t: TFunction, width: number, render: (value: unknown, row: T, index: number) => ReactNode) {
   const cell = { whiteSpace: "nowrap" as const, minWidth: width };
   return {
     title: t("zdx.label.docker.actions"),
@@ -1269,13 +1270,13 @@ function stateColor(state: string) {
   return "default";
 }
 
-function stateLabel(t: (key: string) => string, state: string) {
+function stateLabel(t: TFunction, state: string) {
   const key = `zdx.text.docker.containerState.${state}`;
   const label = t(key);
   return label === key ? state : label;
 }
 
-function composeOrigin(t: (key: string) => string, origin: string) {
+function composeOrigin(t: TFunction, origin: string) {
   if (origin === "engine") return t("zdx.text.docker.composeEngine");
   if (origin === "both") return t("zdx.text.docker.composeBoth");
   return t("zdx.text.docker.composeFile");
@@ -1297,7 +1298,7 @@ function InspectDrawer({ value, onClose }: { value: { title: string; body: strin
   );
 }
 
-function usageText(t: (key: string, options?: Record<string, unknown>) => string, usage: ContainerUsage) {
+function usageText(t: TFunction, usage: ContainerUsage) {
   if (usage.cpuPercent == null && usage.memoryBytes <= 0 && usage.memoryLimit == null) return "";
   const memory = formatBytes(usage.memoryBytes);
   const limit = usage.memoryLimit == null ? "" : formatBytes(usage.memoryLimit);
@@ -1327,7 +1328,7 @@ function UpdateMark({
   return <span>{t("zdx.text.docker.updateUnchecked")}</span>;
 }
 
-function pullStatusText(t: (key: string) => string, status: string): string {
+function pullStatusText(t: TFunction, status: string): string {
   const key = {
     "Pulling fs layer": "zdx.text.docker.pullLayer",
     "Waiting": "zdx.text.docker.pullWaiting",

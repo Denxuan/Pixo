@@ -1,6 +1,7 @@
+import type { TFunction } from "i18next";
 import { listen } from "@tauri-apps/api/event";
 
-import { invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRemove, pluginUpdates, type CatalogEntry, type InstalledPlugin, type PluginUpdate } from "@/api/plugins";
+import { invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRefreshCatalog, pluginRemove, pluginUpdates, type CatalogEntry, type InstalledPlugin, type PluginUpdate } from "@/api/plugins";
 import Page from "@/components/Page";
 import PluginNavIcon from "@/plugins/navIcon";
 import { isDesktop } from "@/utils/desktop";
@@ -38,6 +39,7 @@ export default function PluginSettings() {
   const [errorCode, setErrorCode] = useState("");
   const [busy, setBusy] = useState("");
   const [catalogPhase, setCatalogPhase] = useState<"loading" | "ready">(desktop ? "loading" : "ready");
+  const [refreshing, setRefreshing] = useState(false);
   const request = useRef(0);
 
   const load = useCallback(async () => {
@@ -74,6 +76,20 @@ export default function PluginSettings() {
       void unlisten.then((stop) => stop());
     };
   }, [desktop, load]);
+
+  async function refresh() {
+    setRefreshing(true);
+    setErrorCode("");
+    try {
+      await pluginRefreshCatalog();
+      invalidatePluginInstalled();
+      await load();
+    } catch {
+      setErrorCode("catalog");
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   function updatePlugin(item: { id: string; name: string; permissions: string[]; process: string[] }) {
     const entry = catalog.find((candidate) => candidate.id === item.id);
@@ -171,7 +187,20 @@ export default function PluginSettings() {
           : "";
 
   return (
-    <Page title={t("zdx.label.nav.plugins")} description={t("zdx.text.system.sectionPlugins")}>
+    <Page
+      title={t("zdx.label.nav.plugins")}
+      description={t("zdx.text.system.sectionPlugins")}
+      extra={(
+        <Button
+          icon={<ReloadOutlined />}
+          loading={refreshing}
+          disabled={!desktop || catalogPhase === "loading"}
+          onClick={() => void refresh()}
+        >
+          {t("zdx.label.plugin.refresh")}
+        </Button>
+      )}
+    >
       <Flex vertical gap={16}>
         {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
         {error && <Alert type="error" showIcon message={error} />}
@@ -224,7 +253,7 @@ export default function PluginSettings() {
   );
 }
 
-function describe(t: (key: string, options?: Record<string, unknown>) => string, description: string, permissions: string[], process: string[]) {
+function describe(t: TFunction, description: string, permissions: string[], process: string[]) {
   const permissionText = permissions.map((permission) => t(PERMISSION_KEYS[permission] ?? permission)).join("、");
   const processText = process.length > 0 ? t("zdx.text.system.plugin.process", { names: process.join("、") }) : "";
   return [description, permissionText, processText].filter(Boolean).join(" ");

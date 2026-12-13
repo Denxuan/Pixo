@@ -1,9 +1,10 @@
+import type { TFunction } from "i18next";
 import { Modal } from "antd";
 
 import Kbd from "@/components/Kbd";
 import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
-type Translate = (key: string) => string;
+type Translate = TFunction;
 
 export function confirmClipboardClear(t: Translate, all: boolean, onClear: () => Promise<unknown> | unknown, onDone?: () => void) {
   let settled = false;

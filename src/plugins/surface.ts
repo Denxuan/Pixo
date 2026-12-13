@@ -4,6 +4,7 @@ import * as Antd from "antd";
 import * as Icons from "@ant-design/icons";
 import type { ComponentType } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -33,7 +34,7 @@ export type PluginSurface = {
   export?: ComponentType<PluginDataSlot>;
   session?: ComponentType;
   capability?: ComponentType<{ desktop: boolean }>;
-  activity?: (profile: DataProfile | null, t: PluginTranslate) => string | Promise<string>;
+  activity?: (profile: DataProfile | null, t: TFunction) => string | Promise<string>;
 };
 
 export type SurfaceResult = {

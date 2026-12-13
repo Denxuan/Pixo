@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { DockerRequestError, dockerContainerForm } from "@plugins/docker/ui/api";
 import type { ContainerForm } from "@plugins/docker/ui/types";
 import { dockerErrorText } from "@plugins/docker/ui/message";
@@ -89,14 +90,14 @@ function Line({ label, value }: { label: string; value: string }) {
   );
 }
 
-function restartLabel(t: (key: string) => string, value: string) {
+function restartLabel(t: TFunction, value: string) {
   if (value === "always") return t("zdx.label.docker.restartAlways");
   if (value === "unless-stopped") return t("zdx.label.docker.restartUnlessStopped");
   if (value === "on-failure") return t("zdx.label.docker.restartOnFailure");
   return t("zdx.label.docker.restartNo");
 }
 
-function networkLabel(t: (key: string) => string, value: string) {
+function networkLabel(t: TFunction, value: string) {
   if (value === "host") return t("zdx.label.docker.netHost");
   if (value === "none") return t("zdx.label.docker.netNone");
   return value || "bridge";

@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 
@@ -446,7 +447,7 @@ function PackageRow({
   active: boolean;
   anchor?: boolean;
   busy: boolean;
-  t: (key: string, options?: Record<string, unknown>) => string;
+  t: TFunction;
   onUpdate?: () => void;
   onOpen?: () => void;
   onPin?: () => void;
@@ -473,7 +474,7 @@ function PackageRow({
   );
 }
 
-function confirmAll(t: (key: string) => string, onOk: () => void | Promise<void>) {
+function confirmAll(t: TFunction, onOk: () => void | Promise<void>) {
   Modal.confirm({
     title: t("zdx.text.brew.updateAllTitle"),
     content: t("zdx.text.brew.updateAllBody"),
@@ -485,7 +486,7 @@ function confirmAll(t: (key: string) => string, onOk: () => void | Promise<void>
   });
 }
 
-function confirmRemove(t: (key: string, options?: Record<string, unknown>) => string, name: string, onOk: () => void | Promise<void>) {
+function confirmRemove(t: TFunction, name: string, onOk: () => void | Promise<void>) {
   Modal.confirm({
     title: t("zdx.text.brew.uninstallTitle", { name }),
     content: t("zdx.text.brew.uninstallBody"),

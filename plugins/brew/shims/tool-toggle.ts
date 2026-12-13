@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { Modal } from "antd";
 
 type Copy = {
@@ -10,7 +11,7 @@ type Copy = {
   cancel: string;
 };
 
-export function confirmToolChange(t: (key: string) => string, tool: Copy, enabled: boolean, onOk: () => void | Promise<void>) {
+export function confirmToolChange(t: TFunction, tool: Copy, enabled: boolean, onOk: () => void | Promise<void>) {
   Modal.confirm({
     title: t(enabled ? tool.enableTitle : tool.disableTitle),
     content: t(enabled ? tool.enableBody : tool.disableBody),

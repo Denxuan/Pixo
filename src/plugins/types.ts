@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 
 import type { ToolToggleCopy } from "@/utils/toolToggle";
@@ -34,5 +35,5 @@ export type PixoPlugin = {
     onNotice: (message: string) => void;
     onError: (message: string) => void;
   }) => ReactNode;
-  activity?: (profile: PluginProfile, t: (key: string, options?: Record<string, unknown>) => string) => string;
+  activity?: (profile: PluginProfile, t: TFunction) => string;
 };

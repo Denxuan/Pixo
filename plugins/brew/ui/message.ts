@@ -1,6 +1,7 @@
+import type { TFunction } from "i18next";
 import type { BrewRequestError } from "@plugins/brew/ui/api";
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = TFunction;
 
 export function brewErrorText(t: Translate, error: Pick<BrewRequestError, "code" | "params">): string {
   const key = `zdx.text.brew.error.${error.code}`;

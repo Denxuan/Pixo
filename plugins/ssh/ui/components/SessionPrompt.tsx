@@ -1,10 +1,11 @@
+import type { TFunction } from "i18next";
 import { SshRequestError } from "@/api/ssh";
 import type { SshSessionEvent } from "@/types/ssh";
 import { sshErrorText } from "@/utils/sshMessage";
 
 type PromptEvent = Extract<SshSessionEvent, { type: "prompt" }>;
 
-function promptHeading(t: (key: string, options?: Record<string, unknown>) => string, prompt: PromptEvent | null, hostName?: string) {
+function promptHeading(t: TFunction, prompt: PromptEvent | null, hostName?: string) {
   const name = prompt?.hostName || hostName || "";
   if (!prompt || prompt.kind === "password") return t("zdx.text.ssh.passwordPrompt", { name });
   if (prompt.kind === "passphrase") return t("zdx.text.ssh.passphrasePrompt", { name });

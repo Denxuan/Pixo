@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { sshExportHosts, sshImportHosts, sshStatus, type HostImportReport } from "@/api/ssh";
 import { SettingRow } from "@/components/SettingGroup";
 import { isDesktop } from "@/utils/desktop";
@@ -86,7 +87,7 @@ export function SshExport({ onNotice, onError }: Slot) {
   );
 }
 
-function importNotice(t: (key: string, options?: Record<string, unknown>) => string, report: HostImportReport) {
+function importNotice(t: TFunction, report: HostImportReport) {
   const parts = [
     report.imported > 0 ? t("zdx.text.system.importDone", { imported: report.imported }) : "",
     report.skipped > 0 ? t("zdx.text.system.importSkipped", { skipped: report.skipped }) : "",
@@ -96,7 +97,7 @@ function importNotice(t: (key: string, options?: Record<string, unknown>) => str
   return parts.length > 0 ? parts.join(t("zdx.text.system.activityJoin")) : t("zdx.text.system.importEmpty");
 }
 
-function importErrorText(t: (key: string) => string, caught: unknown) {
+function importErrorText(t: TFunction, caught: unknown) {
   const code = typeof caught === "string"
     ? caught
     : caught && typeof caught === "object" && "message" in caught

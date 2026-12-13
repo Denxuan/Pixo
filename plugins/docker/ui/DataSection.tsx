@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import { exportBundle, importBundle, type BundleReport } from "@/api/system";
@@ -8,7 +9,7 @@ type ToolData = { id: string; dbPath: string; linkCount: number };
 
 type Notice = (message: string) => void;
 
-export function dockerActivity(profile: { tools: ToolData[] } | null, t: (key: string, options?: Record<string, unknown>) => string) {
+export function dockerActivity(profile: { tools: ToolData[] } | null, t: TFunction) {
   const tool = profile?.tools.find((item) => item.id === "docker");
   return tool && tool.linkCount > 0 ? t("zdx.text.system.activityDocker", { count: tool.linkCount }) : "";
 }
@@ -85,7 +86,7 @@ export function DockerDataSection({
   );
 }
 
-function importNotice(t: (key: string, options?: Record<string, unknown>) => string, report: BundleReport) {
+function importNotice(t: TFunction, report: BundleReport) {
   const parts = [
     report.imported > 0 ? t("zdx.text.system.importDone", { imported: report.imported }) : "",
     report.skipped > 0 ? t("zdx.text.system.importSkipped", { skipped: report.skipped }) : "",
@@ -95,7 +96,7 @@ function importNotice(t: (key: string, options?: Record<string, unknown>) => str
   return parts.length > 0 ? parts.join(t("zdx.text.system.activityJoin")) : t("zdx.text.system.importEmpty");
 }
 
-function importErrorText(t: (key: string) => string, caught: unknown) {
+function importErrorText(t: TFunction, caught: unknown) {
   const code = typeof caught === "string"
     ? caught
     : caught && typeof caught === "object" && "message" in caught

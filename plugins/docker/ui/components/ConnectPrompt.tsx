@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { DockerRequestError } from "@plugins/docker/ui/api";
 import type { DockerHostKeyEvent, DockerPromptEvent } from "@plugins/docker/ui/types";
 import { dockerErrorText } from "@plugins/docker/ui/message";
@@ -8,7 +9,7 @@ export type DockerDecision = {
   event: DockerHostKeyEvent | DockerPromptEvent;
 };
 
-function promptHeading(t: (key: string, options?: Record<string, unknown>) => string, prompt: DockerPromptEvent | null, hostName?: string) {
+function promptHeading(t: TFunction, prompt: DockerPromptEvent | null, hostName?: string) {
   const name = prompt?.hostName || hostName || "";
   if (!prompt || prompt.kind === "password") return t("zdx.text.docker.passwordPrompt", { name });
   if (prompt.kind === "passphrase") return t("zdx.text.docker.passphrasePrompt", { name });

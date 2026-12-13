@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { Modal } from "antd";
 
 export type ToolToggleId = "clipboard" | "screenshot";
@@ -12,7 +13,7 @@ export type ToolToggleCopy = {
   cancel: string;
 };
 
-type Translate = (key: string) => string;
+type Translate = TFunction;
 
 const copy: Record<ToolToggleId, ToolToggleCopy> = {
   clipboard: {

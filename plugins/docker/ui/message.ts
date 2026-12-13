@@ -1,6 +1,7 @@
+import type { TFunction } from "i18next";
 import type { DockerRequestError } from "@plugins/docker/ui/api";
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = TFunction;
 
 export function dockerErrorText(t: Translate, error: Pick<DockerRequestError, "code" | "params">): string {
   const key = `zdx.text.docker.error.${error.code}`;

@@ -29,6 +29,7 @@
       "plugin": {
         "install": "安装",
         "update": "更新",
+        "refresh": "刷新",
         "remove": "移除",
         "cancel": "取消",
         "other": "其他"
