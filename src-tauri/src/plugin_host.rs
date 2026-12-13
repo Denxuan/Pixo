@@ -375,60 +375,80 @@ pub async fn plugin_install(app: AppHandle, id: String, language: String) -> Res
     };
     let url = entry.url.clone();
     let expected = entry.sha256.clone();
-    let raw = tauri::async_runtime::spawn_blocking(move || fetch(&url, DOWNLOAD_TIMEOUT))
-        .await
-        .map_err(|_| "download".to_string())??;
-    accept_archive(&entry.url, &raw, &expected)?;
     let root = plugins_root(&app)?;
     let staging = root.join(format!(".{}.staging", entry.id));
     let backup = root.join(format!(".{}.backup", entry.id));
     let dest = root.join(&entry.id);
+    let previous = match read_records(&root) {
+        Ok(records) => records.into_iter().find(|item| item.id == entry.id),
+        Err(error) => return Err(error),
+    };
+    // Move the installed copy aside before downloading. A failed download or install puts it back.
+    let replacing = match fs::symlink_metadata(&dest) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err("storage".into()),
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return Err("storage".into()),
+    };
+    if replacing {
+        ensure_host(&app);
+        unload(&app, &entry.id);
+        if let Err(error) = park_installed(&dest, &backup) {
+            if let Some(previous) = &previous {
+                reactivate(&app, &root, previous);
+            }
+            return Err(error);
+        }
+    }
+    let downloaded = tauri::async_runtime::spawn_blocking(move || fetch(&url, DOWNLOAD_TIMEOUT)).await;
+    let raw = match downloaded {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(error)) => {
+            revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+            return Err(error);
+        }
+        Err(_) => {
+            revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+            return Err("download".into());
+        }
+    };
+    if let Err(error) = accept_archive(&entry.url, &raw, &expected) {
+        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+        return Err(error);
+    }
     discard_tree(&staging);
-    fs::create_dir_all(&staging).map_err(|_| "storage".to_string())?;
+    if fs::create_dir_all(&staging).is_err() {
+        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+        return Err("storage".into());
+    }
     let staged = stage_plugin(&staging, &raw, &entry);
     let mut record = match staged {
         Ok(record) => record,
         Err(error) => {
-            discard_tree(&staging);
+            revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
             return Err(error);
         }
     };
-    let previous = match read_records(&root) {
-        Ok(records) => records.into_iter().find(|item| item.id == entry.id),
-        Err(error) => {
-            discard_tree(&staging);
-            return Err(error);
-        }
-    };
-    // Stop the running copy before replacing its files. A failed swap or load puts that copy back.
     ensure_host(&app);
     unload(&app, &entry.id);
-    if let Err(error) = swap_in(&dest, &staging, &backup) {
-        discard_tree(&staging);
-        if let Some(previous) = &previous {
-            reactivate(&app, &root, previous);
-        }
+    if let Err(error) = commit_staged(&dest, &staging) {
+        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
         return Err(error);
     }
     let ready = activate(&app, &dest, &record.id, &record.permissions).is_ok();
     if !ready {
         unload(&app, &entry.id);
-        restore_backup(&dest, &backup);
-        if let Some(previous) = &previous {
-            reactivate(&app, &root, previous);
-        }
+        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
         return Err("load".into());
     }
     record.ready = true;
     if let Err(error) = save_record(&root, &record) {
         unload(&app, &entry.id);
-        restore_backup(&dest, &backup);
-        if let Some(previous) = &previous {
-            reactivate(&app, &root, previous);
-        }
+        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
         return Err(error);
     }
     discard_tree(&backup);
+    discard_tree(&staging);
     let _ = app.emit("plugin://changed", ());
     Ok(view_record(&root, &record, &language, true))
 }
@@ -472,33 +492,124 @@ fn stage_plugin(staging: &Path, raw: &[u8], entry: &CatalogEntry) -> Result<Inst
 }
 
 fn discard_tree(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        let _ = fs::remove_file(path);
+        return;
+    }
     let _ = fs::remove_dir_all(path);
 }
 
-fn swap_in(dest: &Path, staging: &Path, backup: &Path) -> Result<(), String> {
-    if backup.exists() {
+/// Copy an installed plugin aside, then delete it so the new download can take its place.
+fn park_installed(dest: &Path, backup: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(dest).map_err(|_| "storage".to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("storage".into());
+    }
+    if fs::symlink_metadata(backup).is_ok() {
         discard_tree(backup);
-        if backup.exists() {
+        if fs::symlink_metadata(backup).is_ok() {
             return Err("storage".into());
         }
     }
-    if dest.exists() && fs::rename(dest, backup).is_err() {
+    if let Err(error) = copy_tree(dest, backup, 0) {
+        discard_tree(backup);
+        return Err(error);
+    }
+    if let Err(error) = remove_tree(dest) {
+        restore_backup(dest, backup);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn copy_tree(from: &Path, to: &Path, depth: u32) -> Result<(), String> {
+    if depth > 32 {
         return Err("storage".into());
     }
-    if fs::rename(staging, dest).is_err() {
-        if backup.exists() {
-            let _ = fs::rename(backup, dest);
+    let meta = fs::symlink_metadata(from).map_err(|_| "storage".to_string())?;
+    if meta.file_type().is_symlink() {
+        return Err("storage".into());
+    }
+    if meta.is_dir() {
+        fs::create_dir(to).map_err(|_| "storage".to_string())?;
+        for entry in fs::read_dir(from).map_err(|_| "storage".to_string())? {
+            let entry = entry.map_err(|_| "storage".to_string())?;
+            copy_tree(&entry.path(), &to.join(entry.file_name()), depth + 1)?;
         }
+        return Ok(());
+    }
+    if meta.is_file() {
+        fs::copy(from, to).map(|_| ()).map_err(|_| "storage".to_string())
+    } else {
+        Err("storage".into())
+    }
+}
+
+fn remove_tree(path: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(path).map_err(|_| "storage".to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        fs::remove_file(path).map_err(|_| "storage".to_string())?;
+    } else {
+        fs::remove_dir_all(path).map_err(|_| "storage".to_string())?;
+    }
+    if fs::symlink_metadata(path).is_ok() {
         return Err("storage".into());
     }
     Ok(())
 }
 
+fn commit_staged(dest: &Path, staging: &Path) -> Result<(), String> {
+    if fs::symlink_metadata(dest).is_ok() {
+        return Err("storage".into());
+    }
+    fs::rename(staging, dest).map_err(|_| "storage".to_string())
+}
+
+fn revert_install(
+    app: &AppHandle,
+    root: &Path,
+    dest: &Path,
+    staging: &Path,
+    backup: &Path,
+    replacing: bool,
+    previous: Option<&InstalledRecord>,
+) {
+    discard_tree(staging);
+    if replacing {
+        restore_backup(dest, backup);
+        if let Some(previous) = previous {
+            reactivate(app, root, previous);
+        }
+    } else {
+        discard_tree(dest);
+    }
+}
+
 fn restore_backup(dest: &Path, backup: &Path) {
     discard_tree(dest);
-    if backup.exists() {
+    if fs::symlink_metadata(backup).is_ok() {
         let _ = fs::rename(backup, dest);
     }
+}
+
+/// Put a parked plugin back when the new download never replaced the recorded copy.
+fn recover_parked(root: &Path, record: &InstalledRecord) {
+    if !valid_id(&record.id) {
+        return;
+    }
+    let backup = root.join(format!(".{}.backup", record.id));
+    if fs::symlink_metadata(&backup).is_err() {
+        return;
+    }
+    let dest = root.join(&record.id);
+    if real_dir(&dest) && archive_matches(root, record) {
+        discard_tree(&backup);
+        return;
+    }
+    restore_backup(&dest, &backup);
 }
 
 fn reactivate(app: &AppHandle, root: &Path, record: &InstalledRecord) {
@@ -656,6 +767,7 @@ pub fn load_installed(app: &AppHandle) {
     let mut changed = false;
     let mut next = Vec::new();
     for mut record in records {
+        recover_parked(&root, &record);
         let matched = archive_matches(&root, &record);
         let ready = matched && activate(app, &root.join(&record.id), &record.id, &record.permissions).is_ok();
         if ready != record.ready {
@@ -2262,24 +2374,132 @@ mod tests {
         encoder.finish().unwrap()
     }
 
+    fn installed_record(id: &str, sha: &str) -> super::InstalledRecord {
+        super::InstalledRecord {
+            id: id.to_string(),
+            version: "1.0.0".into(),
+            order: 1,
+            name_zh: String::new(),
+            name_en: String::new(),
+            description_zh: String::new(),
+            description_en: String::new(),
+            permissions: Vec::new(),
+            process: Vec::new(),
+            sha256: sha.to_string(),
+            ready: true,
+            route: format!("/{id}"),
+            nav_group: "more".into(),
+            icon: String::new(),
+            category_id: String::new(),
+            category_zh: String::new(),
+            category_en: String::new(),
+            browser: "ui.js".into(),
+        }
+    }
+
     #[test]
-    fn replacing_a_plugin_tree_keeps_the_previous_copy_until_the_new_one_is_in_place() {
-        let root = std::env::temp_dir().join(format!("pixo-swap-{}", std::process::id()));
+    fn an_update_restores_the_backup_when_the_download_never_lands() {
+        let root = std::env::temp_dir().join(format!("pixo-park-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let dest = root.join("ssh");
-        let staging = root.join(".ssh.staging");
-        let backup = root.join(".ssh.backup");
+        let dest = root.join("api");
+        let backup = root.join(".api.backup");
+        std::fs::create_dir_all(dest.join("nested")).unwrap();
+        std::fs::write(dest.join("nested/note.txt"), b"old").unwrap();
+        super::park_installed(&dest, &backup).unwrap();
+        assert!(!dest.exists());
+        assert_eq!(std::fs::read(backup.join("nested/note.txt")).unwrap(), b"old");
+        super::restore_backup(&dest, &backup);
+        assert_eq!(std::fs::read(dest.join("nested/note.txt")).unwrap(), b"old");
+        assert!(!backup.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_update_keeps_the_backup_until_the_new_tree_replaces_it() {
+        let root = std::env::temp_dir().join(format!("pixo-park-commit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("api");
+        let staging = root.join(".api.staging");
+        let backup = root.join(".api.backup");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(dest.join("old"), b"old").unwrap();
+        super::park_installed(&dest, &backup).unwrap();
         std::fs::create_dir_all(&staging).unwrap();
         std::fs::write(staging.join("new"), b"new").unwrap();
-        super::swap_in(&dest, &staging, &backup).unwrap();
+        super::commit_staged(&dest, &staging).unwrap();
         assert_eq!(std::fs::read(dest.join("new")).unwrap(), b"new");
         assert_eq!(std::fs::read(backup.join("old")).unwrap(), b"old");
         assert!(!staging.exists());
         super::restore_backup(&dest, &backup);
         assert_eq!(std::fs::read(dest.join("old")).unwrap(), b"old");
-        assert!(!dest.join("new").exists());
+        assert!(std::fs::read(dest.join("new")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parking_refuses_a_symlink_and_leaves_the_plugin_directory() {
+        let root = std::env::temp_dir().join(format!("pixo-park-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("api");
+        let backup = root.join(".api.backup");
+        let outside = root.join("outside.txt");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join("old"), b"old").unwrap();
+        std::fs::write(&outside, b"secret").unwrap();
+        std::os::unix::fs::symlink(&outside, dest.join("link")).unwrap();
+        assert!(super::park_installed(&dest, &backup).is_err());
+        assert_eq!(std::fs::read(dest.join("old")).unwrap(), b"old");
+        assert!(!backup.exists());
+        assert_eq!(std::fs::read(&outside).unwrap(), b"secret");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_plugin_comes_back_from_the_backup_that_matches_the_record() {
+        let root = std::env::temp_dir().join(format!("pixo-recover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let backup = root.join(".api.backup");
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(backup.join("package.tar.gz"), b"recorded").unwrap();
+        let record = installed_record("api", &super::hex_sha256(b"recorded"));
+        super::recover_parked(&root, &record);
+        assert_eq!(std::fs::read(root.join("api/package.tar.gz")).unwrap(), b"recorded");
+        assert!(!backup.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_half_updated_plugin_returns_to_the_recorded_archive() {
+        let root = std::env::temp_dir().join(format!("pixo-recover-half-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("api");
+        let backup = root.join(".api.backup");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(dest.join("package.tar.gz"), b"new").unwrap();
+        std::fs::write(backup.join("package.tar.gz"), b"recorded").unwrap();
+        let record = installed_record("api", &super::hex_sha256(b"recorded"));
+        super::recover_parked(&root, &record);
+        assert_eq!(std::fs::read(dest.join("package.tar.gz")).unwrap(), b"recorded");
+        assert!(!backup.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_finished_plugin_drops_a_leftover_backup() {
+        let root = std::env::temp_dir().join(format!("pixo-recover-done-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("api");
+        let backup = root.join(".api.backup");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(dest.join("package.tar.gz"), b"recorded").unwrap();
+        std::fs::write(backup.join("package.tar.gz"), b"old").unwrap();
+        let record = installed_record("api", &super::hex_sha256(b"recorded"));
+        super::recover_parked(&root, &record);
+        assert_eq!(std::fs::read(dest.join("package.tar.gz")).unwrap(), b"recorded");
+        assert!(!backup.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
