@@ -29,6 +29,11 @@
         "selfUpdating": "Updates itself",
         "installed": "Installed",
         "available": "Available to install",
+        "name": "Name",
+        "version": "Version",
+        "type": "Type",
+        "status": "Status",
+        "actions": "Actions",
         "cancel": "Cancel",
         "kind": {
           "formula": "Command line",

@@ -63,3 +63,47 @@ function byName(left: BrewTreeNode, right: BrewTreeNode) {
   return left.item.displayName.localeCompare(right.item.displayName, undefined, { sensitivity: "base" })
     || left.item.name.localeCompare(right.item.name);
 }
+
+export type BrewTableRow = {
+  key: string;
+  item: BrewPackage;
+  anchor: boolean;
+  children?: BrewTableRow[];
+};
+
+export function toTableRows(nodes: BrewTreeNode[], path = ""): BrewTableRow[] {
+  return nodes.map((node) => {
+    const key = path ? `${path}/${node.item.id}` : node.item.id;
+    const children = toTableRows(node.children, key);
+    return {
+      key,
+      item: node.item,
+      anchor: node.anchor,
+      ...(children.length > 0 ? { children } : {}),
+    };
+  });
+}
+
+export function branchKeys(rows: BrewTableRow[]): string[] {
+  const keys: string[] = [];
+  for (const row of rows) {
+    if (!row.children?.length) continue;
+    keys.push(row.key, ...branchKeys(row.children));
+  }
+  return keys;
+}
+
+export function ancestorKeys(rows: BrewTableRow[], id: string): string[] {
+  const keys: string[] = [];
+  const walk = (list: BrewTableRow[]): boolean => {
+    let found = false;
+    for (const row of list) {
+      const nested = row.children ? walk(row.children) : false;
+      if (nested) keys.push(row.key);
+      if (row.item.id === id || nested) found = true;
+    }
+    return found;
+  };
+  walk(rows);
+  return keys;
+}

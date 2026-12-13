@@ -29,6 +29,11 @@
         "selfUpdating": "自己会更新",
         "installed": "已安装",
         "available": "可安装",
+        "name": "名称",
+        "version": "版本",
+        "type": "类型",
+        "status": "状态",
+        "actions": "操作",
         "cancel": "取消",
         "kind": {
           "formula": "命令行",

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { BrewPackage } from "@plugins/brew/ui/types";
-import { dependencyTree } from "@plugins/brew/ui/tree";
+import { ancestorKeys, branchKeys, dependencyTree, toTableRows } from "@plugins/brew/ui/tree";
 
 function pkg(name: string, dependencies: string[] = [], requested = true): BrewPackage {
   return {
@@ -43,6 +43,20 @@ test("a dependency cycle still appears once", () => {
   expect(tree[0].item.name).toBe("left");
   expect(tree[0].children.map((node) => node.item.name)).toEqual(["right"]);
   expect(tree[0].children[0].children).toEqual([]);
+});
+
+test("table rows use a path key and omit empty children", () => {
+  const git = pkg("git", ["formula:curl"]);
+  const curl = pkg("curl", [], false);
+  const starship = pkg("starship");
+  const rows = toTableRows(dependencyTree([git, curl, starship], "all", ""));
+  expect(rows.map((row) => row.key)).toEqual(["formula:git", "formula:starship"]);
+  expect(rows[0].children?.map((row) => row.key)).toEqual(["formula:git/formula:curl"]);
+  expect(rows[0].children?.[0].children).toBeUndefined();
+  expect(rows[1].children).toBeUndefined();
+  expect(branchKeys(rows)).toEqual(["formula:git"]);
+  expect(ancestorKeys(rows, "formula:curl")).toEqual(["formula:git"]);
+  expect(ancestorKeys(rows, "formula:starship")).toEqual([]);
 });
 
 test("search keeps the path to a matching dependency", () => {

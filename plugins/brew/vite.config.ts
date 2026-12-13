@@ -17,11 +17,11 @@ export default defineConfig({
     AutoImport({
       dts: false,
       imports: [
-        { react: ["useState", "useEffect", "useRef"] },
+        { react: ["useState", "useEffect", "useLayoutEffect", "useRef"] },
         { "react-i18next": ["useTranslation"] },
         { "react-router": ["useLocation", "useNavigate"] },
-        { antd: ["Alert", "Button", "Dropdown", "Flex", "Input", "Modal", "Segmented", "Spin", "Tag", "Typography"] },
-        { "@ant-design/icons": ["EllipsisOutlined", "RightOutlined"] },
+        { antd: ["Alert", "Button", "Dropdown", "Flex", "Input", "Modal", "Segmented", "Spin", "Table", "Tag", "Typography"] },
+        { "@ant-design/icons": ["EllipsisOutlined"] },
       ],
     }),
     UnoCSS({

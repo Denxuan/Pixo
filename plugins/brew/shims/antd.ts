@@ -12,6 +12,7 @@ export const Input = pick("Input");
 export const Modal = pick("Modal");
 export const Segmented = pick("Segmented");
 export const Spin = pick("Spin");
+export const Table = pick("Table");
 export const Tag = pick("Tag");
 export const Typography = pick("Typography");
 export const theme = pick("theme");
