@@ -1,0 +1,210 @@
+{
+  "zdx": {
+    "label": {
+      "devtools": {
+        "title": "Developer tools",
+        "back": "All tools",
+        "copy": "Copy",
+        "copied": "Copied",
+        "copyAll": "Copy all",
+        "generate": "Generate",
+        "enable": "Enable",
+        "disable": "Turn off",
+        "cancel": "Cancel",
+        "category": "Developer tools",
+        "tool": {
+          "timestamp": "Timestamp",
+          "cron": "Cron",
+          "uuid": "UUID generator",
+          "password": "Password",
+          "hmac": "HMAC",
+          "regex": "Regular expression",
+          "json": "JSON diff"
+        },
+        "timestamp": {
+          "now": "Current time",
+          "seconds": "Seconds",
+          "milliseconds": "Milliseconds",
+          "timezone": "Time zone",
+          "input": "Timestamps or dates"
+        },
+        "cron": {
+          "expression": "Cron expression",
+          "timezone": "Time zone",
+          "preset": {
+            "every5": "Every 5 minutes",
+            "hourly": "Hourly",
+            "daily": "Daily at 9:00",
+            "weekdays": "Weekdays at 9:00",
+            "monthly": "Monthly on the 1st",
+            "seconds": "Every 10 minutes, with seconds"
+          },
+          "field": {
+            "second": "Second",
+            "minute": "Minute",
+            "hour": "Hour",
+            "day": "Day",
+            "month": "Month",
+            "week": "Weekday"
+          },
+          "weekday": {
+            "0": "Sunday",
+            "1": "Monday",
+            "2": "Tuesday",
+            "3": "Wednesday",
+            "4": "Thursday",
+            "5": "Friday",
+            "6": "Saturday"
+          }
+        },
+        "uuid": {
+          "version": "Version",
+          "v4": "v4 random",
+          "v7": "v7 time-ordered",
+          "count": "Count",
+          "upper": "Uppercase",
+          "hyphen": "Keep hyphens"
+        },
+        "password": {
+          "length": "Length",
+          "count": "Count",
+          "lower": "Lowercase",
+          "upper": "Uppercase",
+          "digits": "Digits",
+          "symbols": "Symbols",
+          "ambiguous": "Skip lookalike characters: {{chars}}"
+        },
+        "hmac": {
+          "algorithm": "Algorithm",
+          "key": "Key",
+          "message": "Message",
+          "hex": "Hex",
+          "base64": "Base64"
+        },
+        "regex": {
+          "pattern": "Pattern",
+          "text": "Test text",
+          "group": "Group {{index}}"
+        },
+        "json": {
+          "left": "Left",
+          "right": "Right",
+          "added": "Added",
+          "removed": "Removed",
+          "changed": "Changed",
+          "type": "Type change",
+          "root": "Root",
+          "before": "Before",
+          "after": "After"
+        }
+      }
+    },
+    "placeholder": {
+      "devtools": {
+        "timestamp": {
+          "input": "1704067200\n1704067200000\n2024-01-01 08:00:00"
+        },
+        "cron": {
+          "expression": "*/15 * * * *"
+        },
+        "hmac": {
+          "key": "Key",
+          "message": "Text to sign"
+        },
+        "regex": {
+          "pattern": "\\d+",
+          "text": "Order 12 and 8"
+        },
+        "json": {
+          "left": "First JSON",
+          "right": "Second JSON"
+        }
+      }
+    },
+    "text": {
+      "devtools": {
+        "description": "Convert, generate, compare, and preview schedules on this computer. Nothing is uploaded.",
+        "opening": "Opening…",
+        "disabled": "Developer tools are off.",
+        "enableTitle": "Enable developer tools",
+        "enableBody": "You can use the converters and generators again.",
+        "disableTitle": "Turn off developer tools",
+        "disableBody": "The entry is paused until you turn it back on.",
+        "tool": {
+          "timestamp": "Convert Unix timestamps and dates both ways. Detects 10- and 13-digit values, defaults to Beijing time, and converts a batch.",
+          "cron": "Parse 5- or 6-field cron expressions, including lists, ranges, steps, and aliases such as @daily, then list the next runs in the selected time zone.",
+          "uuid": "Generate UUIDs in batches. Choose random v4 or time-ordered v7, then switch case or drop hyphens.",
+          "password": "Generate random passwords from a length and character sets, including an option to skip lookalike characters.",
+          "hmac": "Sign a message with a key. Supports SHA-1, SHA-256, SHA-384, and SHA-512, with hex and Base64 output.",
+          "regex": "Test a pattern against text, highlight matches, and expand numbered and named groups. Flags: g, i, m, s, u, y.",
+          "json": "Compare two JSON values field by field. Paths such as data.items[0].price list additions, removals, edits, and type changes."
+        },
+        "timestamp": {
+          "hint": "One value per line. Ten digits are seconds and thirteen are milliseconds. A date without a zone uses the time zone above.",
+          "invalid": "Unrecognized",
+          "truncated": "Only the first 200 lines were converted."
+        },
+        "cron": {
+          "hint": "Five fields are minute, hour, day, month, and weekday, and they fire at second 0. Six fields add seconds at the front. 0 and 7 are Sunday, and 1 is Monday. When both day and weekday are specific, either one can match. ? means the same as *.",
+          "empty": "Enter an expression to list the next runs in the selected time zone.",
+          "invalid": "This cron expression cannot be parsed.",
+          "tooLong": "The expression is too long.",
+          "reboot": "@reboot runs at startup and has no fixed next time.",
+          "expanded": "Expands to {{expression}}",
+          "any": "Any",
+          "span": "{{from}}–{{to}}",
+          "either": "Both the day and weekday are specific, so a run happens when either one matches.",
+          "none": "No matching time in the next {{years}} years.",
+          "upcoming": "Next runs"
+        },
+        "uuid": {
+          "hint": "v4 is random. v7 puts the time first, which is useful when identifiers should sort roughly by time."
+        },
+        "password": {
+          "hint": "Generated with the system random source and kept on this computer.",
+          "empty": "Choose at least one character set.",
+          "symbols": "Symbols: {{symbols}}"
+        },
+        "hmac": {
+          "hint": "The key and message are UTF-8. The result updates as you type.",
+          "needKey": "Enter a key to calculate.",
+          "failed": "The calculation did not finish."
+        },
+        "regex": {
+          "hint": "Enter a pattern to highlight matches.",
+          "invalid": "This pattern cannot be compiled.",
+          "tooLong": "The pattern or text is too long.",
+          "none": "No matches.",
+          "truncated": "Only the first 200 matches are shown.",
+          "unmatched": "Unmatched",
+          "range": "{{start}}–{{end}}",
+          "count_one": "{{count}} match",
+          "count_other": "{{count}} matches",
+          "flag": {
+            "g": "Global",
+            "i": "Case insensitive",
+            "m": "Multiline, ^ and $ match each line",
+            "s": "Dot matches newlines",
+            "u": "Unicode mode",
+            "y": "Sticky match from the current position"
+          }
+        },
+        "json": {
+          "hint": "Object key order is ignored. Paths look like data.items[0].price.",
+          "invalid": "This is not valid JSON.",
+          "incomplete": "Paste both sides to compare.",
+          "same": "The two JSON values are the same.",
+          "truncated": "There are too many differences. The first 300 are listed.",
+          "count_one": "{{count}} difference",
+          "count_other": "{{count}} differences"
+        },
+        "error": {
+          "storage": "The local setting could not be read.",
+          "unknown": "Something went wrong. Try again.",
+          "unknown_command": "This action is not supported.",
+          "invalid_input": "The input is invalid."
+        }
+      }
+    }
+  }
+}

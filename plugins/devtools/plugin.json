@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 1,
+  "name": "devtools",
+  "displayName": { "zh-CN": "开发者工具", "en": "Developer tools" },
+  "description": {
+    "zh-CN": "时间戳、Cron、UUID、密码、HMAC、正则和 JSON 对比",
+    "en": "Timestamps, cron, UUIDs, passwords, HMAC, regular expressions, and JSON diff"
+  },
+  "version": "1.0.0",
+  "order": 50,
+  "engines": { "pixo": "^1.0.0" },
+  "activationEvents": ["onStartupFinished"],
+  "platforms": ["macos", "windows", "linux"],
+  "main": {
+    "macos": "libpixo_devtools.dylib",
+    "linux": "libpixo_devtools.so",
+    "windows": "pixo_devtools.dll"
+  },
+  "browser": "ui.js",
+  "permissions": ["path:appdata"],
+  "process": [],
+  "contributes": {
+    "views": [{
+      "id": "devtools",
+      "group": "more",
+      "icon": "ToolOutlined",
+      "category": { "id": "developer", "zh-CN": "开发者工具", "en": "Developer" }
+    }],
+    "commands": [
+      { "command": "devtools.status", "title": "Status" },
+      { "command": "devtools.set_enabled", "title": "Set enabled" }
+    ],
+    "events": ["devtools.enabled"]
+  }
+}

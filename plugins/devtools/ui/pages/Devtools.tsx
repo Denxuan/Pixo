@@ -1,0 +1,91 @@
+import { ArrowLeftOutlined, PoweroffOutlined } from "@ant-design/icons";
+import { listen } from "@tauri-apps/api/event";
+
+import { devtoolsSetEnabled, devtoolsStatus, toDevtoolsError, type DevtoolsStatus } from "@plugins/devtools/ui/api";
+import CronTool from "@plugins/devtools/ui/components/CronTool";
+import HmacTool from "@plugins/devtools/ui/components/HmacTool";
+import JsonDiffTool from "@plugins/devtools/ui/components/JsonDiffTool";
+import PasswordTool from "@plugins/devtools/ui/components/PasswordTool";
+import RegexTool from "@plugins/devtools/ui/components/RegexTool";
+import TimestampTool from "@plugins/devtools/ui/components/TimestampTool";
+import ToolCards from "@plugins/devtools/ui/components/ToolCards";
+import UuidTool from "@plugins/devtools/ui/components/UuidTool";
+import { devtoolsErrorText } from "@plugins/devtools/ui/message";
+import { confirmToolChange } from "@plugins/devtools/ui/toggle";
+import { TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
+import Page from "@/components/Page";
+import ToolState from "@/components/ToolState";
+
+const PANES: Record<ToolId, () => ReactNode> = {
+  timestamp: TimestampTool,
+  cron: CronTool,
+  uuid: UuidTool,
+  password: PasswordTool,
+  hmac: HmacTool,
+  regex: RegexTool,
+  json: JsonDiffTool,
+};
+
+export default function DevtoolsPage() {
+  const { t } = useTranslation();
+  const [status, setStatus] = useState<DevtoolsStatus | null>(null);
+  const [tool, setTool] = useState<ToolId | null>(null);
+  const [error, setError] = useState("");
+  const current = TOOLS.find((item) => item.id === tool) ?? null;
+
+  useEffect(() => {
+    let alive = true;
+    let stop = () => {};
+    void devtoolsStatus().then((next) => {
+      if (alive) setStatus(next);
+    }).catch((caught: unknown) => {
+      if (alive) setError(devtoolsErrorText(t, toDevtoolsError(caught)));
+    });
+    void listen<boolean>("enabled", (event) => {
+      setStatus({ enabled: event.payload });
+    }).then((unlisten) => {
+      if (alive) stop = unlisten;
+      else unlisten();
+    }).catch(() => undefined);
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [t]);
+
+  function toggle(enabled: boolean) {
+    confirmToolChange(t, enabled, async () => {
+      try {
+        setStatus(await devtoolsSetEnabled(enabled));
+        setError("");
+      } catch (caught) {
+        setError(devtoolsErrorText(t, toDevtoolsError(caught)));
+      }
+    });
+  }
+
+  const title = current ? t(current.labelKey) : t("zdx.label.devtools.title");
+  const description = current ? t(current.textKey) : t("zdx.text.devtools.description");
+  const extra = !status?.enabled ? undefined : current
+    ? <Button icon={<ArrowLeftOutlined />} onClick={() => setTool(null)}>{t("zdx.label.devtools.back")}</Button>
+    : <Button icon={<PoweroffOutlined />} onClick={() => toggle(false)}>{t("zdx.label.devtools.disable")}</Button>;
+  const Pane = current ? PANES[current.id] : null;
+
+  return (
+    <Page fill title={title} description={description} extra={extra}>
+      {error && status ? <Alert type="error" showIcon message={error} /> : null}
+      <div className="min-h-0 flex-1 overflow-auto">
+        {!status && !error && <ToolState loading description={t("zdx.text.devtools.opening")} />}
+        {!status && error ? <Alert type="error" showIcon message={error} /> : null}
+        {status && !status.enabled && (
+          <ToolState
+            description={t("zdx.text.devtools.disabled")}
+            action={<Button type="primary" onClick={() => toggle(true)}>{t("zdx.label.devtools.enable")}</Button>}
+          />
+        )}
+        {status?.enabled && !Pane && <ToolCards onOpen={setTool} />}
+        {status?.enabled && Pane ? <Pane /> : null}
+      </div>
+    </Page>
+  );
+}

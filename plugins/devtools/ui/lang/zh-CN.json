@@ -1,0 +1,210 @@
+{
+  "zdx": {
+    "label": {
+      "devtools": {
+        "title": "开发者工具",
+        "back": "全部工具",
+        "copy": "复制",
+        "copied": "已复制",
+        "copyAll": "复制全部",
+        "generate": "生成",
+        "enable": "启用",
+        "disable": "关闭",
+        "cancel": "取消",
+        "category": "开发者工具",
+        "tool": {
+          "timestamp": "时间戳转换",
+          "cron": "Cron 表达式",
+          "uuid": "UUID 生成器",
+          "password": "随机密码",
+          "hmac": "HMAC",
+          "regex": "正则测试器",
+          "json": "JSON 对比"
+        },
+        "timestamp": {
+          "now": "当前时间",
+          "seconds": "秒",
+          "milliseconds": "毫秒",
+          "timezone": "时区",
+          "input": "时间戳或日期"
+        },
+        "cron": {
+          "expression": "Cron 表达式",
+          "timezone": "时区",
+          "preset": {
+            "every5": "每 5 分钟",
+            "hourly": "每小时",
+            "daily": "每天 9:00",
+            "weekdays": "工作日 9:00",
+            "monthly": "每月 1 日",
+            "seconds": "每 10 分钟（含秒）"
+          },
+          "field": {
+            "second": "秒",
+            "minute": "分",
+            "hour": "时",
+            "day": "日",
+            "month": "月",
+            "week": "周"
+          },
+          "weekday": {
+            "0": "周日",
+            "1": "周一",
+            "2": "周二",
+            "3": "周三",
+            "4": "周四",
+            "5": "周五",
+            "6": "周六"
+          }
+        },
+        "uuid": {
+          "version": "版本",
+          "v4": "v4 随机",
+          "v7": "v7 时间排序",
+          "count": "数量",
+          "upper": "大写",
+          "hyphen": "保留连字符"
+        },
+        "password": {
+          "length": "长度",
+          "count": "数量",
+          "lower": "小写",
+          "upper": "大写",
+          "digits": "数字",
+          "symbols": "符号",
+          "ambiguous": "避开易混淆字符：{{chars}}"
+        },
+        "hmac": {
+          "algorithm": "算法",
+          "key": "密钥",
+          "message": "消息",
+          "hex": "十六进制",
+          "base64": "Base64"
+        },
+        "regex": {
+          "pattern": "正则表达式",
+          "text": "测试文本",
+          "group": "分组 {{index}}"
+        },
+        "json": {
+          "left": "第一份",
+          "right": "第二份",
+          "added": "新增",
+          "removed": "删除",
+          "changed": "修改",
+          "type": "类型变化",
+          "root": "根",
+          "before": "之前",
+          "after": "之后"
+        }
+      }
+    },
+    "placeholder": {
+      "devtools": {
+        "timestamp": {
+          "input": "1704067200\n1704067200000\n2024-01-01 08:00:00"
+        },
+        "cron": {
+          "expression": "*/15 * * * *"
+        },
+        "hmac": {
+          "key": "密钥",
+          "message": "要计算的文本"
+        },
+        "regex": {
+          "pattern": "\\d+",
+          "text": "订单 12 和 8"
+        },
+        "json": {
+          "left": "第一份 JSON",
+          "right": "第二份 JSON"
+        }
+      }
+    },
+    "text": {
+      "devtools": {
+        "description": "在本机转换、生成、对比和推算时间，内容不会上传。",
+        "opening": "正在打开…",
+        "disabled": "开发者工具已关闭。",
+        "enableTitle": "启用开发者工具",
+        "enableBody": "启用后可以继续使用这些转换和生成工具。",
+        "disableTitle": "关闭开发者工具",
+        "disableBody": "关闭后入口停用。再次启用即可继续使用。",
+        "tool": {
+          "timestamp": "Unix 时间戳和日期双向转换，自动识别 10 位与 13 位，默认北京时间，可切换时区并批量转换。",
+          "cron": "解析 5 段或 6 段 Cron，支持名单、范围、步长和 @daily 这类别名，并按所选时区列出接下来的运行时间。",
+          "uuid": "批量生成 UUID，支持 v4 随机与 v7 时间排序两种版本，可切换大小写或去掉连字符。",
+          "password": "按长度和字符集生成随机密码，可选大小写、数字和符号，并能避开易混淆字符。",
+          "hmac": "用密钥计算消息的 HMAC，支持 SHA-1、SHA-256、SHA-384 和 SHA-512，输出十六进制与 Base64。",
+          "regex": "输入正则和测试文本，实时高亮匹配，展开编号与命名捕获组，支持 g、i、m、s、u、y 标志。",
+          "json": "按结构逐字段比较两份 JSON，用 data.items[0].price 这样的路径列出新增、删除、修改和类型变化。"
+        },
+        "timestamp": {
+          "hint": "一行一个。10 位按秒，13 位按毫秒；不带时区的日期按上面选择的时区理解。",
+          "invalid": "无法识别",
+          "truncated": "只转换了前 200 行。"
+        },
+        "cron": {
+          "hint": "5 段依次是分、时、日、月、周，在第 0 秒触发。6 段在最前面加秒。0 和 7 都表示周日，1 表示周一。日和周都写成具体值时，满足任意一边就会运行。? 与 * 相同。",
+          "empty": "输入表达式后，按所选时区列出接下来的运行时间。",
+          "invalid": "这个 Cron 表达式无法解析。",
+          "tooLong": "表达式太长了。",
+          "reboot": "@reboot 会在启动时运行，没有固定的下次时间。",
+          "expanded": "展开为 {{expression}}",
+          "any": "任意",
+          "span": "{{from}}至{{to}}",
+          "either": "日和周都写了具体值，到其中任意一边就会运行。",
+          "none": "在接下来的 {{years}} 年里没有匹配的时间。",
+          "upcoming": "接下来的运行时间"
+        },
+        "uuid": {
+          "hint": "v4 是随机标识。v7 把生成时间排在前面，适合需要大致按时间排序的场景。"
+        },
+        "password": {
+          "hint": "使用系统提供的随机源生成，只留在这台电脑上。",
+          "empty": "至少选择一种字符。",
+          "symbols": "符号包括 {{symbols}}"
+        },
+        "hmac": {
+          "hint": "密钥和消息按 UTF-8 计算。结果会随输入立即更新。",
+          "needKey": "输入密钥后开始计算。",
+          "failed": "这次计算没有完成。"
+        },
+        "regex": {
+          "hint": "输入正则后会高亮匹配。",
+          "invalid": "这个正则表达式无法编译。",
+          "tooLong": "表达式或文本太长了。",
+          "none": "没有匹配。",
+          "truncated": "只显示前 200 个匹配。",
+          "unmatched": "未匹配",
+          "range": "{{start}}–{{end}}",
+          "count_one": "{{count}} 个匹配",
+          "count_other": "{{count}} 个匹配",
+          "flag": {
+            "g": "全局匹配",
+            "i": "忽略大小写",
+            "m": "多行，^ 和 $ 匹配每一行",
+            "s": "点号匹配换行",
+            "u": "Unicode 模式",
+            "y": "从当前位置开始的粘滞匹配"
+          }
+        },
+        "json": {
+          "hint": "对象键的顺序不影响结果。路径像 data.items[0].price。",
+          "invalid": "这不是有效的 JSON。",
+          "incomplete": "两边都贴上后开始比较。",
+          "same": "两份 JSON 相同。",
+          "truncated": "差异太多，只列出前 300 处。",
+          "count_one": "{{count}} 处差异",
+          "count_other": "{{count}} 处差异"
+        },
+        "error": {
+          "storage": "无法读取本机设置。",
+          "unknown": "出现了一点问题，请重试。",
+          "unknown_command": "这个操作不受支持。",
+          "invalid_input": "输入无效。"
+        }
+      }
+    }
+  }
+}
