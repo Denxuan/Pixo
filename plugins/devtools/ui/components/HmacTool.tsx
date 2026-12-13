@@ -9,33 +9,7 @@ export default function HmacTool() {
   const [algorithm, setAlgorithm] = useState<HmacAlgorithm>("SHA-256");
   const [key, setKey] = useState("");
   const [message, setMessage] = useState("");
-  const [hex, setHex] = useState("");
-  const [base64, setBase64] = useState("");
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!key) {
-      setHex("");
-      setBase64("");
-      setFailed(false);
-      return;
-    }
-    let alive = true;
-    void hmacDigest(algorithm, key, message).then((next) => {
-      if (!alive) return;
-      setHex(next.hex);
-      setBase64(next.base64);
-      setFailed(false);
-    }).catch(() => {
-      if (!alive) return;
-      setHex("");
-      setBase64("");
-      setFailed(true);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [algorithm, key, message]);
+  const digest = useMemo(() => (key ? hmacDigest(algorithm, key, message) : null), [algorithm, key, message]);
 
   return (
     <div className="flex max-w-3xl flex-col gap-4 pb-4">
@@ -75,12 +49,11 @@ export default function HmacTool() {
         </div>
       </Panel>
       <Panel>
-        {!key && <Typography.Text type="secondary">{t("zdx.text.devtools.hmac.needKey")}</Typography.Text>}
-        {failed && <Alert type="error" showIcon message={t("zdx.text.devtools.hmac.failed")} />}
-        {hex && (
+        {!digest && <Typography.Text type="secondary">{t("zdx.text.devtools.hmac.needKey")}</Typography.Text>}
+        {digest && (
           <div className="flex flex-col gap-4">
-            <ValueRow label={t("zdx.label.devtools.hmac.hex")} value={hex} />
-            <ValueRow label={t("zdx.label.devtools.hmac.base64")} value={base64} />
+            <ValueRow label={t("zdx.label.devtools.hmac.hex")} value={digest.hex} />
+            <ValueRow label={t("zdx.label.devtools.hmac.base64")} value={digest.base64} />
           </div>
         )}
       </Panel>

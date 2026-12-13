@@ -2,12 +2,16 @@ import { ArrowLeftOutlined, PoweroffOutlined } from "@ant-design/icons";
 import { listen } from "@tauri-apps/api/event";
 
 import { devtoolsSetEnabled, devtoolsStatus, toDevtoolsError, type DevtoolsStatus } from "@plugins/devtools/ui/api";
+import Base64Tool from "@plugins/devtools/ui/components/Base64Tool";
+import BcryptTool from "@plugins/devtools/ui/components/BcryptTool";
+import CipherTool from "@plugins/devtools/ui/components/CipherTool";
 import CronTool from "@plugins/devtools/ui/components/CronTool";
 import HmacTool from "@plugins/devtools/ui/components/HmacTool";
 import JsonDiffTool from "@plugins/devtools/ui/components/JsonDiffTool";
 import JwtTool from "@plugins/devtools/ui/components/JwtTool";
 import PasswordTool from "@plugins/devtools/ui/components/PasswordTool";
 import RegexTool from "@plugins/devtools/ui/components/RegexTool";
+import RsaTool from "@plugins/devtools/ui/components/RsaTool";
 import TimestampTool from "@plugins/devtools/ui/components/TimestampTool";
 import ToolCards from "@plugins/devtools/ui/components/ToolCards";
 import UuidTool from "@plugins/devtools/ui/components/UuidTool";
@@ -24,6 +28,10 @@ const PANES: Record<ToolId, () => ReactNode> = {
   password: PasswordTool,
   hmac: HmacTool,
   jwt: JwtTool,
+  base64: Base64Tool,
+  cipher: CipherTool,
+  bcrypt: BcryptTool,
+  rsa: RsaTool,
   regex: RegexTool,
   json: JsonDiffTool,
 };

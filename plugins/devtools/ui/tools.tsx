@@ -1,4 +1,4 @@
-import { ClockCircleOutlined, CodeOutlined, DiffOutlined, KeyOutlined, LockOutlined, NumberOutlined, SafetyCertificateOutlined, ScheduleOutlined } from "@ant-design/icons";
+import { ClockCircleOutlined, CodeOutlined, DiffOutlined, KeyOutlined, LockOutlined, NumberOutlined, SafetyCertificateOutlined, SafetyOutlined, ScheduleOutlined, SecurityScanOutlined, SwapOutlined, UnlockOutlined } from "@ant-design/icons";
 
 export const TOOLS = [
   { id: "timestamp", icon: ClockCircleOutlined, labelKey: "zdx.label.devtools.tool.timestamp", textKey: "zdx.text.devtools.tool.timestamp" },
@@ -7,6 +7,10 @@ export const TOOLS = [
   { id: "password", icon: LockOutlined, labelKey: "zdx.label.devtools.tool.password", textKey: "zdx.text.devtools.tool.password" },
   { id: "hmac", icon: KeyOutlined, labelKey: "zdx.label.devtools.tool.hmac", textKey: "zdx.text.devtools.tool.hmac" },
   { id: "jwt", icon: SafetyCertificateOutlined, labelKey: "zdx.label.devtools.tool.jwt", textKey: "zdx.text.devtools.tool.jwt" },
+  { id: "base64", icon: SwapOutlined, labelKey: "zdx.label.devtools.tool.base64", textKey: "zdx.text.devtools.tool.base64" },
+  { id: "cipher", icon: UnlockOutlined, labelKey: "zdx.label.devtools.tool.cipher", textKey: "zdx.text.devtools.tool.cipher" },
+  { id: "bcrypt", icon: SafetyOutlined, labelKey: "zdx.label.devtools.tool.bcrypt", textKey: "zdx.text.devtools.tool.bcrypt" },
+  { id: "rsa", icon: SecurityScanOutlined, labelKey: "zdx.label.devtools.tool.rsa", textKey: "zdx.text.devtools.tool.rsa" },
   { id: "regex", icon: CodeOutlined, labelKey: "zdx.label.devtools.tool.regex", textKey: "zdx.text.devtools.tool.regex" },
   { id: "json", icon: DiffOutlined, labelKey: "zdx.label.devtools.tool.json", textKey: "zdx.text.devtools.tool.json" },
 ] as const;

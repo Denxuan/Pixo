@@ -19,6 +19,10 @@
           "password": "Password",
           "hmac": "HMAC",
           "jwt": "JWT decoder",
+          "base64": "Base64",
+          "cipher": "Password encryption",
+          "bcrypt": "Bcrypt",
+          "rsa": "RSA key pair",
           "regex": "Regular expression",
           "json": "JSON diff"
         },
@@ -92,6 +96,49 @@
           "iat": "Issued at",
           "nbf": "Not before"
         },
+        "base64": {
+          "mode": "Mode",
+          "encode": "Encode",
+          "decode": "Decode",
+          "alphabet": "Format",
+          "standard": "Standard",
+          "url": "URL-safe",
+          "input": "Input",
+          "output": "Result"
+        },
+        "cipher": {
+          "action": "Action",
+          "encrypt": "Encrypt",
+          "decrypt": "Decrypt",
+          "algorithm": "Algorithm",
+          "aes": "AES",
+          "des": "DES",
+          "tripleDes": "3DES",
+          "rabbit": "Rabbit",
+          "rc4": "RC4",
+          "mode": "Mode",
+          "key": "Key",
+          "iv": "IV",
+          "encoding": "Encoding",
+          "base64": "Base64",
+          "hex": "Hex",
+          "input": "Input",
+          "output": "Result"
+        },
+        "bcrypt": {
+          "action": "Action",
+          "hash": "Create",
+          "verify": "Check",
+          "password": "Password",
+          "rounds": "Cost",
+          "digest": "Hash"
+        },
+        "rsa": {
+          "size": "Size",
+          "bits": "{{bits}}-bit",
+          "public": "Public key",
+          "private": "Private key"
+        },
         "regex": {
           "pattern": "Pattern",
           "text": "Test text",
@@ -125,6 +172,20 @@
         "jwt": {
           "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
         },
+        "base64": {
+          "encode": "Hello",
+          "decode": "SGVsbG8="
+        },
+        "cipher": {
+          "key": "Key",
+          "iv": "IV",
+          "encrypt": "Text to encrypt",
+          "decrypt": "Ciphertext to decrypt"
+        },
+        "bcrypt": {
+          "password": "Password",
+          "hash": "$2b$10$..."
+        },
         "regex": {
           "pattern": "\\d+",
           "text": "Order 12 and 8"
@@ -151,6 +212,10 @@
           "password": "Generate random passwords from a length and character sets, including an option to skip lookalike characters.",
           "hmac": "Sign a message with a key. Supports SHA-1, SHA-256, SHA-384, and SHA-512, with hex and Base64 output.",
           "jwt": "Paste a JWT to split the header and payload into formatted JSON, and turn exp, iat, and nbf into readable times. The signature is not verified.",
+          "base64": "Encode text as standard or URL-safe Base64, or decode it back. Text is UTF-8, and the result updates as you type.",
+          "cipher": "Encrypt or decrypt text with CryptoJS. Supports AES, DES, 3DES, Rabbit, and RC4, with a block mode and Base64 or hex output.",
+          "bcrypt": "Hash a password with bcryptjs, or check it against an existing hash. New hashes use a cost from 4 to 12. The work stays on this computer.",
+          "rsa": "Generate an RSA public and private key at 2048, 3072, or 4096 bits, and export PEM. Keys stay on this computer.",
           "regex": "Test a pattern against text, highlight matches, and expand numbered and named groups. Flags: g, i, m, s, u, y.",
           "json": "Compare two JSON values field by field. Paths such as data.items[0].price list additions, removals, edits, and type changes."
         },
@@ -194,6 +259,44 @@
           "current": "Not expired",
           "pending": "Not valid yet",
           "unsigned": "No signature"
+        },
+        "base64": {
+          "hint": "Text is UTF-8. Standard Base64 uses + / and padding. URL-safe Base64 uses - _ and drops the padding. Everything stays on this computer.",
+          "emptyEncode": "Enter text to create Base64.",
+          "emptyDecode": "Paste Base64 to restore the text.",
+          "invalid": "This is not valid Base64.",
+          "binary": "The decoded bytes are not text.",
+          "tooLong": "The input is too long."
+        },
+        "cipher": {
+          "hint": "Keys and IVs are UTF-8. Block ciphers use PKCS7. AES keys are 16, 24, or 32 bytes; DES is 8; 3DES is 24; Rabbit is 16. When an IV is required, AES uses 16 bytes and DES, 3DES, and Rabbit use 8. Everything stays on this computer.",
+          "needKey": "Enter a key to continue.",
+          "emptyEncrypt": "Enter text to encrypt it.",
+          "emptyDecrypt": "Paste ciphertext to decrypt it with the same settings.",
+          "badKey": "The key length does not match this algorithm.",
+          "badIv": "The IV length does not match this algorithm.",
+          "failed": "Could not decrypt. Check the key, IV, and algorithm.",
+          "tooLong": "The input is too long."
+        },
+        "bcrypt": {
+          "hint": "Computed with the bcryptjs copy shipped in this plugin. Each extra cost step takes about twice as long. Checking accepts hashes with a cost from 4 to 14. Bytes after the first 72 are ignored. Everything stays on this computer.",
+          "emptyHash": "Enter a password to hash it.",
+          "emptyVerify": "Enter a password and a hash to check them.",
+          "needPassword": "Enter a password first.",
+          "needHash": "Paste a hash to check it.",
+          "working": "Working…",
+          "match": "The password matches the hash.",
+          "mismatch": "The password does not match the hash.",
+          "invalid": "This is not a bcrypt hash.",
+          "cost": "This hash uses a higher cost than this tool will check.",
+          "truncated": "The password is longer than 72 bytes, so the extra bytes were ignored.",
+          "failed": "The computation did not finish.",
+          "tooLong": "The input is too long."
+        },
+        "rsa": {
+          "hint": "The public key is SPKI and the private key is PKCS#8. The exponent is 65537. Keys are generated on this computer and are not uploaded.",
+          "empty": "Choose a size, then generate a new key pair.",
+          "failed": "The key pair was not created."
         },
         "regex": {
           "hint": "Enter a pattern to highlight matches.",

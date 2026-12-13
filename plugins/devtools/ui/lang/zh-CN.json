@@ -19,6 +19,10 @@
           "password": "随机密码",
           "hmac": "HMAC",
           "jwt": "JWT 解码器",
+          "base64": "Base64",
+          "cipher": "密码加解密",
+          "bcrypt": "Bcrypt",
+          "rsa": "RSA 密钥对",
           "regex": "正则测试器",
           "json": "JSON 对比"
         },
@@ -92,6 +96,49 @@
           "iat": "签发时间",
           "nbf": "生效时间"
         },
+        "base64": {
+          "mode": "方式",
+          "encode": "编码",
+          "decode": "解码",
+          "alphabet": "格式",
+          "standard": "标准",
+          "url": "URL 安全",
+          "input": "输入",
+          "output": "结果"
+        },
+        "cipher": {
+          "action": "方式",
+          "encrypt": "加密",
+          "decrypt": "解密",
+          "algorithm": "算法",
+          "aes": "AES",
+          "des": "DES",
+          "tripleDes": "3DES",
+          "rabbit": "Rabbit",
+          "rc4": "RC4",
+          "mode": "模式",
+          "key": "密钥",
+          "iv": "初始向量",
+          "encoding": "编码",
+          "base64": "Base64",
+          "hex": "十六进制",
+          "input": "输入",
+          "output": "结果"
+        },
+        "bcrypt": {
+          "action": "方式",
+          "hash": "生成",
+          "verify": "校验",
+          "password": "密码",
+          "rounds": "成本",
+          "digest": "哈希"
+        },
+        "rsa": {
+          "size": "长度",
+          "bits": "{{bits}} 位",
+          "public": "公钥",
+          "private": "私钥"
+        },
         "regex": {
           "pattern": "正则表达式",
           "text": "测试文本",
@@ -125,6 +172,20 @@
         "jwt": {
           "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
         },
+        "base64": {
+          "encode": "你好",
+          "decode": "5L2g5aW9"
+        },
+        "cipher": {
+          "key": "密钥",
+          "iv": "初始向量",
+          "encrypt": "要加密的文本",
+          "decrypt": "要解密的密文"
+        },
+        "bcrypt": {
+          "password": "密码",
+          "hash": "$2b$10$..."
+        },
         "regex": {
           "pattern": "\\d+",
           "text": "订单 12 和 8"
@@ -151,6 +212,10 @@
           "password": "按长度和字符集生成随机密码，可选大小写、数字和符号，并能避开易混淆字符。",
           "hmac": "用密钥计算消息的 HMAC，支持 SHA-1、SHA-256、SHA-384 和 SHA-512，输出十六进制与 Base64。",
           "jwt": "粘贴 JWT 即可拆解 Header、Payload 并美化 JSON，自动把 exp、iat、nbf 转成可读时间。不校验签名。",
+          "base64": "把文本编码成标准或 URL 安全的 Base64，也可以解码还原。按 UTF-8 处理，输入后立即更新。",
+          "cipher": "用 CryptoJS 加密或解密文本。支持 AES、DES、3DES、Rabbit 和 RC4，可选分组模式，输出 Base64 或十六进制。",
+          "bcrypt": "用 bcryptjs 生成密码哈希，或校验密码是否与已有哈希一致。生成时成本从 4 到 12。计算留在本机。",
+          "rsa": "生成 RSA 公钥和私钥，可选 2048、3072、4096 位，导出 PEM。密钥留在本机。",
           "regex": "输入正则和测试文本，实时高亮匹配，展开编号与命名捕获组，支持 g、i、m、s、u、y 标志。",
           "json": "按结构逐字段比较两份 JSON，用 data.items[0].price 这样的路径列出新增、删除、修改和类型变化。"
         },
@@ -194,6 +259,44 @@
           "current": "未过期",
           "pending": "尚未生效",
           "unsigned": "没有签名"
+        },
+        "base64": {
+          "hint": "按 UTF-8 处理。标准格式使用 + / 并补齐等号，URL 安全格式使用 - _ 并去掉等号。内容留在这台电脑上。",
+          "emptyEncode": "输入文本后生成 Base64。",
+          "emptyDecode": "粘贴 Base64 后还原文本。",
+          "invalid": "这不是有效的 Base64。",
+          "binary": "解码结果不是文本。",
+          "tooLong": "内容太长了。"
+        },
+        "cipher": {
+          "hint": "密钥和初始向量按 UTF-8 解析，分组算法使用 Pkcs7。AES 密钥为 16、24 或 32 字节，DES 为 8 字节，3DES 为 24 字节，Rabbit 为 16 字节。需要初始向量时，AES 为 16 字节，DES、3DES 和 Rabbit 为 8 字节。内容留在这台电脑上。",
+          "needKey": "输入密钥后开始计算。",
+          "emptyEncrypt": "输入文本后生成密文。",
+          "emptyDecrypt": "粘贴密文后用同一套参数解开。",
+          "badKey": "密钥长度不符合这个算法。",
+          "badIv": "初始向量长度不符合这个算法。",
+          "failed": "无法解密，请检查密钥、初始向量和算法。",
+          "tooLong": "内容太长了。"
+        },
+        "bcrypt": {
+          "hint": "由插件自带的 bcryptjs 计算。成本每增加 1，耗时大约翻倍。校验接受成本 4 到 14 的哈希。密码超过 72 字节时，超出的部分不参与计算。内容留在这台电脑上。",
+          "emptyHash": "输入密码后生成哈希。",
+          "emptyVerify": "输入密码和哈希后开始校验。",
+          "needPassword": "先输入密码。",
+          "needHash": "粘贴哈希后再校验。",
+          "working": "正在计算…",
+          "match": "密码与哈希匹配。",
+          "mismatch": "密码与哈希不匹配。",
+          "invalid": "这不是一段 bcrypt 哈希。",
+          "cost": "这个哈希的成本超出了这里能校验的范围。",
+          "truncated": "密码超过 72 字节，超出的部分没有参与计算。",
+          "failed": "这次计算没有完成。",
+          "tooLong": "内容太长了。"
+        },
+        "rsa": {
+          "hint": "公钥是 SPKI，私钥是 PKCS#8，指数是 65537。密钥在这台电脑上生成，不会上传。",
+          "empty": "选择长度后生成一对新的密钥。",
+          "failed": "这次生成没有完成。"
         },
         "regex": {
           "hint": "输入正则后会高亮匹配。",
