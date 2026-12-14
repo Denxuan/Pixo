@@ -8,6 +8,7 @@ mod commands;
 mod error;
 mod host;
 mod store;
+mod tray;
 
 use error::DevtoolsError;
 use store::Store;
@@ -99,9 +100,16 @@ pub unsafe extern "C" fn pixo_plugin_call(
     };
     let payload_text = c_text(payload).unwrap_or_else(|| "null".to_string());
     let payload: Value = serde_json::from_str(&payload_text).unwrap_or(Value::Null);
-    let (code, value) = match commands::dispatch(&command, &payload) {
-        Ok(value) => (0, value),
-        Err(error) => (1, serde_json::to_value(&error).unwrap_or(Value::Null)),
+    let (code, value) = if command == "devtools.tray" {
+        match tray::handle(&payload) {
+            Ok(value) => (0, value),
+            Err(()) => (1, serde_json::json!({ "code": "host_command" })),
+        }
+    } else {
+        match commands::dispatch(&command, &payload) {
+            Ok(value) => (0, value),
+            Err(error) => (1, serde_json::to_value(&error).unwrap_or(Value::Null)),
+        }
     };
     let Ok(body) = serde_json::to_string(&value) else {
         return 1;
@@ -143,6 +151,7 @@ mod abi_tests {
     use pixo_plugin_abi::{API_VERSION, HostFns};
 
     static DIR: Mutex<String> = Mutex::new(String::new());
+    static LAST: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 
     unsafe extern "C" fn emit(_: *mut c_void, _: *const c_char, _: *const c_char) -> i32 {
         0
@@ -150,11 +159,23 @@ mod abi_tests {
 
     unsafe extern "C" fn op(
         _: *mut c_void,
-        _: *const c_char,
-        _: *const c_char,
-        _: *mut *mut c_char,
+        name: *const c_char,
+        payload: *const c_char,
+        out: *mut *mut c_char,
     ) -> i32 {
-        2
+        let name = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("").to_string();
+        let payload = if payload.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(payload) }.to_string_lossy().into_owned()
+        };
+        *LAST.lock().unwrap_or_else(|error| error.into_inner()) = (name.clone(), payload);
+        if name != "app:show" {
+            return 2;
+        }
+        let Ok(text) = CString::new("{}") else { return 1 };
+        unsafe { *out = text.into_raw() };
+        0
     }
 
     unsafe extern "C" fn release(_: *mut c_char) {}
@@ -193,12 +214,27 @@ mod abi_tests {
             stream: stream_noop,
         };
         assert_eq!(unsafe { super::pixo_plugin_start(&fns) }, 0);
+        let (code, menu) = call_text("devtools.tray", r#"{"kind":"menu","language":"zh-CN"}"#);
+        assert_eq!(code, 0);
+        let menu: serde_json::Value = serde_json::from_str(&menu).unwrap();
+        assert_eq!(menu["title"], "开发者工具");
+        assert_eq!(menu["items"].as_array().map(|items| items.len()), Some(12));
+        let (code, _) = call_text("devtools.tray", r#"{"kind":"activate","item":"jwt"}"#);
+        assert_eq!(code, 0);
+        let last = LAST.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        assert_eq!(last.0, "app:show");
+        assert!(last.1.contains("\"hostId\":6"), "{}", last.1);
+        let (code, _) = call_text("devtools.tray", r#"{"kind":"activate","item":"nope"}"#);
+        assert_eq!(code, 1);
         let payload = CString::new("null").unwrap();
         let status = call("devtools.status", &payload);
         assert_eq!(status["enabled"], true);
         let off = CString::new(r#"{"enabled":false}"#).unwrap();
         let disabled = call("devtools.set_enabled", &off);
         assert_eq!(disabled["enabled"], false);
+        let (code, hidden) = call_text("devtools.tray", r#"{"kind":"menu","language":"en"}"#);
+        assert_eq!(code, 0);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&hidden).unwrap()["enabled"], false);
         let unknown = CString::new("devtools.missing").unwrap();
         let mut err = std::ptr::null_mut();
         let code = unsafe { super::pixo_plugin_call(unknown.as_ptr(), payload.as_ptr(), &mut err) };
@@ -206,6 +242,21 @@ mod abi_tests {
         unsafe { super::pixo_plugin_free(err) };
         unsafe { super::pixo_plugin_stop() };
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn call_text(command: &str, payload: &str) -> (i32, String) {
+        let command = CString::new(command).unwrap();
+        let payload = CString::new(payload).unwrap();
+        let mut out = std::ptr::null_mut();
+        let code = unsafe { super::pixo_plugin_call(command.as_ptr(), payload.as_ptr(), &mut out) };
+        let text = if out.is_null() {
+            String::new()
+        } else {
+            let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+            unsafe { super::pixo_plugin_free(out) };
+            text
+        };
+        (code, text)
     }
 
     fn call(command: &str, payload: &CString) -> serde_json::Value {

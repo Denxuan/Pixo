@@ -20,6 +20,18 @@ fn table() -> Option<*const HostFns> {
     if ptr.is_null() { None } else { Some(ptr) }
 }
 
+pub fn show(host_id: i64) -> Result<(), ()> {
+    let Some(ptr) = table() else { return Err(()) };
+    let name = CString::new("app:show").map_err(|_| ())?;
+    let body = CString::new(serde_json::json!({ "hostId": host_id }).to_string()).map_err(|_| ())?;
+    let mut out = std::ptr::null_mut();
+    let code = unsafe { ((*ptr).op)((*ptr).user, name.as_ptr(), body.as_ptr(), &mut out) };
+    if !out.is_null() {
+        unsafe { ((*ptr).free)(out) };
+    }
+    if code == 0 { Ok(()) } else { Err(()) }
+}
+
 pub fn emit(event: &str, payload: &impl serde::Serialize) {
     let Some(ptr) = table() else { return };
     let Ok(event) = CString::new(event) else {

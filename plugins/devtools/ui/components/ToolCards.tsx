@@ -27,7 +27,7 @@ function ToolCard({ icon: Icon, title, description, onOpen }: { icon: (typeof TO
       className="m-0 flex h-full cursor-pointer flex-col items-start rounded-2xl border border-solid p-5 text-left transition duration-150"
       style={{
         background: token.colorBgElevated,
-        borderColor: hover ? token.colorSuccess : token.colorBorderSecondary,
+        borderColor: hover ? token.colorPrimary : token.colorBorderSecondary,
         boxShadow: hover ? token.boxShadow : token.boxShadowTertiary,
         color: token.colorText,
         font: "inherit",
@@ -40,12 +40,12 @@ function ToolCard({ icon: Icon, title, description, onOpen }: { icon: (typeof TO
     >
       <span
         className="flex h-10 w-10 items-center justify-center rounded-xl text-lg"
-        style={{ background: token.colorSuccessBg, color: token.colorSuccess }}
+        style={{ background: token.colorPrimaryBg, color: token.colorPrimary }}
       >
         <Icon />
       </span>
       <span className="mt-4 block text-[15px] font-semibold leading-snug">{title}</span>
-      <span className="mt-1 block text-xs" style={{ color: token.colorSuccessText }}>{t("zdx.label.devtools.category")}</span>
+      <span className="mt-1 block text-xs" style={{ color: token.colorPrimary }}>{t("zdx.label.devtools.category")}</span>
       <span className="mt-2 line-clamp-2 text-sm leading-relaxed" style={{ color: token.colorTextSecondary }}>{description}</span>
     </button>
   );

@@ -4,6 +4,7 @@ export type PixoExternals = {
   antd: typeof import("antd");
   icons: typeof import("@ant-design/icons");
   useTranslation: typeof import("react-i18next").useTranslation;
+  useLocation: typeof import("react-router").useLocation;
   Page: typeof import("@/components/Page").default;
   ToolState: typeof import("@/components/ToolState").default;
   listen: (event: string, handler: (payload: unknown) => void) => Promise<() => void>;

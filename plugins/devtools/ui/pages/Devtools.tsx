@@ -18,6 +18,7 @@ import UuidTool from "@plugins/devtools/ui/components/UuidTool";
 import { devtoolsErrorText } from "@plugins/devtools/ui/message";
 import { confirmToolChange } from "@plugins/devtools/ui/toggle";
 import { TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
+import { useLocation } from "react-router";
 import Page from "@/components/Page";
 import ToolState from "@/components/ToolState";
 
@@ -38,10 +39,18 @@ const PANES: Record<ToolId, () => ReactNode> = {
 
 export default function DevtoolsPage() {
   const { t } = useTranslation();
+  const location = useLocation();
   const [status, setStatus] = useState<DevtoolsStatus | null>(null);
   const [tool, setTool] = useState<ToolId | null>(null);
   const [error, setError] = useState("");
   const current = TOOLS.find((item) => item.id === tool) ?? null;
+
+  useEffect(() => {
+    const hostId = (location.state as { hostId?: unknown } | null)?.hostId;
+    if (typeof hostId !== "number" || !Number.isInteger(hostId)) return;
+    const opened = TOOLS[hostId - 1];
+    if (opened) setTool(opened.id);
+  }, [location.key, location.state]);
 
   useEffect(() => {
     let alive = true;

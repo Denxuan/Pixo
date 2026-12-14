@@ -56,6 +56,7 @@ export default defineConfig({
       { find: /^antd$/, replacement: shim("antd.ts") },
       { find: /^@ant-design\/icons$/, replacement: shim("icons.ts") },
       { find: /^react-i18next$/, replacement: shim("i18n.ts") },
+      { find: /^react-router$/, replacement: shim("router.ts") },
       { find: /^@tauri-apps\/api\/event$/, replacement: shim("event.ts") },
       { find: /^@\/components\/Page$/, replacement: shim("page.tsx") },
       { find: /^@\/components\/ToolState$/, replacement: shim("tool-state.tsx") },
