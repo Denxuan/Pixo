@@ -2,10 +2,6 @@ export function requestTabKey(id: number) {
   return `request:${id}`;
 }
 
-export function historyTabKey(id: number) {
-  return `history:${id}`;
-}
-
 export function scratchTabKey(seed: number) {
   return `scratch:${seed}`;
 }

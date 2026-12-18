@@ -15,9 +15,6 @@ import {
   apiExportCollection,
   apiFolderDelete,
   apiFolderSave,
-  apiHistory,
-  apiHistoryClear,
-  apiHistoryDelete,
   apiImportCollection,
   apiProtoDelete,
   apiProtoImport,
@@ -41,13 +38,13 @@ import { EnvironmentDialog } from "@plugins/api/ui/components/EnvironmentDialog"
 import RequestEditor from "@plugins/api/ui/components/RequestEditor";
 import ResponsePane, { type ResponseView } from "@plugins/api/ui/components/ResponsePane";
 import { draftMethod, methodColor, requestMark } from "@plugins/api/ui/method";
-import { toCurl } from "@plugins/api/ui/curl";
+import { parseCurl, toCurl, type CurlImport } from "@plugins/api/ui/curl";
 import { draftKey, grpcDocument, httpDocument, moveId, normalizeDocument, siblingFolderIds, siblingRequestIds, streamDocument } from "@plugins/api/ui/model";
-import { historyFields, joinBytes } from "@plugins/api/ui/response";
+import { joinBytes } from "@plugins/api/ui/response";
 import { apiErrorText } from "@plugins/api/ui/message";
 import { SAVE_REQUEST_SHORTCUT } from "@plugins/api/ui/saveShortcut";
-import { folderSubtreeIds, historyTabKey, requestTabKey, retargetTab, scratchTabKey, tabCloseTargets, tabsAfterClose, tabsAfterCloseMany } from "@plugins/api/ui/tabs";
-import type { ApiSettings, ApiStatus, Collection, Draft, Environments, HistoryItem, ProtoMethod, ProtoSet } from "@plugins/api/ui/types";
+import { folderSubtreeIds, requestTabKey, retargetTab, scratchTabKey, tabCloseTargets, tabsAfterClose, tabsAfterCloseMany } from "@plugins/api/ui/tabs";
+import type { ApiSettings, ApiStatus, Collection, Draft, Environments, ProtoMethod, ProtoSet, RequestProtocol } from "@plugins/api/ui/types";
 import Page from "@/components/Page";
 import { SettingRow } from "@/components/SettingGroup";
 import ToolState from "@/components/ToolState";
@@ -73,15 +70,16 @@ export default function ApiPage() {
   const [settings, setSettings] = useState<ApiSettings | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [environments, setEnvironments] = useState<Environments>({ activeId: null, environments: [] });
-  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [protoSets, setProtoSets] = useState<ProtoSet[]>([]);
   const [methods, setMethods] = useState<ProtoMethod[]>([]);
   const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [tab, setTab] = useState<"collections" | "history">("collections");
   const [filter, setFilter] = useState("");
+  const [curlOpen, setCurlOpen] = useState(false);
+  const [curlText, setCurlText] = useState("");
+  const [curlError, setCurlError] = useState("");
   const [sendingKey, setSendingKey] = useState<string | null>(null);
   const [exchangeId, setExchangeId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -119,16 +117,14 @@ export default function ApiPage() {
   }, [t]);
 
   const refresh = useCallback(async () => {
-    const [nextCollections, nextEnvironments, nextHistory, nextSets, nextSettings] = await Promise.all([
+    const [nextCollections, nextEnvironments, nextSets, nextSettings] = await Promise.all([
       apiCollections(),
       apiEnvironments(),
-      apiHistory(),
       apiProtoSets(),
       apiSettingsGet(),
     ]);
     setCollections(nextCollections);
     setEnvironments(nextEnvironments);
-    setHistory(nextHistory);
     setProtoSets(nextSets);
     setSettings(nextSettings);
   }, []);
@@ -289,47 +285,38 @@ export default function ApiPage() {
     setNotice(t("zdx.text.api.copied"));
   }
 
-  function openHistory(item: HistoryItem) {
-    const key = historyTabKey(item.id);
-    if (openTabsRef.current.some((tab) => tab.key === key)) {
-      selectTab(key);
+  function openRequest(collectionId: number | null, folderId: number | null, protocol: RequestProtocol, curl?: CurlImport) {
+    const key = scratchTabKey(tabSeed.current);
+    tabSeed.current += 1;
+    const base = protocol === "grpc"
+      ? grpcDocument(defaults)
+      : protocol === "sse" || protocol === "websocket" || protocol === "socketio"
+        ? streamDocument(protocol, defaults)
+        : httpDocument(defaults);
+    const http = base.http && curl
+      ? { ...base.http, method: curl.method, url: curl.url, query: curl.query, headers: curl.headers, body: curl.body, auth: curl.auth }
+      : base.http;
+    const next: Draft = {
+      id: null,
+      name: t("zdx.text.api.untitled"),
+      collectionId,
+      folderId,
+      document: { ...base, http },
+      authSecret: curl?.authSecret ?? "",
+    };
+    openTab({ key, draft: next, baseline: draftKey(next), view: emptyView });
+  }
+
+  function applyCurlImport() {
+    const parsed = parseCurl(curlText);
+    if (!parsed) {
+      setCurlError(t("zdx.text.api.curlInvalid"));
       return;
     }
-    const document = normalizeDocument(item.request, defaults);
-    if (!document) {
-      setError(t("zdx.text.api.error.import_invalid"));
-      return;
-    }
-    const next: Draft = { id: null, name: item.title, collectionId: null, folderId: null, document, authSecret: "" };
-    openTab({
-      key,
-      draft: next,
-      baseline: draftKey(next),
-      view: {
-        result: {
-          protocol: item.protocol,
-          historyId: item.id,
-          status: typeof item.summary.status === "number" ? item.summary.status : undefined,
-          reason: typeof item.summary.reason === "string" ? item.summary.reason : undefined,
-          grpcStatus: typeof item.summary.grpcStatus === "number" ? item.summary.grpcStatus : undefined,
-          grpcMessage: typeof item.summary.grpcMessage === "string" ? item.summary.grpcMessage : undefined,
-          timeMs: typeof item.summary.timeMs === "number" ? item.summary.timeMs : undefined,
-          size: typeof item.summary.size === "number" ? item.summary.size : undefined,
-          finalUrl: typeof item.summary.finalUrl === "string" ? item.summary.finalUrl : undefined,
-          redirects: typeof item.summary.redirects === "number" ? item.summary.redirects : undefined,
-          truncated: item.summary.truncated === true,
-          bodyKind: typeof item.summary.bodyKind === "string" ? item.summary.bodyKind : undefined,
-          contentType: typeof item.summary.contentType === "string" ? item.summary.contentType : undefined,
-          headers: historyFields(item.summary.headers),
-          messages: typeof item.summary.messages === "number" ? item.summary.messages : undefined,
-        },
-        bodyText: "",
-        messages: [],
-        error: item.error ? apiErrorText(t, { code: item.error, params: {} }) : "",
-        liveStatus: "",
-        sent: document,
-      },
-    });
+    setCurlOpen(false);
+    setCurlText("");
+    setCurlError("");
+    openRequest(null, null, "http", parsed);
   }
 
   function requestClose(key: string) {
@@ -532,7 +519,7 @@ export default function ApiPage() {
   }
 
   onSaveShortcutRef.current = () => {
-    if (namer != null || settingsOpen || envOpen || variables != null) return;
+    if (namer != null || settingsOpen || envOpen || variables != null || curlOpen) return;
     if (closing && closing.intent !== "closeMany") {
       void saveClosing(closing);
       return;
@@ -625,19 +612,19 @@ export default function ApiPage() {
       <div className="flex min-h-0 flex-1 gap-3">
         <CollectionPane
           collections={collections}
-          history={history}
           activeId={draft?.id ?? null}
           liveMethods={liveMethods}
           filter={filter}
-          tab={tab}
           onFilter={setFilter}
-          onTab={setTab}
           onOpenRequest={(id) => void openSaved(id)}
-          onOpenHistory={openHistory}
           onNewCollection={() => ask(t("zdx.label.api.newCollection"), "", (name) => void run(async () => {
             await apiCollectionSave(null, name);
             await refresh();
           }))}
+          onImportCurl={() => {
+            setCurlError("");
+            setCurlOpen(true);
+          }}
           onImport={() => void run(async () => {
             const imported = await apiImportCollection(t("zdx.label.api.import"));
             if (imported.path) {
@@ -649,24 +636,7 @@ export default function ApiPage() {
             await apiFolderSave(null, collectionId, parentId, name);
             await refresh();
           }))}
-          onNewRequest={(collectionId, folderId, protocol) => {
-            const key = scratchTabKey(tabSeed.current);
-            tabSeed.current += 1;
-            const document = protocol === "grpc"
-              ? grpcDocument(defaults)
-              : protocol === "sse" || protocol === "websocket" || protocol === "socketio"
-                ? streamDocument(protocol, defaults)
-                : httpDocument(defaults);
-            const next: Draft = {
-              id: null,
-              name: t("zdx.text.api.untitled"),
-              collectionId,
-              folderId,
-              document,
-              authSecret: "",
-            };
-            openTab({ key, draft: next, baseline: draftKey(next), view: emptyView });
-          }}
+          onNewRequest={openRequest}
           onRenameCollection={(collection) => ask(t("zdx.label.api.rename"), collection.name, (name) => void run(async () => {
             await apiCollectionSave(collection.id, name);
             await refresh();
@@ -763,14 +733,6 @@ export default function ApiPage() {
           })}
           onMoveFolder={(collection, folder, direction) => void moveRows("folder", collection, folder.parentId, siblingFolderIds(collection.folders, folder.parentId), folder.id, direction)}
           onMoveRequest={(collection, request, direction) => void moveRows("request", collection, request.folderId, siblingRequestIds(collection.requests, request.folderId), request.id, direction)}
-          onDeleteHistory={(id) => void run(async () => {
-            await apiHistoryDelete(id);
-            await refresh();
-          })}
-          onClearHistory={() => confirmDelete(t, () => void run(async () => {
-            await apiHistoryClear();
-            await refresh();
-          }))}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {openTabs.length > 0 && (
@@ -967,6 +929,23 @@ export default function ApiPage() {
           : t(closing?.intent === "delete" ? "zdx.text.api.deleteDirty" : "zdx.text.api.closeDirty", {
             name: openTabs.find((item) => item.key === closing?.key)?.draft.name.trim() || t("zdx.text.api.untitled"),
           })}
+      </Modal>
+      <Modal
+        open={curlOpen}
+        title={t("zdx.label.api.importCurl")}
+        okText={t("zdx.label.api.import")}
+        cancelText={t("zdx.label.api.cancel")}
+        onCancel={() => setCurlOpen(false)}
+        onOk={applyCurlImport}
+      >
+        <Input.TextArea
+          aria-label={t("zdx.label.api.importCurl")}
+          rows={8}
+          value={curlText}
+          placeholder={t("zdx.placeholder.api.curl")}
+          onChange={(event) => { setCurlText(event.target.value); setCurlError(""); }}
+        />
+        {curlError && <Alert className="mt-2" type="error" showIcon message={curlError} />}
       </Modal>
       <NameDialog
         open={namer != null}

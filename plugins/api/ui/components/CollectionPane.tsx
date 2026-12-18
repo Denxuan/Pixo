@@ -1,22 +1,17 @@
-import { ClearOutlined } from "@ant-design/icons";
-
 import { methodColor, requestMark } from "@plugins/api/ui/method";
 import { siblingFolderIds, siblingRequestIds } from "@plugins/api/ui/model";
-import type { Collection, FolderNode, HistoryItem, RequestNode, RequestProtocol } from "@plugins/api/ui/types";
+import type { Collection, FolderNode, RequestNode, RequestProtocol } from "@plugins/api/ui/types";
 
 export default function CollectionPane({
   collections,
-  history,
   activeId,
   liveMethods,
   filter,
-  tab,
   onFilter,
-  onTab,
   onOpenRequest,
-  onOpenHistory,
   onNewCollection,
   onImport,
+  onImportCurl,
   onNewFolder,
   onNewRequest,
   onRenameCollection,
@@ -32,23 +27,18 @@ export default function CollectionPane({
   onMoveCollection,
   onMoveFolder,
   onMoveRequest,
-  onDeleteHistory,
-  onClearHistory,
 }: {
   collections: Collection[];
-  history: HistoryItem[];
   activeId: number | null;
   liveMethods: Record<number, string>;
   filter: string;
-  tab: "collections" | "history";
   onFilter: (value: string) => void;
-  onTab: (tab: "collections" | "history") => void;
   onOpenRequest: (id: number) => void;
-  onOpenHistory: (item: HistoryItem) => void;
   onNewCollection: () => void;
   onImport: () => void;
+  onImportCurl: () => void;
   onNewFolder: (collectionId: number, parentId: number | null) => void;
-  onNewRequest: (collectionId: number, folderId: number | null, protocol: RequestProtocol) => void;
+  onNewRequest: (collectionId: number | null, folderId: number | null, protocol: RequestProtocol) => void;
   onRenameCollection: (collection: Collection) => void;
   onDeleteCollection: (id: number) => void;
   onExportCollection: (collection: Collection) => void;
@@ -62,96 +52,63 @@ export default function CollectionPane({
   onMoveCollection: (id: number, direction: -1 | 1) => void;
   onMoveFolder: (collection: Collection, folder: FolderNode, direction: -1 | 1) => void;
   onMoveRequest: (collection: Collection, request: RequestNode, direction: -1 | 1) => void;
-  onDeleteHistory: (id: number) => void;
-  onClearHistory: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const needle = filter.trim().toLowerCase();
   return (
     <div className="flex w-64 shrink-0 flex-col gap-2 overflow-hidden pr-3" style={{ borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
-      <Segmented
-        block
-        value={tab}
-        options={[
-          { value: "collections", label: t("zdx.label.api.collections") },
-          { value: "history", label: t("zdx.label.api.history") },
-        ]}
-        onChange={(value) => onTab(value === "history" ? "history" : "collections")}
-      />
-      {tab === "collections" ? (
-        <>
-          <Flex gap={8}>
-            <Input allowClear aria-label={t("zdx.label.api.filter")} placeholder={t("zdx.placeholder.api.filter")} value={filter} onChange={(event) => onFilter(event.target.value)} />
-            <Tooltip title={t("zdx.label.api.newCollection")}>
-              <Button aria-label={t("zdx.label.api.newCollection")} icon={<PlusOutlined />} onClick={onNewCollection} />
-            </Tooltip>
-            <Tooltip title={t("zdx.label.api.import")}>
-              <Button aria-label={t("zdx.label.api.import")} icon={<ImportOutlined />} onClick={onImport} />
-            </Tooltip>
-          </Flex>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
-            {collections.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.api.noCollections")} />}
-            {collections.map((collection) => (
-              <CollectionBlock
-                key={collection.id}
-                collection={collection}
-                needle={needle}
-                activeId={activeId}
-                liveMethods={liveMethods}
-                onOpenRequest={onOpenRequest}
-                onNewFolder={onNewFolder}
-                onNewRequest={onNewRequest}
-                onRenameCollection={onRenameCollection}
-                onDeleteCollection={onDeleteCollection}
-                onExportCollection={onExportCollection}
-                onVariables={onVariables}
-                onRenameFolder={onRenameFolder}
-                onDeleteFolder={onDeleteFolder}
-                onRenameRequest={onRenameRequest}
-                onDuplicateRequest={onDuplicateRequest}
-                onCopyCurl={onCopyCurl}
-                onDeleteRequest={onDeleteRequest}
-                onMoveCollection={onMoveCollection}
-                onMoveFolder={onMoveFolder}
-                onMoveRequest={onMoveRequest}
-              />
-            ))}
-          </div>
-        </>
-      ) : (
-        <>
-          <Flex justify="flex-end">
-            <Tooltip title={t("zdx.label.api.clearHistory")}>
-              <span>
-                <Button size="small" type="text" danger aria-label={t("zdx.label.api.clearHistory")} icon={<ClearOutlined />} disabled={history.length === 0} onClick={onClearHistory} />
-              </span>
-            </Tooltip>
-          </Flex>
-          <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto">
-            {history.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.api.noHistory")} />}
-            {history.map((item) => (
-              <Dropdown
-                key={item.id}
-                trigger={["contextMenu"]}
-                menu={{
-                  items: [
-                    { key: "delete", danger: true, label: t("zdx.label.api.delete"), onClick: () => onDeleteHistory(item.id) },
-                  ],
-                }}
-              >
-                <Flex gap={4} align="center" className="group" onContextMenu={(event) => event.preventDefault()}>
-                  <Button type="text" className="min-w-0 flex-1" style={{ height: "auto", paddingTop: 4, paddingBottom: 4 }} onClick={() => onOpenHistory(item)}>
-                    <span className="block truncate text-left">{item.title}</span>
-                    <Typography.Text type="secondary" className="block truncate text-left" style={{ fontSize: token.fontSizeSM }}>{historyDetail(t, i18n.language, item)}</Typography.Text>
-                  </Button>
-                  <Button aria-label={t("zdx.label.api.delete")} className="shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" type="text" icon={<DeleteOutlined />} onClick={() => onDeleteHistory(item.id)} />
-                </Flex>
-              </Dropdown>
-            ))}
-          </div>
-        </>
-      )}
+      <Flex gap={8}>
+        <Input allowClear aria-label={t("zdx.label.api.filter")} placeholder={t("zdx.placeholder.api.filter")} value={filter} onChange={(event) => onFilter(event.target.value)} />
+        <Dropdown
+          trigger={["click"]}
+          menu={{
+            items: [
+              {
+                key: "request",
+                label: t("zdx.label.api.newRequest"),
+                children: protocolItems(t, (protocol) => onNewRequest(null, null, protocol)),
+              },
+              { key: "curl", label: t("zdx.label.api.importCurl"), onClick: onImportCurl },
+              { type: "divider" },
+              { key: "collection", label: t("zdx.label.api.newCollection"), onClick: onNewCollection },
+            ],
+          }}
+        >
+          <Button aria-label={t("zdx.label.api.new")} icon={<PlusOutlined />} />
+        </Dropdown>
+        <Tooltip title={t("zdx.label.api.import")}>
+          <Button aria-label={t("zdx.label.api.import")} icon={<ImportOutlined />} onClick={onImport} />
+        </Tooltip>
+      </Flex>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+        {collections.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.api.noCollections")} />}
+        {collections.map((collection) => (
+          <CollectionBlock
+            key={collection.id}
+            collection={collection}
+            needle={needle}
+            activeId={activeId}
+            liveMethods={liveMethods}
+            onOpenRequest={onOpenRequest}
+            onNewFolder={onNewFolder}
+            onNewRequest={onNewRequest}
+            onRenameCollection={onRenameCollection}
+            onDeleteCollection={onDeleteCollection}
+            onExportCollection={onExportCollection}
+            onVariables={onVariables}
+            onRenameFolder={onRenameFolder}
+            onDeleteFolder={onDeleteFolder}
+            onRenameRequest={onRenameRequest}
+            onDuplicateRequest={onDuplicateRequest}
+            onCopyCurl={onCopyCurl}
+            onDeleteRequest={onDeleteRequest}
+            onMoveCollection={onMoveCollection}
+            onMoveFolder={onMoveFolder}
+            onMoveRequest={onMoveRequest}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -184,7 +141,7 @@ function CollectionBlock({
   liveMethods: Record<number, string>;
   onOpenRequest: (id: number) => void;
   onNewFolder: (collectionId: number, parentId: number | null) => void;
-  onNewRequest: (collectionId: number, folderId: number | null, protocol: RequestProtocol) => void;
+  onNewRequest: (collectionId: number | null, folderId: number | null, protocol: RequestProtocol) => void;
   onRenameCollection: (collection: Collection) => void;
   onDeleteCollection: (id: number) => void;
   onExportCollection: (collection: Collection) => void;
@@ -462,13 +419,6 @@ function ProtocolChoice({ color, mark, label }: { color: string; mark: string; l
   );
 }
 
-function protocolName(t: (key: string) => string, protocol: string) {
-  if (protocol === "grpc") return t("zdx.label.api.protocolGrpc");
-  if (protocol === "sse") return t("zdx.label.api.protocolSseShort");
-  if (protocol === "websocket") return t("zdx.label.api.protocolWsShort");
-  return t("zdx.label.api.protocolHttp");
-}
-
 function RequestMethod({ request, live }: { request: RequestNode; live: string | undefined }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
@@ -479,11 +429,4 @@ function RequestMethod({ request, live }: { request: RequestNode; live: string |
       {text}
     </span>
   );
-}
-
-function historyDetail(t: (key: string) => string, language: string, item: HistoryItem) {
-  const time = new Intl.DateTimeFormat(language || "zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(item.at);
-  const status = typeof item.summary.status === "number" ? String(item.summary.status) : typeof item.summary.grpcStatus === "number" ? String(item.summary.grpcStatus) : "";
-  const protocol = protocolName(t, item.protocol);
-  return [protocol, status, time].filter(Boolean).join(" · ");
 }
