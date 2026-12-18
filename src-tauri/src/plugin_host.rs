@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -15,7 +15,8 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 pub const API_VERSION: u32 = 1;
-pub const CATALOG_URL: &str = "https://github.com/Denxuan/Pixo/releases/download/plugins/plugins.json";
+pub const CATALOG_URL: &str =
+    "https://github.com/Denxuan/Pixo/releases/download/plugins/plugins.json";
 pub const DOWNLOAD_PREFIX: &str = "https://github.com/Denxuan/Pixo/releases/download/";
 const MAX_BYTES: usize = 80 * 1024 * 1024;
 const RUNTIME_DIR: &str = ".runtime";
@@ -40,7 +41,10 @@ pub struct PluginUpdate {
     pub latest: String,
 }
 
-pub fn select_plugin_updates(installed: &[(&str, &str)], catalog: &[(&str, &str)]) -> Vec<PluginUpdate> {
+pub fn select_plugin_updates(
+    installed: &[(&str, &str)],
+    catalog: &[(&str, &str)],
+) -> Vec<PluginUpdate> {
     let mut updates = Vec::new();
     for (id, current) in installed {
         let Some((_, latest)) = catalog.iter().find(|(catalog_id, _)| catalog_id == id) else {
@@ -137,7 +141,9 @@ pub struct PluginHost {
 
 impl PluginHost {
     fn new() -> Self {
-        Self { plugins: Mutex::new(Vec::new()) }
+        Self {
+            plugins: Mutex::new(Vec::new()),
+        }
     }
 }
 
@@ -182,8 +188,14 @@ impl Drop for LibraryKeep {
     }
 }
 
-pub fn parse_catalog(body: &str, host_os: &str, host_arch: &str, language: &str) -> Result<Vec<CatalogEntry>, String> {
-    let value: serde_json::Value = serde_json::from_str(body).map_err(|_| "invalid_catalog".to_string())?;
+pub fn parse_catalog(
+    body: &str,
+    host_os: &str,
+    host_arch: &str,
+    language: &str,
+) -> Result<Vec<CatalogEntry>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(body).map_err(|_| "invalid_catalog".to_string())?;
     if value.get("manifestVersion").and_then(|item| item.as_u64()) != Some(1) {
         return Err("invalid_catalog".into());
     }
@@ -213,10 +225,18 @@ const TARGETS: &[(&str, &str, &str)] = &[
 ];
 
 fn target_key(host_os: &str, host_arch: &str) -> Option<&'static str> {
-    TARGETS.iter().find(|(os, arch, _)| *os == host_os && *arch == host_arch).map(|(_, _, key)| *key)
+    TARGETS
+        .iter()
+        .find(|(os, arch, _)| *os == host_os && *arch == host_arch)
+        .map(|(_, _, key)| *key)
 }
 
-fn one_entry(item: &serde_json::Value, host_os: &str, host_arch: &str, language: &str) -> Result<Option<CatalogEntry>, String> {
+fn one_entry(
+    item: &serde_json::Value,
+    host_os: &str,
+    host_arch: &str,
+    language: &str,
+) -> Result<Option<CatalogEntry>, String> {
     let id = required_str(item, "name")?;
     if !valid_id(&id) {
         return Err("invalid_catalog".into());
@@ -226,9 +246,16 @@ fn one_entry(item: &serde_json::Value, host_os: &str, host_arch: &str, language:
         return Err("invalid_catalog".into());
     }
     compatible_engine(item.get("engines"))?;
-    let order = item.get("order").and_then(|value| value.as_u64()).ok_or("invalid_catalog")? as u32;
+    let order = item
+        .get("order")
+        .and_then(|value| value.as_u64())
+        .ok_or("invalid_catalog")? as u32;
     let permissions = string_list(item, "permissions")?;
-    if !unique(&permissions) || permissions.iter().any(|permission| !PERMISSIONS.contains(&permission.as_str())) {
+    if !unique(&permissions)
+        || permissions
+            .iter()
+            .any(|permission| !PERMISSIONS.contains(&permission.as_str()))
+    {
         return Err("invalid_catalog".into());
     }
     let process = string_list(item, "process")?;
@@ -238,12 +265,19 @@ fn one_entry(item: &serde_json::Value, host_os: &str, host_arch: &str, language:
     let name = localized(item, "displayName", language)?;
     let description = localized(item, "description", language)?;
     let platforms = platform_list(item)?;
-    let downloads = item.get("downloads").and_then(|value| value.as_object()).ok_or("invalid_catalog")?;
+    let downloads = item
+        .get("downloads")
+        .and_then(|value| value.as_object())
+        .ok_or("invalid_catalog")?;
     if downloads.is_empty() {
         return Err("invalid_catalog".into());
     }
     for (key, download) in downloads {
-        let Some(os) = TARGETS.iter().find(|(_, _, target)| *target == key).map(|(os, _, _)| *os) else {
+        let Some(os) = TARGETS
+            .iter()
+            .find(|(_, _, target)| *target == key)
+            .map(|(os, _, _)| *os)
+        else {
             return Err("invalid_catalog".into());
         };
         if !platforms.iter().any(|value| value == os) {
@@ -263,15 +297,33 @@ fn one_entry(item: &serde_json::Value, host_os: &str, host_arch: &str, language:
     let (url, sha256) = checked_download(download)?;
     let (category_id, category) = catalog_category(item, language)?;
     let icon = catalog_icon(item)?;
-    Ok(Some(CatalogEntry { name, description, id, version, order, permissions, process, category_id, category, icon, url, sha256 }))
+    Ok(Some(CatalogEntry {
+        name,
+        description,
+        id,
+        version,
+        order,
+        permissions,
+        process,
+        category_id,
+        category,
+        icon,
+        url,
+        sha256,
+    }))
 }
 
 fn platform_list(item: &serde_json::Value) -> Result<Vec<String>, String> {
-    let values = item.get("platforms").and_then(|value| value.as_array()).ok_or("invalid_catalog")?;
+    let values = item
+        .get("platforms")
+        .and_then(|value| value.as_array())
+        .ok_or("invalid_catalog")?;
     let mut platforms = Vec::new();
     for value in values {
         let os = value.as_str().ok_or("invalid_catalog")?;
-        if !matches!(os, "macos" | "linux" | "windows") || platforms.iter().any(|existing| existing == os) {
+        if !matches!(os, "macos" | "linux" | "windows")
+            || platforms.iter().any(|existing| existing == os)
+        {
             return Err("invalid_catalog".into());
         }
         platforms.push(os.to_string());
@@ -329,14 +381,24 @@ async fn catalog_for(language: String) -> Result<Vec<CatalogEntry>, String> {
 }
 
 fn fetch_catalog(language: &str) -> Result<Vec<CatalogEntry>, String> {
-    let body = String::from_utf8(fetch(CATALOG_URL, CATALOG_TIMEOUT)?).map_err(|_| "invalid_catalog".to_string())?;
-    parse_catalog(&body, std::env::consts::OS, std::env::consts::ARCH, language)
+    let body = String::from_utf8(fetch(CATALOG_URL, CATALOG_TIMEOUT)?)
+        .map_err(|_| "invalid_catalog".to_string())?;
+    parse_catalog(
+        &body,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        language,
+    )
 }
 
 fn cached_catalog(language: &str) -> Option<Result<Vec<CatalogEntry>, String>> {
     let guard = CATALOG_CACHE.lock().ok()?;
     let entry = guard.as_ref()?;
-    let ttl = if entry.result.is_ok() { CATALOG_OK } else { CATALOG_MISS };
+    let ttl = if entry.result.is_ok() {
+        CATALOG_OK
+    } else {
+        CATALOG_MISS
+    };
     if entry.language == language && entry.stored.elapsed() < ttl {
         Some(entry.result.clone())
     } else {
@@ -367,7 +429,11 @@ pub fn plugin_refresh_catalog() {
 }
 
 #[tauri::command]
-pub async fn plugin_install(app: AppHandle, id: String, language: String) -> Result<InstalledView, String> {
+pub async fn plugin_install(
+    app: AppHandle,
+    id: String,
+    language: String,
+) -> Result<InstalledView, String> {
     if !valid_id(&id) {
         return Err("invalid_input".into());
     }
@@ -402,51 +468,116 @@ pub async fn plugin_install(app: AppHandle, id: String, language: String) -> Res
             return Err(error);
         }
     }
-    let downloaded = tauri::async_runtime::spawn_blocking(move || fetch(&url, DOWNLOAD_TIMEOUT)).await;
+    let downloaded =
+        tauri::async_runtime::spawn_blocking(move || fetch(&url, DOWNLOAD_TIMEOUT)).await;
     let raw = match downloaded {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(error)) => {
-            revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+            revert_install(
+                &app,
+                &root,
+                &dest,
+                &staging,
+                &backup,
+                replacing,
+                previous.as_ref(),
+            );
             return Err(error);
         }
         Err(_) => {
-            revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+            revert_install(
+                &app,
+                &root,
+                &dest,
+                &staging,
+                &backup,
+                replacing,
+                previous.as_ref(),
+            );
             return Err("download".into());
         }
     };
     if let Err(error) = accept_archive(&entry.url, &raw, &expected) {
-        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+        revert_install(
+            &app,
+            &root,
+            &dest,
+            &staging,
+            &backup,
+            replacing,
+            previous.as_ref(),
+        );
         return Err(error);
     }
     discard_tree(&staging);
     if fs::create_dir_all(&staging).is_err() {
-        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+        revert_install(
+            &app,
+            &root,
+            &dest,
+            &staging,
+            &backup,
+            replacing,
+            previous.as_ref(),
+        );
         return Err("storage".into());
     }
     let staged = stage_plugin(&staging, &raw, &entry);
     let mut record = match staged {
         Ok(record) => record,
         Err(error) => {
-            revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+            revert_install(
+                &app,
+                &root,
+                &dest,
+                &staging,
+                &backup,
+                replacing,
+                previous.as_ref(),
+            );
             return Err(error);
         }
     };
     ensure_host(&app);
     unload(&app, &entry.id);
     if let Err(error) = commit_staged(&dest, &staging) {
-        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+        revert_install(
+            &app,
+            &root,
+            &dest,
+            &staging,
+            &backup,
+            replacing,
+            previous.as_ref(),
+        );
         return Err(error);
     }
     let ready = activate(&app, &dest, &record.id, &record.permissions).is_ok();
     if !ready {
         unload(&app, &entry.id);
-        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+        revert_install(
+            &app,
+            &root,
+            &dest,
+            &staging,
+            &backup,
+            replacing,
+            previous.as_ref(),
+        );
         return Err("load".into());
     }
     record.ready = true;
     if let Err(error) = save_record(&root, &record) {
         unload(&app, &entry.id);
-        revert_install(&app, &root, &dest, &staging, &backup, replacing, previous.as_ref());
+        revert_install(
+            &app,
+            &root,
+            &dest,
+            &staging,
+            &backup,
+            replacing,
+            previous.as_ref(),
+        );
         return Err(error);
     }
     discard_tree(&backup);
@@ -455,11 +586,18 @@ pub async fn plugin_install(app: AppHandle, id: String, language: String) -> Res
     Ok(view_record(&root, &record, &language, true))
 }
 
-fn stage_plugin(staging: &Path, raw: &[u8], entry: &CatalogEntry) -> Result<InstalledRecord, String> {
+fn stage_plugin(
+    staging: &Path,
+    raw: &[u8],
+    entry: &CatalogEntry,
+) -> Result<InstalledRecord, String> {
     extract_tar_gz(raw, staging)?;
-    let manifest = fs::read_to_string(staging.join("plugin.json")).map_err(|_| "invalid_archive".to_string())?;
-    let manifest: serde_json::Value = serde_json::from_str(&manifest).map_err(|_| "invalid_archive".to_string())?;
-    let package = read_package(&manifest, std::env::consts::OS).map_err(|_| "invalid_archive".to_string())?;
+    let manifest = fs::read_to_string(staging.join("plugin.json"))
+        .map_err(|_| "invalid_archive".to_string())?;
+    let manifest: serde_json::Value =
+        serde_json::from_str(&manifest).map_err(|_| "invalid_archive".to_string())?;
+    let package =
+        read_package(&manifest, std::env::consts::OS).map_err(|_| "invalid_archive".to_string())?;
     if package.name != entry.id
         || package.version != entry.version
         || !subset(&package.permissions, &entry.permissions)
@@ -544,7 +682,9 @@ fn copy_tree(from: &Path, to: &Path, depth: u32) -> Result<(), String> {
         return Ok(());
     }
     if meta.is_file() {
-        fs::copy(from, to).map(|_| ()).map_err(|_| "storage".to_string())
+        fs::copy(from, to)
+            .map(|_| ())
+            .map_err(|_| "storage".to_string())
     } else {
         Err("storage".into())
     }
@@ -636,7 +776,10 @@ fn remove_plugin(app: &AppHandle, id: &str) -> Result<(), String> {
     let root = plugins_root(app)?;
     remove_direct_child(&root, id)?;
     discard_tree(&root.join(RUNTIME_DIR).join(id));
-    let data = app.path().app_data_dir().map_err(|_| "storage".to_string())?;
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "storage".to_string())?;
     remove_plugin_data(&data, id)?;
     let mut records = read_records(&root)?;
     records.retain(|record| record.id != id);
@@ -690,19 +833,37 @@ pub async fn plugin_updates(app: AppHandle, language: String) -> Result<Vec<Plug
     })
     .await
     .map_err(|_| "storage".to_string())??;
-    let installed: Vec<(String, String)> = records.into_iter().map(|record| (record.id, record.version)).collect();
-    let published: Vec<(String, String)> = catalog.into_iter().map(|entry| (entry.id, entry.version)).collect();
-    let installed_refs: Vec<(&str, &str)> = installed.iter().map(|(id, version)| (id.as_str(), version.as_str())).collect();
-    let published_refs: Vec<(&str, &str)> = published.iter().map(|(id, version)| (id.as_str(), version.as_str())).collect();
+    let installed: Vec<(String, String)> = records
+        .into_iter()
+        .map(|record| (record.id, record.version))
+        .collect();
+    let published: Vec<(String, String)> = catalog
+        .into_iter()
+        .map(|entry| (entry.id, entry.version))
+        .collect();
+    let installed_refs: Vec<(&str, &str)> = installed
+        .iter()
+        .map(|(id, version)| (id.as_str(), version.as_str()))
+        .collect();
+    let published_refs: Vec<(&str, &str)> = published
+        .iter()
+        .map(|(id, version)| (id.as_str(), version.as_str()))
+        .collect();
     Ok(select_plugin_updates(&installed_refs, &published_refs))
 }
 
 #[tauri::command]
-pub async fn plugin_installed(app: AppHandle, language: String) -> Result<Vec<InstalledView>, String> {
+pub async fn plugin_installed(
+    app: AppHandle,
+    language: String,
+) -> Result<Vec<InstalledView>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = plugins_root(&app)?;
         let records = read_records(&root)?;
-        Ok(records.iter().map(|record| view_record(&root, record, &language, record.ready)).collect())
+        Ok(records
+            .iter()
+            .map(|record| view_record(&root, record, &language, record.ready))
+            .collect())
     })
     .await
     .map_err(|_| "storage".to_string())?
@@ -718,7 +879,8 @@ pub async fn plugin_call(
     if !valid_id(&id) || !valid_invocation(&id, &command) {
         return Err(error_value("invalid_input"));
     }
-    let payload = serde_json::to_string(&payload.unwrap_or(serde_json::Value::Null)).map_err(|_| error_value("invalid_input"))?;
+    let payload = serde_json::to_string(&payload.unwrap_or(serde_json::Value::Null))
+        .map_err(|_| error_value("invalid_input"))?;
     if payload.len() > MAX_BYTES {
         return Err(error_value("invalid_input"));
     }
@@ -732,20 +894,27 @@ enum StreamSlot {
     Json(Channel<serde_json::Value>),
 }
 
-static STREAMS: LazyLock<Mutex<std::collections::HashMap<u64, StreamSlot>>> = LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+static STREAMS: LazyLock<Mutex<std::collections::HashMap<u64, StreamSlot>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
 
 #[tauri::command]
 pub fn plugin_open_stream(channel: Channel<InvokeResponseBody>) -> u64 {
     let id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
-    STREAMS.lock().unwrap_or_else(|error| error.into_inner()).insert(id, StreamSlot::Raw(channel));
+    STREAMS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(id, StreamSlot::Raw(channel));
     id
 }
 
 #[tauri::command]
 pub fn plugin_open_json(channel: Channel<serde_json::Value>) -> u64 {
     let id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
-    STREAMS.lock().unwrap_or_else(|error| error.into_inner()).insert(id, StreamSlot::Json(channel));
+    STREAMS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(id, StreamSlot::Json(channel));
     id
 }
 
@@ -772,7 +941,8 @@ pub fn load_installed(app: &AppHandle) {
     for mut record in records {
         recover_parked(&root, &record);
         let matched = archive_matches(&root, &record);
-        let ready = matched && activate(app, &root.join(&record.id), &record.id, &record.permissions).is_ok();
+        let ready = matched
+            && activate(app, &root.join(&record.id), &record.id, &record.permissions).is_ok();
         if ready != record.ready {
             record.ready = ready;
             changed = true;
@@ -784,12 +954,20 @@ pub fn load_installed(app: &AppHandle) {
     }
 }
 
-fn call_loaded(app: &AppHandle, id: &str, command: &str, payload: &str) -> Result<serde_json::Value, serde_json::Value> {
+fn call_loaded(
+    app: &AppHandle,
+    id: &str,
+    command: &str,
+    payload: &str,
+) -> Result<serde_json::Value, serde_json::Value> {
     let Some(host) = app.try_state::<PluginHost>() else {
         return Err(error_value("not_loaded"));
     };
     let (call, free, _keep) = {
-        let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+        let guard = host
+            .plugins
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let Some(loaded) = guard.iter().find(|item| item.id == id) else {
             return Err(error_value("not_loaded"));
         };
@@ -801,7 +979,12 @@ fn call_loaded(app: &AppHandle, id: &str, command: &str, payload: &str) -> Resul
     invoke_call(call, free, command, payload)
 }
 
-fn invoke_call(call: CallFn, free: FreeFn, command: &str, payload: &str) -> Result<serde_json::Value, serde_json::Value> {
+fn invoke_call(
+    call: CallFn,
+    free: FreeFn,
+    command: &str,
+    payload: &str,
+) -> Result<serde_json::Value, serde_json::Value> {
     let Ok(command) = CString::new(command) else {
         return Err(error_value("invalid_input"));
     };
@@ -811,9 +994,15 @@ fn invoke_call(call: CallFn, free: FreeFn, command: &str, payload: &str) -> Resu
     let mut out: *mut c_char = std::ptr::null_mut();
     let code = unsafe { call(command.as_ptr(), payload.as_ptr(), &mut out) };
     if out.is_null() {
-        return if code == 0 { Ok(serde_json::Value::Null) } else { Err(error_value("unknown")) };
+        return if code == 0 {
+            Ok(serde_json::Value::Null)
+        } else {
+            Err(error_value("unknown"))
+        };
     }
-    let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+    let text = unsafe { CStr::from_ptr(out) }
+        .to_string_lossy()
+        .into_owned();
     unsafe { free(out) };
     let value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
     if code == 0 { Ok(value) } else { Err(value) }
@@ -852,9 +1041,16 @@ pub(crate) fn scan_tray(
     let Some(host) = app.try_state::<PluginHost>() else {
         return Vec::new();
     };
-    let language = if language.trim().is_empty() || language.chars().count() > 16 { "zh-CN" } else { language };
+    let language = if language.trim().is_empty() || language.chars().count() > 16 {
+        "zh-CN"
+    } else {
+        language
+    };
     let pending = {
-        let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+        let guard = host
+            .plugins
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let mut pending = Vec::new();
         for plugin in guard.iter() {
             let bag = labels.get(&plugin.id).cloned().unwrap_or_default();
@@ -874,16 +1070,25 @@ pub(crate) fn scan_tray(
     let mut found = Vec::new();
     for probe in pending {
         let _keep = probe.keep;
-        let payload = serde_json::json!({ "kind": "menu", "language": language, "labels": probe.labels });
-        let Ok(body) = serde_json::to_string(&payload) else { continue };
-        let Ok(value) = invoke_call(probe.call, probe.free, &probe.command, &body) else { continue };
+        let payload =
+            serde_json::json!({ "kind": "menu", "language": language, "labels": probe.labels });
+        let Ok(body) = serde_json::to_string(&payload) else {
+            continue;
+        };
+        let Ok(value) = invoke_call(probe.call, probe.free, &probe.command, &body) else {
+            continue;
+        };
         if let Some(menu) = menu_from_value(&probe.id, &probe.command, &value, found.len()) {
             found.push(menu);
         }
     }
     let order = plugin_order(app);
     found.sort_by_key(|menu| {
-        let rank = order.iter().find(|(id, _)| id == &menu.plugin).map(|(_, rank)| *rank).unwrap_or(u32::MAX);
+        let rank = order
+            .iter()
+            .find(|(id, _)| id == &menu.plugin)
+            .map(|(_, rank)| *rank)
+            .unwrap_or(u32::MAX);
         (rank, menu.seq)
     });
     found
@@ -905,7 +1110,10 @@ pub(crate) fn tray_events(app: &AppHandle) -> Vec<String> {
     let Some(host) = app.try_state::<PluginHost>() else {
         return Vec::new();
     };
-    let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+    let guard = host
+        .plugins
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let mut names = Vec::new();
     for plugin in guard.iter().filter(|plugin| !plugin.tray.is_empty()) {
         for event in &plugin.events {
@@ -920,39 +1128,80 @@ fn plugin_order(app: &AppHandle) -> Vec<(String, u32)> {
         .app_data_dir()
         .ok()
         .and_then(|dir| read_records(&dir.join("plugins")).ok())
-        .map(|records| records.into_iter().map(|record| (record.id, record.order)).collect())
+        .map(|records| {
+            records
+                .into_iter()
+                .map(|record| (record.id, record.order))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
-fn menu_from_value(plugin: &str, command: &str, value: &serde_json::Value, seq: usize) -> Option<TrayMenu> {
+fn menu_from_value(
+    plugin: &str,
+    command: &str,
+    value: &serde_json::Value,
+    seq: usize,
+) -> Option<TrayMenu> {
     if value.get("enabled").and_then(|item| item.as_bool()) == Some(false) {
         return None;
     }
-    let title = value.get("title").and_then(|item| item.as_str()).unwrap_or("").trim();
+    let title = value
+        .get("title")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim();
     if title.is_empty() || title.chars().count() > 80 {
         return None;
     }
     let mut items = Vec::new();
-    for item in value.get("items").and_then(|item| item.as_array()).into_iter().flatten().take(12) {
-        let Some(id) = item.get("id").and_then(|entry| entry.as_str()) else { continue };
+    for item in value
+        .get("items")
+        .and_then(|item| item.as_array())
+        .into_iter()
+        .flatten()
+        .take(12)
+    {
+        let Some(id) = item.get("id").and_then(|entry| entry.as_str()) else {
+            continue;
+        };
         if !valid_item_id(id) || items.iter().any(|existing: &TrayItem| existing.id == id) {
             continue;
         }
-        let title = item.get("title").and_then(|entry| entry.as_str()).unwrap_or("").trim();
+        let title = item
+            .get("title")
+            .and_then(|entry| entry.as_str())
+            .unwrap_or("")
+            .trim();
         if title.is_empty() || title.chars().count() > 80 {
             continue;
         }
         items.push(TrayItem {
             id: id.to_string(),
             title: title.to_string(),
-            enabled: item.get("enabled").and_then(|entry| entry.as_bool()).unwrap_or(true),
+            enabled: item
+                .get("enabled")
+                .and_then(|entry| entry.as_bool())
+                .unwrap_or(true),
         });
     }
     if items.is_empty() {
         return None;
     }
-    let tooltip = value.get("tooltip").and_then(|item| item.as_str()).map(str::trim).filter(|item| !item.is_empty() && item.chars().count() <= 80).map(str::to_string);
-    Some(TrayMenu { plugin: plugin.to_string(), command: command.to_string(), title: title.to_string(), items, tooltip, seq })
+    let tooltip = value
+        .get("tooltip")
+        .and_then(|item| item.as_str())
+        .map(str::trim)
+        .filter(|item| !item.is_empty() && item.chars().count() <= 80)
+        .map(str::to_string);
+    Some(TrayMenu {
+        plugin: plugin.to_string(),
+        command: command.to_string(),
+        title: title.to_string(),
+        items,
+        tooltip,
+        seq,
+    })
 }
 
 fn split_tray_id(rest: &str) -> Option<(String, String, String)> {
@@ -960,19 +1209,30 @@ fn split_tray_id(rest: &str) -> Option<(String, String, String)> {
     let plugin = parts.next()?;
     let local = parts.next()?;
     let item = parts.next()?;
-    if parts.next().is_some() || !valid_id(plugin) || !valid_command(local) || !valid_item_id(item) {
+    if parts.next().is_some() || !valid_id(plugin) || !valid_command(local) || !valid_item_id(item)
+    {
         return None;
     }
-    Some((plugin.to_string(), format!("{plugin}.{local}"), item.to_string()))
+    Some((
+        plugin.to_string(),
+        format!("{plugin}.{local}"),
+        item.to_string(),
+    ))
 }
 
 fn valid_item_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
-        && id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
 }
 
-fn show_plugin(app: &AppHandle, id: &str, payload: &serde_json::Value) -> Result<serde_json::Value, i32> {
+fn show_plugin(
+    app: &AppHandle,
+    id: &str,
+    payload: &serde_json::Value,
+) -> Result<serde_json::Value, i32> {
     let host_id = match payload.get("hostId") {
         None | Some(serde_json::Value::Null) => None,
         Some(value) => {
@@ -993,7 +1253,12 @@ fn ensure_host(app: &AppHandle) {
 fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Result<(), String> {
     let manifest = read_manifest(dir)?;
     let package = read_package(&manifest, std::env::consts::OS)?;
-    if package.name != id || package.permissions.iter().any(|permission| !permissions.contains(permission)) {
+    if package.name != id
+        || package
+            .permissions
+            .iter()
+            .any(|permission| !permissions.contains(permission))
+    {
         return Err("invalid_archive".into());
     }
     let commands = package.commands;
@@ -1029,7 +1294,12 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
         stream: host_stream,
     });
     // The boxed table stays put when this value moves into the Arc below.
-    let mut keep = LibraryKeep { stop: None, library, fns, link };
+    let mut keep = LibraryKeep {
+        stop: None,
+        library,
+        fns,
+        link,
+    };
     let code = unsafe { start(keep.fns.as_ref()) };
     if code != 0 {
         release_failed_keep(keep, &load_path);
@@ -1050,16 +1320,33 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
         free,
         keep: Arc::new(keep),
     };
-    host.plugins.lock().unwrap_or_else(|error| error.into_inner()).push(loaded);
+    host.plugins
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .push(loaded);
     Ok(())
 }
 
-unsafe fn plugin_symbols(library: &libloading::Library) -> Result<(StartFn, CallFn, FreeFn, Option<StopFn>), String> {
+unsafe fn plugin_symbols(
+    library: &libloading::Library,
+) -> Result<(StartFn, CallFn, FreeFn, Option<StopFn>), String> {
     unsafe {
-        let start = library.get::<StartFn>(b"pixo_plugin_start\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
-        let call = library.get::<CallFn>(b"pixo_plugin_call\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
-        let free = library.get::<FreeFn>(b"pixo_plugin_free\0").map_err(|_| "load".to_string()).map(|symbol| *symbol)?;
-        let stop = library.get::<StopFn>(b"pixo_plugin_stop\0").ok().map(|symbol| *symbol);
+        let start = library
+            .get::<StartFn>(b"pixo_plugin_start\0")
+            .map_err(|_| "load".to_string())
+            .map(|symbol| *symbol)?;
+        let call = library
+            .get::<CallFn>(b"pixo_plugin_call\0")
+            .map_err(|_| "load".to_string())
+            .map(|symbol| *symbol)?;
+        let free = library
+            .get::<FreeFn>(b"pixo_plugin_free\0")
+            .map_err(|_| "load".to_string())
+            .map(|symbol| *symbol)?;
+        let stop = library
+            .get::<StopFn>(b"pixo_plugin_stop\0")
+            .ok()
+            .map(|symbol| *symbol);
         Ok((start, call, free, stop))
     }
 }
@@ -1080,7 +1367,11 @@ fn release_failed_keep(keep: LibraryKeep, load_path: &Path) {
 
 /// Copy the plugin library to a fresh file and open that file.
 /// Opening the installed path again returns the image that is already running.
-fn open_plugin_library(root: &Path, id: &str, source: &Path) -> Result<(libloading::Library, PathBuf), String> {
+fn open_plugin_library(
+    root: &Path,
+    id: &str,
+    source: &Path,
+) -> Result<(libloading::Library, PathBuf), String> {
     let slot = stage_private_library(root, id, source)?;
     let library = match unsafe { libloading::Library::new(&slot) } {
         Ok(library) => library,
@@ -1106,7 +1397,11 @@ fn stage_private_library(root: &Path, id: &str, source: &Path) -> Result<PathBuf
     if meta.file_type().is_symlink() || !meta.is_file() {
         return Err("load".into());
     }
-    let name = source.file_name().and_then(|item| item.to_str()).filter(|item| valid_file_name(item)).ok_or("load")?;
+    let name = source
+        .file_name()
+        .and_then(|item| item.to_str())
+        .filter(|item| valid_file_name(item))
+        .ok_or("load")?;
     let seq = LIBRARY_SEQ.fetch_add(1, Ordering::Relaxed);
     let slot = runtime_slot(root, id, seq)?;
     let dest = slot.join(private_library_name(name, seq));
@@ -1124,7 +1419,9 @@ fn stage_private_library(root: &Path, id: &str, source: &Path) -> Result<PathBuf
 
 fn private_library_name(original: &str, seq: u64) -> String {
     match original.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && !ext.contains('.') => format!("{stem}-{seq:x}.{ext}"),
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && !ext.contains('.') => {
+            format!("{stem}-{seq:x}.{ext}")
+        }
         _ => format!("{original}-{seq:x}"),
     }
 }
@@ -1146,7 +1443,9 @@ fn ensure_plain_dir(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => Err("load".into()),
         Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(path).map_err(|_| "load".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(path).map_err(|_| "load".to_string())
+        }
         Err(_) => Err("load".into()),
     }
 }
@@ -1204,16 +1503,26 @@ fn unload(app: &AppHandle, id: &str) {
     let Some(host) = app.try_state::<PluginHost>() else {
         return;
     };
-    host.plugins.lock().unwrap_or_else(|error| error.into_inner()).retain(|item| item.id != id);
+    host.plugins
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|item| item.id != id);
 }
 
 fn workspace_ui(id: &str) -> Option<std::path::PathBuf> {
     if !cfg!(debug_assertions) || !valid_id(id) {
         return None;
     }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(id).join("target/ui/ui.js");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugins")
+        .join(id)
+        .join("target/ui/ui.js");
     let canonical = path.canonicalize().ok()?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(id).canonicalize().ok()?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugins")
+        .join(id)
+        .canonicalize()
+        .ok()?;
     canonical.starts_with(&root).then_some(canonical)
 }
 
@@ -1228,13 +1537,20 @@ fn read_ui(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
         return Ok(Some(text));
     }
     let root = plugins_root(app)?;
-    let browser = read_manifest(&root.join(id)).ok().and_then(|manifest| read_package(&manifest, std::env::consts::OS).ok()).map(|package| package.browser).unwrap_or_else(|| "ui.js".to_string());
+    let browser = read_manifest(&root.join(id))
+        .ok()
+        .and_then(|manifest| read_package(&manifest, std::env::consts::OS).ok())
+        .map(|package| package.browser)
+        .unwrap_or_else(|| "ui.js".to_string());
     let path = root.join(id).join(browser);
     if !path.is_file() {
         return Ok(None);
     }
     let canonical = path.canonicalize().map_err(|_| "storage".to_string())?;
-    let allowed = root.join(id).canonicalize().map_err(|_| "storage".to_string())?;
+    let allowed = root
+        .join(id)
+        .canonicalize()
+        .map_err(|_| "storage".to_string())?;
     if !canonical.starts_with(&allowed) {
         return Err("invalid_input".into());
     }
@@ -1246,7 +1562,8 @@ fn read_ui(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
 }
 
 fn read_manifest(dir: &Path) -> Result<serde_json::Value, String> {
-    let text = fs::read_to_string(dir.join("plugin.json")).map_err(|_| "invalid_archive".to_string())?;
+    let text =
+        fs::read_to_string(dir.join("plugin.json")).map_err(|_| "invalid_archive".to_string())?;
     serde_json::from_str(&text).map_err(|_| "invalid_archive".to_string())
 }
 
@@ -1273,7 +1590,11 @@ struct PackageManifest {
 }
 
 fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageManifest, String> {
-    if manifest.get("manifestVersion").and_then(|value| value.as_u64()) != Some(1) {
+    if manifest
+        .get("manifestVersion")
+        .and_then(|value| value.as_u64())
+        != Some(1)
+    {
         return Err("invalid_archive".into());
     }
     let name = required_str(manifest, "name").map_err(|_| "invalid_archive".to_string())?;
@@ -1285,26 +1606,49 @@ fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageMa
         return Err("invalid_archive".into());
     }
     compatible_engine(manifest.get("engines")).map_err(|_| "invalid_archive".to_string())?;
-    let activation = manifest.get("activationEvents").and_then(|value| value.as_array()).ok_or("invalid_archive")?;
+    let activation = manifest
+        .get("activationEvents")
+        .and_then(|value| value.as_array())
+        .ok_or("invalid_archive")?;
     if activation.len() != 1 || activation[0].as_str() != Some("onStartupFinished") {
         return Err("invalid_archive".into());
     }
-    let platforms = manifest.get("platforms").and_then(|value| value.as_array()).ok_or("invalid_archive")?;
-    if !platforms.iter().any(|value| value.as_str() == Some(host_os)) {
+    let platforms = manifest
+        .get("platforms")
+        .and_then(|value| value.as_array())
+        .ok_or("invalid_archive")?;
+    if !platforms
+        .iter()
+        .any(|value| value.as_str() == Some(host_os))
+    {
         return Err("invalid_archive".into());
     }
     let permissions = known_list(manifest, "permissions")?;
-    let process = string_items(manifest.get("process").and_then(|value| value.as_array()).ok_or("invalid_archive")?)?;
+    let process = string_items(
+        manifest
+            .get("process")
+            .and_then(|value| value.as_array())
+            .ok_or("invalid_archive")?,
+    )?;
     if process.iter().any(|item| !valid_process(item)) || !unique(&process) {
         return Err("invalid_archive".into());
     }
     let contributes = manifest.get("contributes").ok_or("invalid_archive")?;
-    let views = contributes.get("views").and_then(|value| value.as_array()).ok_or("invalid_archive")?;
+    let views = contributes
+        .get("views")
+        .and_then(|value| value.as_array())
+        .ok_or("invalid_archive")?;
     if views.len() != 1 {
         return Err("invalid_archive".into());
     }
-    let view_id = views[0].get("id").and_then(|value| value.as_str()).ok_or("invalid_archive")?;
-    let group = views[0].get("group").and_then(|value| value.as_str()).ok_or("invalid_archive")?;
+    let view_id = views[0]
+        .get("id")
+        .and_then(|value| value.as_str())
+        .ok_or("invalid_archive")?;
+    let group = views[0]
+        .get("group")
+        .and_then(|value| value.as_str())
+        .ok_or("invalid_archive")?;
     if view_id != name || (group != "more" && group != "common") {
         return Err("invalid_archive".into());
     }
@@ -1314,10 +1658,14 @@ fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageMa
     let events = contribution_events(contributes, &name)?;
     let tray = contribution_menus(contributes, &commands)?;
     Ok(PackageManifest {
-        display_zh: localized(manifest, "displayName", "zh-CN").map_err(|_| "invalid_archive".to_string())?,
-        display_en: localized(manifest, "displayName", "en").map_err(|_| "invalid_archive".to_string())?,
-        description_zh: localized(manifest, "description", "zh-CN").map_err(|_| "invalid_archive".to_string())?,
-        description_en: localized(manifest, "description", "en").map_err(|_| "invalid_archive".to_string())?,
+        display_zh: localized(manifest, "displayName", "zh-CN")
+            .map_err(|_| "invalid_archive".to_string())?,
+        display_en: localized(manifest, "displayName", "en")
+            .map_err(|_| "invalid_archive".to_string())?,
+        description_zh: localized(manifest, "description", "zh-CN")
+            .map_err(|_| "invalid_archive".to_string())?,
+        description_en: localized(manifest, "description", "en")
+            .map_err(|_| "invalid_archive".to_string())?,
         main: native_library(manifest, host_os)?,
         browser: browser_file(manifest)?,
         route: format!("/{name}"),
@@ -1345,7 +1693,11 @@ fn compatible_engine(engines: Option<&serde_json::Value>) -> Result<(), String> 
         serde_json::Value::String(text) => engine_range(text),
         _ => false,
     };
-    if matches { Ok(()) } else { Err("incompatible".into()) }
+    if matches {
+        Ok(())
+    } else {
+        Err("incompatible".into())
+    }
 }
 
 fn engine_range(text: &str) -> bool {
@@ -1353,20 +1705,36 @@ fn engine_range(text: &str) -> bool {
     let Some(major) = text.split('.').next() else {
         return false;
     };
-    major == API_VERSION.to_string() && !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
+    major == API_VERSION.to_string()
+        && !text.is_empty()
+        && text.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
 }
 
 fn known_list(manifest: &serde_json::Value, key: &str) -> Result<Vec<String>, String> {
-    let items = manifest.get(key).and_then(|value| value.as_array()).ok_or("invalid_archive")?;
+    let items = manifest
+        .get(key)
+        .and_then(|value| value.as_array())
+        .ok_or("invalid_archive")?;
     let values = string_items(items)?;
-    if !unique(&values) || values.iter().any(|value| !PERMISSIONS.contains(&value.as_str())) {
+    if !unique(&values)
+        || values
+            .iter()
+            .any(|value| !PERMISSIONS.contains(&value.as_str()))
+    {
         return Err("invalid_archive".into());
     }
     Ok(values)
 }
 
 fn string_items(items: &[serde_json::Value]) -> Result<Vec<String>, String> {
-    items.iter().map(|item| item.as_str().map(str::to_string).ok_or_else(|| "invalid_archive".to_string())).collect()
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "invalid_archive".to_string())
+        })
+        .collect()
 }
 
 fn unique(items: &[String]) -> bool {
@@ -1381,22 +1749,41 @@ fn unique(items: &[String]) -> bool {
 }
 
 fn subset(requested: &[String], granted: &[String]) -> bool {
-    requested.iter().all(|item| granted.iter().any(|grant| grant == item))
+    requested
+        .iter()
+        .all(|item| granted.iter().any(|grant| grant == item))
 }
 
 fn same_members(left: &[String], right: &[String]) -> bool {
     subset(left, right) && subset(right, left)
 }
 
-fn contribution_commands(contributes: &serde_json::Value, name: &str) -> Result<Vec<String>, String> {
-    let Some(items) = contributes.get("commands").and_then(|value| value.as_array()) else {
+fn contribution_commands(
+    contributes: &serde_json::Value,
+    name: &str,
+) -> Result<Vec<String>, String> {
+    let Some(items) = contributes
+        .get("commands")
+        .and_then(|value| value.as_array())
+    else {
         return Err("invalid_archive".into());
     };
     let mut commands = Vec::new();
     for item in items {
-        let command = item.get("command").and_then(|value| value.as_str()).ok_or("invalid_archive")?;
-        let title = item.get("title").and_then(|value| value.as_str()).unwrap_or("").trim();
-        if title.is_empty() || title.chars().count() > 80 || !valid_invocation(name, command) || commands.iter().any(|existing| existing == command) {
+        let command = item
+            .get("command")
+            .and_then(|value| value.as_str())
+            .ok_or("invalid_archive")?;
+        let title = item
+            .get("title")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim();
+        if title.is_empty()
+            || title.chars().count() > 80
+            || !valid_invocation(name, command)
+            || commands.iter().any(|existing| existing == command)
+        {
             return Err("invalid_archive".into());
         }
         commands.push(command.to_string());
@@ -1414,7 +1801,10 @@ fn contribution_events(contributes: &serde_json::Value, name: &str) -> Result<Ve
         let Some((prefix, local)) = event.split_once('.') else {
             return Err("invalid_archive".into());
         };
-        if prefix != name || !valid_command(local) || events.iter().any(|existing| existing == local) {
+        if prefix != name
+            || !valid_command(local)
+            || events.iter().any(|existing| existing == local)
+        {
             return Err("invalid_archive".into());
         }
         events.push(local.to_string());
@@ -1422,14 +1812,26 @@ fn contribution_events(contributes: &serde_json::Value, name: &str) -> Result<Ve
     Ok(events)
 }
 
-fn contribution_menus(contributes: &serde_json::Value, commands: &[String]) -> Result<Vec<String>, String> {
-    let Some(tray) = contributes.get("menus").and_then(|value| value.get("tray")).and_then(|value| value.as_array()) else {
+fn contribution_menus(
+    contributes: &serde_json::Value,
+    commands: &[String],
+) -> Result<Vec<String>, String> {
+    let Some(tray) = contributes
+        .get("menus")
+        .and_then(|value| value.get("tray"))
+        .and_then(|value| value.as_array())
+    else {
         return Ok(Vec::new());
     };
     let mut listed = Vec::new();
     for item in tray {
-        let command = item.get("command").and_then(|value| value.as_str()).ok_or("invalid_archive")?;
-        if !commands.iter().any(|existing| existing == command) || listed.iter().any(|existing| existing == command) {
+        let command = item
+            .get("command")
+            .and_then(|value| value.as_str())
+            .ok_or("invalid_archive")?;
+        if !commands.iter().any(|existing| existing == command)
+            || listed.iter().any(|existing| existing == command)
+        {
             return Err("invalid_archive".into());
         }
         if let Some(when) = item.get("when") {
@@ -1447,7 +1849,9 @@ fn native_library(manifest: &serde_json::Value, host_os: &str) -> Result<String,
     let main = manifest.get("main").ok_or("invalid_archive")?;
     let name = match main {
         serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Object(_) => required_str(main, host_os).map_err(|_| "invalid_archive".to_string())?,
+        serde_json::Value::Object(_) => {
+            required_str(main, host_os).map_err(|_| "invalid_archive".to_string())?
+        }
         _ => return Err("invalid_archive".into()),
     };
     let suffix = match host_os {
@@ -1474,7 +1878,11 @@ fn error_value(code: &str) -> serde_json::Value {
     serde_json::json!({ "code": code })
 }
 
-unsafe extern "C" fn host_emit(user: *mut c_void, event: *const c_char, payload: *const c_char) -> i32 {
+unsafe extern "C" fn host_emit(
+    user: *mut c_void,
+    event: *const c_char,
+    payload: *const c_char,
+) -> i32 {
     if user.is_null() || event.is_null() {
         return 1;
     }
@@ -1494,7 +1902,11 @@ unsafe extern "C" fn host_emit(user: *mut c_void, event: *const c_char, payload:
         serde_json::from_str(text).unwrap_or(serde_json::Value::Null)
     };
     let name = format!("{}://{event}", link.id);
-    if link.app.emit(&name, payload).is_ok() { 0 } else { 1 }
+    if link.app.emit(&name, payload).is_ok() {
+        0
+    } else {
+        1
+    }
 }
 
 unsafe extern "C" fn host_data_dir(user: *mut c_void, buf: *mut u8, len: usize) -> isize {
@@ -1502,13 +1914,21 @@ unsafe extern "C" fn host_data_dir(user: *mut c_void, buf: *mut u8, len: usize) 
         return -1;
     }
     let link = unsafe { &*(user as *const PluginLink) };
-    if !link.permissions.iter().any(|permission| permission == "path:appdata") {
+    if !link
+        .permissions
+        .iter()
+        .any(|permission| permission == "path:appdata")
+    {
         return -1;
     }
     let Ok(root) = link.app.path().app_data_dir() else {
         return -1;
     };
-    let bytes = root.join(&link.id).to_string_lossy().into_owned().into_bytes();
+    let bytes = root
+        .join(&link.id)
+        .to_string_lossy()
+        .into_owned()
+        .into_bytes();
     if buf.is_null() || len < bytes.len() {
         return bytes.len() as isize;
     }
@@ -1522,7 +1942,12 @@ unsafe extern "C" fn host_free(ptr: *mut c_char) {
     }
 }
 
-unsafe extern "C" fn host_op(user: *mut c_void, op: *const c_char, payload: *const c_char, out: *mut *mut c_char) -> i32 {
+unsafe extern "C" fn host_op(
+    user: *mut c_void,
+    op: *const c_char,
+    payload: *const c_char,
+    out: *mut *mut c_char,
+) -> i32 {
     if user.is_null() || op.is_null() || out.is_null() {
         return 1;
     }
@@ -1541,21 +1966,39 @@ unsafe extern "C" fn host_op(user: *mut c_void, op: *const c_char, payload: *con
         };
     }
     if op == "app:dependents" {
-        let Some(host_id) = payload.get("hostId").and_then(|value| value.as_i64()).filter(|id| *id >= 0) else {
+        let Some(host_id) = payload
+            .get("hostId")
+            .and_then(|value| value.as_i64())
+            .filter(|id| *id >= 0)
+        else {
             return 1;
         };
         return match dependent_names(&link.app, &link.id, host_id) {
-            Ok(names) => write_out(out, &serde_json::Value::Array(names.into_iter().map(serde_json::Value::String).collect())),
+            Ok(names) => write_out(
+                out,
+                &serde_json::Value::Array(
+                    names.into_iter().map(serde_json::Value::String).collect(),
+                ),
+            ),
             Err(()) => 1,
         };
     }
     if op == "plugin:call" {
-        let id = payload.get("id").and_then(|value| value.as_str()).unwrap_or("");
-        let command = payload.get("command").and_then(|value| value.as_str()).unwrap_or("");
+        let id = payload
+            .get("id")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let command = payload
+            .get("command")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
         if !valid_id(id) || !valid_invocation(id, command) {
             return 1;
         }
-        let inner = payload.get("payload").cloned().unwrap_or(serde_json::json!({}));
+        let inner = payload
+            .get("payload")
+            .cloned()
+            .unwrap_or(serde_json::json!({}));
         let Ok(body) = serde_json::to_string(&inner) else {
             return 1;
         };
@@ -1574,7 +2017,11 @@ unsafe extern "C" fn host_op(user: *mut c_void, op: *const c_char, payload: *con
         "dialog:take-grant" | "dialog:release-grant" => "dialog:allow-open",
         _ => op,
     };
-    let allowed = PERMISSIONS.contains(&needed) && link.permissions.iter().any(|permission| permission == needed);
+    let allowed = PERMISSIONS.contains(&needed)
+        && link
+            .permissions
+            .iter()
+            .any(|permission| permission == needed);
     if !allowed {
         return 2;
     }
@@ -1596,7 +2043,9 @@ fn read_payload(payload: *const c_char) -> Result<serde_json::Value, ()> {
     if payload.is_null() {
         return Ok(serde_json::json!({}));
     }
-    let text = unsafe { CStr::from_ptr(payload) }.to_str().map_err(|_| ())?;
+    let text = unsafe { CStr::from_ptr(payload) }
+        .to_str()
+        .map_err(|_| ())?;
     if text.is_empty() || text == "null" {
         return Ok(serde_json::json!({}));
     }
@@ -1641,7 +2090,10 @@ fn dependent_names(app: &AppHandle, caller: &str, host_id: i64) -> Result<Vec<St
         return Ok(Vec::new());
     };
     let probes = {
-        let guard = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+        let guard = host
+            .plugins
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let mut probes = Vec::new();
         for plugin in guard.iter() {
             if plugin.id == caller {
@@ -1669,9 +2121,15 @@ fn dependent_names(app: &AppHandle, caller: &str, host_id: i64) -> Result<Vec<St
 }
 
 fn push_names(names: &mut Vec<String>, value: &serde_json::Value) {
-    let Some(items) = value.as_array() else { return };
+    let Some(items) = value.as_array() else {
+        return;
+    };
     for item in items {
-        let Some(name) = item.as_str().map(str::trim).filter(|name| !name.is_empty() && name.chars().count() <= 80) else {
+        let Some(name) = item
+            .as_str()
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().count() <= 80)
+        else {
             continue;
         };
         if names.iter().any(|existing| existing == name) {
@@ -1684,41 +2142,87 @@ fn push_names(names: &mut Vec<String>, value: &serde_json::Value) {
     }
 }
 
-unsafe extern "C" fn host_stream(user: *mut c_void, id: u64, kind: u8, data: *const u8, len: usize) -> i32 {
+unsafe extern "C" fn host_stream(
+    user: *mut c_void,
+    id: u64,
+    kind: u8,
+    data: *const u8,
+    len: usize,
+) -> i32 {
     let _ = user;
     if len > MAX_BYTES || (data.is_null() && len > 0) {
         return 1;
     }
-    let bytes = if len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(data, len) } };
+    let bytes = if len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(data, len) }
+    };
     let mut slots = STREAMS.lock().unwrap_or_else(|error| error.into_inner());
     let Some(slot) = slots.get(&id) else { return 1 };
     let sent = match (kind, slot) {
-        (0, StreamSlot::Raw(channel)) => channel.send(InvokeResponseBody::Raw(bytes.to_vec())).is_ok(),
-        (1, StreamSlot::Json(channel)) => match serde_json::from_slice::<serde_json::Value>(bytes) {
-            Ok(value) => channel.send(value).is_ok(),
-            Err(_) => false,
-        },
+        (0, StreamSlot::Raw(channel)) => channel
+            .send(InvokeResponseBody::Raw(bytes.to_vec()))
+            .is_ok(),
+        (1, StreamSlot::Json(channel)) => {
+            match serde_json::from_slice::<serde_json::Value>(bytes) {
+                Ok(value) => channel.send(value).is_ok(),
+                Err(_) => false,
+            }
+        }
         _ => false,
     };
-    if sent { 0 } else { slots.remove(&id); 1 }
+    if sent {
+        0
+    } else {
+        slots.remove(&id);
+        1
+    }
 }
 
 fn pick_path(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json::Value, i32> {
-    let title = payload.get("title").and_then(|value| value.as_str()).unwrap_or("");
+    let title = payload
+        .get("title")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     if title.chars().count() > 80 {
         return Err(1);
     }
-    let directory = payload.get("directory").and_then(|value| value.as_bool()).unwrap_or(false);
-    let multiple = payload.get("multiple").and_then(|value| value.as_bool()).unwrap_or(false);
-    let save = payload.get("save").and_then(|value| value.as_bool()).unwrap_or(false);
+    let directory = payload
+        .get("directory")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let multiple = payload
+        .get("multiple")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let save = payload
+        .get("save")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
     let dialog = app.dialog().file();
-    let dialog = if title.is_empty() { dialog } else { dialog.set_title(title) };
+    let dialog = if title.is_empty() {
+        dialog
+    } else {
+        dialog.set_title(title)
+    };
     if save {
-        let file_name = payload.get("fileName").and_then(|value| value.as_str()).unwrap_or("export.json");
-        if file_name.is_empty() || file_name.len() > 80 || file_name.contains('/') || file_name.contains('\\') {
+        let file_name = payload
+            .get("fileName")
+            .and_then(|value| value.as_str())
+            .unwrap_or("export.json");
+        if file_name.is_empty()
+            || file_name.len() > 80
+            || file_name.contains('/')
+            || file_name.contains('\\')
+        {
             return Err(1);
         }
-        return match dialog.set_file_name(file_name).add_filter("JSON", &["json"]).blocking_save_file() {
+        return match dialog
+            .set_file_name(file_name)
+            .add_filter("JSON", &["json"])
+            .blocking_save_file()
+        {
             None => Ok(serde_json::json!({ "path": null })),
             Some(path) => {
                 let path = path.into_path().map_err(|_| 1)?;
@@ -1732,13 +2236,22 @@ fn pick_path(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json:
             Some(paths) => {
                 let mut names = Vec::new();
                 for path in paths {
-                    names.push(serde_json::Value::String(path.into_path().map_err(|_| 1)?.to_string_lossy().into_owned()));
+                    names.push(serde_json::Value::String(
+                        path.into_path()
+                            .map_err(|_| 1)?
+                            .to_string_lossy()
+                            .into_owned(),
+                    ));
                 }
                 Ok(serde_json::json!({ "paths": names }))
             }
         };
     }
-    let picked = if directory { dialog.blocking_pick_folder() } else { dialog.blocking_pick_file() };
+    let picked = if directory {
+        dialog.blocking_pick_folder()
+    } else {
+        dialog.blocking_pick_file()
+    };
     match picked {
         None => Ok(serde_json::json!({ "path": null })),
         Some(path) => {
@@ -1749,7 +2262,10 @@ fn pick_path(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json:
 }
 
 fn open_link(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json::Value, i32> {
-    let url = payload.get("url").and_then(|value| value.as_str()).ok_or(1)?;
+    let url = payload
+        .get("url")
+        .and_then(|value| value.as_str())
+        .ok_or(1)?;
     if !openable_url(url) {
         return Err(1);
     }
@@ -1757,8 +2273,15 @@ fn open_link(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json:
     Ok(serde_json::json!({}))
 }
 
-fn reveal_plugin_path(app: &AppHandle, id: &str, payload: &serde_json::Value) -> Result<serde_json::Value, i32> {
-    let raw = payload.get("path").and_then(|value| value.as_str()).ok_or(1)?;
+fn reveal_plugin_path(
+    app: &AppHandle,
+    id: &str,
+    payload: &serde_json::Value,
+) -> Result<serde_json::Value, i32> {
+    let raw = payload
+        .get("path")
+        .and_then(|value| value.as_str())
+        .ok_or(1)?;
     let root = app.path().app_data_dir().map_err(|_| 1)?.join(id);
     let path = revealable(&root, raw).ok_or(1)?;
     app.opener().reveal_item_in_dir(&path).map_err(|_| 1)?;
@@ -1766,7 +2289,11 @@ fn reveal_plugin_path(app: &AppHandle, id: &str, payload: &serde_json::Value) ->
 }
 
 fn openable_url(url: &str) -> bool {
-    if url.len() > 2048 || url.chars().any(|item| item.is_whitespace() || item.is_control()) {
+    if url.len() > 2048
+        || url
+            .chars()
+            .any(|item| item.is_whitespace() || item.is_control())
+    {
         return false;
     }
     let Some((scheme, rest)) = url.split_once("://") else {
@@ -1792,15 +2319,28 @@ fn archive_matches(root: &Path, record: &InstalledRecord) -> bool {
     hex_sha256(&bytes) == record.sha256
 }
 
-fn view_record(root: &Path, record: &InstalledRecord, language: &str, ready: bool) -> InstalledView {
+fn view_record(
+    root: &Path,
+    record: &InstalledRecord,
+    language: &str,
+    ready: bool,
+) -> InstalledView {
     let zh = language.to_ascii_lowercase().starts_with("zh");
     let (icon, category_id, category) = presented(root, record, zh);
     InstalledView {
         id: record.id.clone(),
         version: record.version.clone(),
         order: record.order,
-        name: if zh { record.name_zh.clone() } else { record.name_en.clone() },
-        description: if zh { record.description_zh.clone() } else { record.description_en.clone() },
+        name: if zh {
+            record.name_zh.clone()
+        } else {
+            record.name_en.clone()
+        },
+        description: if zh {
+            record.description_zh.clone()
+        } else {
+            record.description_en.clone()
+        },
         permissions: record.permissions.clone(),
         process: record.process.clone(),
         route: record.route.clone(),
@@ -1808,7 +2348,15 @@ fn view_record(root: &Path, record: &InstalledRecord, language: &str, ready: boo
         icon,
         category_id,
         category,
-        ui_path: root.join(&record.id).join(if record.browser.is_empty() { "ui.js" } else { &record.browser }).to_string_lossy().into_owned(),
+        ui_path: root
+            .join(&record.id)
+            .join(if record.browser.is_empty() {
+                "ui.js"
+            } else {
+                &record.browser
+            })
+            .to_string_lossy()
+            .into_owned(),
         ready,
     }
 }
@@ -1817,7 +2365,15 @@ fn view_group(root: &Path, record: &InstalledRecord) -> String {
     workspace_manifest(&record.id)
         .or_else(|| read_manifest(&root.join(&record.id)).ok())
         .as_ref()
-        .and_then(|manifest| manifest.get("contributes")?.get("views")?.as_array()?.first()?.get("group")?.as_str())
+        .and_then(|manifest| {
+            manifest
+                .get("contributes")?
+                .get("views")?
+                .as_array()?
+                .first()?
+                .get("group")?
+                .as_str()
+        })
         .filter(|group| *group == "common" || *group == "more")
         .map(str::to_string)
         .unwrap_or_else(|| record.nav_group.clone())
@@ -1832,9 +2388,23 @@ fn presented(root: &Path, record: &InstalledRecord, zh: bool) -> (String, String
     let view = workspace_manifest(&record.id)
         .or_else(|| read_manifest(&root.join(&record.id)).ok())
         .as_ref()
-        .and_then(|manifest| manifest.get("contributes")?.get("views")?.as_array()?.first().cloned());
-    let icon = view.as_ref().and_then(|view| stored_icon_value(view)).unwrap_or_else(|| record.icon.clone());
-    let category = view.as_ref().and_then(|view| view_category(view).ok()).filter(|category| !category.id.is_empty()).unwrap_or(fallback);
+        .and_then(|manifest| {
+            manifest
+                .get("contributes")?
+                .get("views")?
+                .as_array()?
+                .first()
+                .cloned()
+        });
+    let icon = view
+        .as_ref()
+        .and_then(|view| stored_icon_value(view))
+        .unwrap_or_else(|| record.icon.clone());
+    let category = view
+        .as_ref()
+        .and_then(|view| view_category(view).ok())
+        .filter(|category| !category.id.is_empty())
+        .unwrap_or(fallback);
     let name = if zh { category.zh } else { category.en };
     (icon, category.id, name)
 }
@@ -1843,9 +2413,16 @@ fn workspace_manifest(id: &str) -> Option<serde_json::Value> {
     if !cfg!(debug_assertions) || !valid_id(id) {
         return None;
     }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(id).join("plugin.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugins")
+        .join(id)
+        .join("plugin.json");
     let canonical = path.canonicalize().ok()?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins").join(id).canonicalize().ok()?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugins")
+        .join(id)
+        .canonicalize()
+        .ok()?;
     if !canonical.starts_with(&root) {
         return None;
     }
@@ -1876,13 +2453,23 @@ fn catalog_icon(item: &serde_json::Value) -> Result<String, String> {
         None => Ok(String::new()),
         Some(value) => {
             let text = value.as_str().ok_or("invalid_catalog")?;
-            if valid_icon(text) { Ok(text.to_string()) } else { Err("invalid_catalog".into()) }
+            if valid_icon(text) {
+                Ok(text.to_string())
+            } else {
+                Err("invalid_catalog".into())
+            }
         }
     }
 }
 
 fn stored_icon(manifest: &serde_json::Value) -> Option<String> {
-    stored_icon_value(manifest.get("contributes")?.get("views")?.as_array()?.first()?)
+    stored_icon_value(
+        manifest
+            .get("contributes")?
+            .get("views")?
+            .as_array()?
+            .first()?,
+    )
 }
 
 fn stored_icon_value(view: &serde_json::Value) -> Option<String> {
@@ -1892,19 +2479,36 @@ fn stored_icon_value(view: &serde_json::Value) -> Option<String> {
 
 fn view_category(view: &serde_json::Value) -> Result<ViewCategory, String> {
     match view.get("category") {
-        None => Ok(ViewCategory { id: String::new(), zh: String::new(), en: String::new() }),
+        None => Ok(ViewCategory {
+            id: String::new(),
+            zh: String::new(),
+            en: String::new(),
+        }),
         Some(category) => parse_category(category).map_err(|_| "invalid_archive".to_string()),
     }
 }
 
 fn parse_category(category: &serde_json::Value) -> Result<ViewCategory, ()> {
-    let id = category.get("id").and_then(|value| value.as_str()).ok_or(())?;
-    let zh = category.get("zh-CN").and_then(|value| value.as_str()).unwrap_or("");
-    let en = category.get("en").and_then(|value| value.as_str()).unwrap_or("");
+    let id = category
+        .get("id")
+        .and_then(|value| value.as_str())
+        .ok_or(())?;
+    let zh = category
+        .get("zh-CN")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let en = category
+        .get("en")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     if !valid_category_id(id) || !valid_category_label(zh) || !valid_category_label(en) {
         return Err(());
     }
-    Ok(ViewCategory { id: id.to_string(), zh: zh.to_string(), en: en.to_string() })
+    Ok(ViewCategory {
+        id: id.to_string(),
+        zh: zh.to_string(),
+        en: en.to_string(),
+    })
 }
 
 fn valid_category_id(id: &str) -> bool {
@@ -1926,25 +2530,39 @@ fn view_icon_name(view: &serde_json::Value) -> Result<String, String> {
         None => Ok(String::new()),
         Some(value) => {
             let text = value.as_str().ok_or("invalid_archive")?;
-            if valid_icon(text) { Ok(text.to_string()) } else { Err("invalid_archive".into()) }
+            if valid_icon(text) {
+                Ok(text.to_string())
+            } else {
+                Err("invalid_archive".into())
+            }
         }
     }
 }
 
 fn valid_icon(icon: &str) -> bool {
-    let Some(suffix) = ["Outlined", "Filled", "TwoTone"].into_iter().find(|suffix| icon.ends_with(suffix)) else {
+    let Some(suffix) = ["Outlined", "Filled", "TwoTone"]
+        .into_iter()
+        .find(|suffix| icon.ends_with(suffix))
+    else {
         return false;
     };
     !icon.is_empty()
         && icon.len() > suffix.len()
         && icon.len() <= 64
         && icon.is_ascii()
-        && icon.chars().next().is_some_and(|ch| ch.is_ascii_uppercase())
+        && icon
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_uppercase())
         && icon.chars().all(|ch| ch.is_ascii_alphanumeric())
 }
 
 fn plugins_root(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|_| "storage".to_string())?.join("plugins");
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "storage".to_string())?
+        .join("plugins");
     fs::create_dir_all(&dir).map_err(|_| "storage".to_string())?;
     Ok(dir)
 }
@@ -1982,13 +2600,19 @@ fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<(), String> {
     archive.set_unpack_xattrs(false);
     let mut total = 0u64;
     let mut count = 0u32;
-    for entry in archive.entries().map_err(|_| "invalid_archive".to_string())? {
+    for entry in archive
+        .entries()
+        .map_err(|_| "invalid_archive".to_string())?
+    {
         let mut entry = entry.map_err(|_| "invalid_archive".to_string())?;
         count += 1;
         if count > 256 {
             return Err("invalid_archive".into());
         }
-        let path = entry.path().map_err(|_| "invalid_archive".to_string())?.into_owned();
+        let path = entry
+            .path()
+            .map_err(|_| "invalid_archive".to_string())?
+            .into_owned();
         if path.as_os_str().len() > 4096 || !safe_relative(&path) {
             return Err("invalid_archive".into());
         }
@@ -2002,10 +2626,15 @@ fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<(), String> {
             return Err("invalid_archive".into());
         }
         let target = place_entry(dest, &path, false)?;
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|_| "invalid_archive".to_string())?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(|_| "invalid_archive".to_string())?;
         let remaining = (MAX_BYTES as u64).saturating_sub(total);
         let mut limited = (&mut entry).take(remaining.saturating_add(1));
-        let copied = io::copy(&mut limited, &mut file).map_err(|_| "invalid_archive".to_string())?;
+        let copied =
+            io::copy(&mut limited, &mut file).map_err(|_| "invalid_archive".to_string())?;
         if copied > remaining {
             return Err("invalid_archive".into());
         }
@@ -2020,7 +2649,12 @@ fn place_entry(dest: &Path, rel: &Path, directory: bool) -> Result<PathBuf, Stri
         match component {
             Component::CurDir => {}
             Component::Normal(name) => {
-                let name = name.to_str().filter(|item| !item.is_empty() && item.len() <= 255 && *item != "package.tar.gz").ok_or("invalid_archive")?;
+                let name = name
+                    .to_str()
+                    .filter(|item| {
+                        !item.is_empty() && item.len() <= 255 && *item != "package.tar.gz"
+                    })
+                    .ok_or("invalid_archive")?;
                 names.push(name.to_string());
             }
             _ => return Err("invalid_archive".into()),
@@ -2085,7 +2719,11 @@ fn fetch(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
         return Err("invalid_url".into());
     }
     let mut body = Vec::new();
-    response.into_reader().take(MAX_BYTES as u64 + 1).read_to_end(&mut body).map_err(|_| "download".to_string())?;
+    response
+        .into_reader()
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut body)
+        .map_err(|_| "download".to_string())?;
     if body.len() > MAX_BYTES {
         return Err("invalid_archive".into());
     }
@@ -2098,20 +2736,43 @@ fn hex_sha256(bytes: &[u8]) -> String {
 }
 
 fn required_str(value: &serde_json::Value, key: &str) -> Result<String, String> {
-    value.get(key).and_then(|item| item.as_str()).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string).ok_or_else(|| "invalid_catalog".to_string())
+    value
+        .get(key)
+        .and_then(|item| item.as_str())
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| "invalid_catalog".to_string())
 }
 
 fn string_list(value: &serde_json::Value, key: &str) -> Result<Vec<String>, String> {
     let Some(items) = value.get(key).and_then(|item| item.as_array()) else {
         return Err("invalid_catalog".into());
     };
-    items.iter().map(|item| item.as_str().map(str::to_string).ok_or_else(|| "invalid_catalog".to_string())).collect()
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "invalid_catalog".to_string())
+        })
+        .collect()
 }
 
 fn localized(value: &serde_json::Value, key: &str, language: &str) -> Result<String, String> {
     let field = value.get(key).ok_or("invalid_catalog")?;
-    let preferred = if language.to_ascii_lowercase().starts_with("zh") { "zh-CN" } else { "en" };
-    field.get(preferred).and_then(|item| item.as_str()).or_else(|| field.get("en").and_then(|item| item.as_str())).map(str::to_string).filter(|text| !text.is_empty()).ok_or_else(|| "invalid_catalog".to_string())
+    let preferred = if language.to_ascii_lowercase().starts_with("zh") {
+        "zh-CN"
+    } else {
+        "en"
+    };
+    field
+        .get(preferred)
+        .and_then(|item| item.as_str())
+        .or_else(|| field.get("en").and_then(|item| item.as_str()))
+        .map(str::to_string)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| "invalid_catalog".to_string())
 }
 
 fn valid_invocation(plugin: &str, command: &str) -> bool {
@@ -2148,7 +2809,9 @@ fn valid_process(name: &str) -> bool {
         && name.len() <= 32
         && !name.contains('/')
         && !name.contains('\\')
-        && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.')
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.')
 }
 
 fn valid_file_name(name: &str) -> bool {
@@ -2169,7 +2832,7 @@ fn safe_relative(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_archive, parse_catalog, DOWNLOAD_PREFIX};
+    use super::{DOWNLOAD_PREFIX, accept_archive, parse_catalog};
 
     fn catalog(downloads: serde_json::Value) -> String {
         serde_json::json!({
@@ -2202,7 +2865,10 @@ mod tests {
         std::fs::write(root.join("beta").join("store.db"), b"db").unwrap();
         super::remove_plugin_data(&root, "alpha").unwrap();
         assert!(!root.join("alpha").exists());
-        assert_eq!(std::fs::read(root.join("beta").join("store.db")).unwrap(), b"db");
+        assert_eq!(
+            std::fs::read(root.join("beta").join("store.db")).unwrap(),
+            b"db"
+        );
         assert!(super::remove_plugin_data(&root, "plugins").is_err());
         assert!(super::remove_direct_child(&root, "..").is_err());
         assert!(super::remove_direct_child(&root, "ssh/../../ssh").is_err());
@@ -2238,8 +2904,18 @@ mod tests {
     #[test]
     fn selects_plugin_updates_only_when_the_catalog_version_is_newer() {
         let updates = super::select_plugin_updates(
-            &[("ssh", "1.0.0"), ("docker", "1.2.0"), ("brew", "beta"), ("notes", "1.0.0")],
-            &[("ssh", "1.1.0"), ("docker", "1.2.0"), ("brew", "1.0.0"), ("notes", "1.0")],
+            &[
+                ("ssh", "1.0.0"),
+                ("docker", "1.2.0"),
+                ("brew", "beta"),
+                ("notes", "1.0.0"),
+            ],
+            &[
+                ("ssh", "1.1.0"),
+                ("docker", "1.2.0"),
+                ("brew", "1.0.0"),
+                ("notes", "1.0"),
+            ],
         );
         assert_eq!(updates.len(), 2);
         assert_eq!(updates[0].id, "ssh");
@@ -2260,12 +2936,24 @@ mod tests {
     #[test]
     fn github_release_asset_host_is_an_allowed_download_target() {
         assert!(super::allowed_final_url(super::CATALOG_URL));
-        assert!(super::allowed_final_url("https://github.com/Denxuan/Pixo/releases/download/v1.0.0/plugins.json"));
-        assert!(super::allowed_final_url("https://release-assets.githubusercontent.com/github-production-release-asset/1?sig=abc"));
-        assert!(super::allowed_final_url("https://objects.githubusercontent.com/github-production-release-asset/1"));
-        assert!(!super::allowed_final_url("https://example.com/plugins.json"));
-        assert!(!super::allowed_final_url("http://release-assets.githubusercontent.com/x"));
-        assert!(!super::allowed_final_url("https://release-assets.githubusercontent.com.evil.com/x"));
+        assert!(super::allowed_final_url(
+            "https://github.com/Denxuan/Pixo/releases/download/v1.0.0/plugins.json"
+        ));
+        assert!(super::allowed_final_url(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1?sig=abc"
+        ));
+        assert!(super::allowed_final_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/1"
+        ));
+        assert!(!super::allowed_final_url(
+            "https://example.com/plugins.json"
+        ));
+        assert!(!super::allowed_final_url(
+            "http://release-assets.githubusercontent.com/x"
+        ));
+        assert!(!super::allowed_final_url(
+            "https://release-assets.githubusercontent.com.evil.com/x"
+        ));
     }
 
     #[test]
@@ -2284,11 +2972,25 @@ mod tests {
         assert_eq!(entries[0].category, "容器");
         assert_eq!(entries[0].icon, "DockerOutlined");
         assert_eq!(entries[0].url, arm);
-        assert_eq!(parse_catalog(&body, "macos", "x86_64", "en").unwrap()[0].url, intel);
-        assert_eq!(parse_catalog(&body, "macos", "x86_64", "en").unwrap()[0].category, "Containers");
-        assert!(parse_catalog(&body, "linux", "x86_64", "en").unwrap().is_empty());
+        assert_eq!(
+            parse_catalog(&body, "macos", "x86_64", "en").unwrap()[0].url,
+            intel
+        );
+        assert_eq!(
+            parse_catalog(&body, "macos", "x86_64", "en").unwrap()[0].category,
+            "Containers"
+        );
+        assert!(
+            parse_catalog(&body, "linux", "x86_64", "en")
+                .unwrap()
+                .is_empty()
+        );
         let only_arm = catalog(serde_json::json!({ "macos-arm64": {"url": arm, "sha256": sha} }));
-        assert!(parse_catalog(&only_arm, "macos", "x86_64", "en").unwrap().is_empty());
+        assert!(
+            parse_catalog(&only_arm, "macos", "x86_64", "en")
+                .unwrap()
+                .is_empty()
+        );
         let bad = catalog(serde_json::json!({
             "macos-arm64": {"url": "https://example.com/docker.tar.gz", "sha256": sha},
         }));
@@ -2327,7 +3029,13 @@ mod tests {
         assert_eq!(package.group, "more");
         let docker = std::fs::read_to_string(root.join("docker/plugin.json")).unwrap();
         let docker: serde_json::Value = serde_json::from_str(&docker).unwrap();
-        assert!(super::read_package(&docker, "macos").unwrap().commands.iter().any(|command| command == "docker.dependents"));
+        assert!(
+            super::read_package(&docker, "macos")
+                .unwrap()
+                .commands
+                .iter()
+                .any(|command| command == "docker.dependents")
+        );
     }
 
     #[test]
@@ -2363,17 +3071,25 @@ mod tests {
         bad["permissions"] = serde_json::json!(["ssh.use"]);
         assert!(super::read_package(&bad, "macos").is_err());
         bad = manifest.clone();
-        bad["contributes"]["commands"] = serde_json::json!([{ "command": "status", "title": "Status" }]);
+        bad["contributes"]["commands"] =
+            serde_json::json!([{ "command": "status", "title": "Status" }]);
         assert!(super::read_package(&bad, "macos").is_err());
         bad = manifest.clone();
         bad["contributes"]["views"][0]["icon"] = serde_json::json!("not an icon");
         assert!(super::read_package(&bad, "macos").is_err());
         bad["contributes"]["views"][0]["icon"] = serde_json::json!("CloudServerOutlined");
-        assert_eq!(super::read_package(&bad, "macos").unwrap().icon, "CloudServerOutlined");
+        assert_eq!(
+            super::read_package(&bad, "macos").unwrap().icon,
+            "CloudServerOutlined"
+        );
         bad["contributes"]["views"][0]["category"] = serde_json::json!("remote");
         assert!(super::read_package(&bad, "macos").is_err());
-        bad["contributes"]["views"][0]["category"] = serde_json::json!({ "id": "remote", "zh-CN": "远程", "en": "Remote" });
-        assert_eq!(super::read_package(&bad, "macos").unwrap().category_id, "remote");
+        bad["contributes"]["views"][0]["category"] =
+            serde_json::json!({ "id": "remote", "zh-CN": "远程", "en": "Remote" });
+        assert_eq!(
+            super::read_package(&bad, "macos").unwrap().category_id,
+            "remote"
+        );
     }
 
     #[test]
@@ -2382,8 +3098,14 @@ mod tests {
         assert!(super::workspace_manifest_icon("ssh/../../ssh").is_none());
         assert!(super::workspace_manifest_icon("SSH").is_none());
         if cfg!(debug_assertions) {
-            assert_eq!(super::workspace_manifest_icon("ssh").as_deref(), Some("CloudServerOutlined"));
-            assert_eq!(super::workspace_manifest_icon("brew").as_deref(), Some("CoffeeOutlined"));
+            assert_eq!(
+                super::workspace_manifest_icon("ssh").as_deref(),
+                Some("CloudServerOutlined")
+            );
+            assert_eq!(
+                super::workspace_manifest_icon("brew").as_deref(),
+                Some("CoffeeOutlined")
+            );
         }
     }
 
@@ -2393,8 +3115,14 @@ mod tests {
         let sha = super::hex_sha256(bytes);
         let url = format!("{DOWNLOAD_PREFIX}v1/docker.tar.gz");
         assert!(accept_archive(&url, bytes, &sha).is_ok());
-        assert_eq!(accept_archive(&url, bytes, &"ab".repeat(32)).unwrap_err(), "checksum");
-        assert_eq!(accept_archive("https://example.com/x", bytes, &sha).unwrap_err(), "invalid_url");
+        assert_eq!(
+            accept_archive(&url, bytes, &"ab".repeat(32)).unwrap_err(),
+            "checksum"
+        );
+        assert_eq!(
+            accept_archive("https://example.com/x", bytes, &sha).unwrap_err(),
+            "invalid_url"
+        );
     }
 
     #[test]
@@ -2412,10 +3140,29 @@ mod tests {
                 ]
             }),
             0,
-        ).unwrap();
-        assert_eq!(shown.items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["4", "open"]);
-        assert!(super::menu_from_value("ssh", "ssh.tray", &serde_json::json!({ "enabled": false }), 1).is_none());
-        assert_eq!(super::split_tray_id("ssh/tray/4"), Some(("ssh".into(), "ssh.tray".into(), "4".into())));
+        )
+        .unwrap();
+        assert_eq!(
+            shown
+                .items
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["4", "open"]
+        );
+        assert!(
+            super::menu_from_value(
+                "ssh",
+                "ssh.tray",
+                &serde_json::json!({ "enabled": false }),
+                1
+            )
+            .is_none()
+        );
+        assert_eq!(
+            super::split_tray_id("ssh/tray/4"),
+            Some(("ssh".into(), "ssh.tray".into(), "4".into()))
+        );
         assert!(super::split_tray_id("ssh/tray/../4").is_none());
     }
 
@@ -2457,7 +3204,9 @@ mod tests {
             let body = b"ui";
             header.set_size(body.len() as u64);
             header.set_cksum();
-            builder.append_data(&mut header, "ui.js", &body[..]).unwrap();
+            builder
+                .append_data(&mut header, "ui.js", &body[..])
+                .unwrap();
         });
         super::extract_tar_gz(&plain, &dest).unwrap();
         assert_eq!(std::fs::read(dest.join("ui.js")).unwrap(), b"ui");
@@ -2467,7 +3216,9 @@ mod tests {
             let mut header = tar::Header::new_gnu();
             header.set_entry_type(tar::EntryType::Symlink);
             header.set_size(0);
-            builder.append_link(&mut header, "escape", "../outside").unwrap();
+            builder
+                .append_link(&mut header, "escape", "../outside")
+                .unwrap();
         });
         let linked = dest.join("again");
         std::fs::create_dir_all(&linked).unwrap();
@@ -2485,7 +3236,10 @@ mod tests {
         std::fs::create_dir_all(&replaced).unwrap();
         let spoof = gzip_bytes(&finished_tar("package.tar.gz", b"replaced"));
         assert!(super::extract_tar_gz(&spoof, &replaced).is_err());
-        assert_eq!(std::fs::read(replaced.join("package.tar.gz")).unwrap(), spoof);
+        assert_eq!(
+            std::fs::read(replaced.join("package.tar.gz")).unwrap(),
+            spoof
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2561,7 +3315,10 @@ mod tests {
         std::fs::write(dest.join("nested/note.txt"), b"old").unwrap();
         super::park_installed(&dest, &backup).unwrap();
         assert!(!dest.exists());
-        assert_eq!(std::fs::read(backup.join("nested/note.txt")).unwrap(), b"old");
+        assert_eq!(
+            std::fs::read(backup.join("nested/note.txt")).unwrap(),
+            b"old"
+        );
         super::restore_backup(&dest, &backup);
         assert_eq!(std::fs::read(dest.join("nested/note.txt")).unwrap(), b"old");
         assert!(!backup.exists());
@@ -2618,7 +3375,10 @@ mod tests {
         std::fs::write(backup.join("package.tar.gz"), b"recorded").unwrap();
         let record = installed_record("api", &super::hex_sha256(b"recorded"));
         super::recover_parked(&root, &record);
-        assert_eq!(std::fs::read(root.join("api/package.tar.gz")).unwrap(), b"recorded");
+        assert_eq!(
+            std::fs::read(root.join("api/package.tar.gz")).unwrap(),
+            b"recorded"
+        );
         assert!(!backup.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2635,7 +3395,10 @@ mod tests {
         std::fs::write(backup.join("package.tar.gz"), b"recorded").unwrap();
         let record = installed_record("api", &super::hex_sha256(b"recorded"));
         super::recover_parked(&root, &record);
-        assert_eq!(std::fs::read(dest.join("package.tar.gz")).unwrap(), b"recorded");
+        assert_eq!(
+            std::fs::read(dest.join("package.tar.gz")).unwrap(),
+            b"recorded"
+        );
         assert!(!backup.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2652,7 +3415,10 @@ mod tests {
         std::fs::write(backup.join("package.tar.gz"), b"old").unwrap();
         let record = installed_record("api", &super::hex_sha256(b"recorded"));
         super::recover_parked(&root, &record);
-        assert_eq!(std::fs::read(dest.join("package.tar.gz")).unwrap(), b"recorded");
+        assert_eq!(
+            std::fs::read(dest.join("package.tar.gz")).unwrap(),
+            b"recorded"
+        );
         assert!(!backup.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2660,7 +3426,10 @@ mod tests {
     #[test]
     fn dependent_replies_keep_short_unique_names() {
         let mut names = Vec::new();
-        super::push_names(&mut names, &serde_json::json!([" build ", "build", "", "x".repeat(81), "lab"]));
+        super::push_names(
+            &mut names,
+            &serde_json::json!([" build ", "build", "", "x".repeat(81), "lab"]),
+        );
         assert_eq!(names, ["build", "lab"]);
         super::push_names(&mut names, &serde_json::json!({ "name": "nope" }));
         assert_eq!(names, ["build", "lab"]);
@@ -2697,7 +3466,9 @@ mod tests {
         std::fs::create_dir_all(&plugin).unwrap();
         std::fs::write(&outside, b"outside").unwrap();
         std::os::unix::fs::symlink(&outside, plugin.join("libdemo.dylib")).unwrap();
-        assert!(super::stage_private_library(&root, "demo", &plugin.join("libdemo.dylib")).is_err());
+        assert!(
+            super::stage_private_library(&root, "demo", &plugin.join("libdemo.dylib")).is_err()
+        );
         assert!(!root.join(".runtime").exists());
         let _ = std::fs::remove_dir_all(&root);
     }

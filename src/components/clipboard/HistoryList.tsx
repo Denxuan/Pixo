@@ -244,7 +244,6 @@ export default function HistoryList({
           <List.Item
             id={`clip-${item.id}`}
             aria-selected={active}
-            tabIndex={0}
             onMouseDown={(event) => {
               if (!event.altKey || fromControl(event.target)) return;
               event.preventDefault();

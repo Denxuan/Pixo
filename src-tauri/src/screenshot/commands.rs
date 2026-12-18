@@ -225,12 +225,13 @@ pub async fn screenshot_library_pin(
     let prepare = state.clone();
     // Decoding on this command, then waiting for the pin page to paint, blocks
     // the click until the new window has finished loading.
-    let placed = tauri::async_runtime::spawn_blocking(move || prepare.prepare_library_pin(id, monitor))
-        .await
-        .map_err(|error| {
-            eprintln!("screenshot library pin: {error}");
-            ScreenshotError::new("capture_failed")
-        })??;
+    let placed =
+        tauri::async_runtime::spawn_blocking(move || prepare.prepare_library_pin(id, monitor))
+            .await
+            .map_err(|error| {
+                eprintln!("screenshot library pin: {error}");
+                ScreenshotError::new("capture_failed")
+            })??;
     state.present_clipboard_pin(placed)
 }
 

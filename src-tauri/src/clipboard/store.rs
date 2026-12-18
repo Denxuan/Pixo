@@ -1156,7 +1156,11 @@ mod tests {
     fn recent_list_puts_a_new_copy_ahead_of_an_older_pin() {
         let (mut store, directory) = test_store();
         store.upsert(text_request("old", "old", 1)).unwrap();
-        let old = store.list(None, None, false, None, 10, false).unwrap().items[0].id;
+        let old = store
+            .list(None, None, false, None, 10, false)
+            .unwrap()
+            .items[0]
+            .id;
         store.set_pinned(old, true).unwrap();
         store.upsert(text_request("new", "new", 2)).unwrap();
         let recent = store.list(None, None, false, None, 1, true).unwrap();
@@ -1182,7 +1186,9 @@ mod tests {
         assert_eq!(fresh.source_app.as_deref(), Some("saved"));
         assert!(fresh.pinned);
         assert_eq!(fresh.label.as_deref(), Some("note"));
-        let found = store.list(Some("note"), None, false, None, 10, false).unwrap();
+        let found = store
+            .list(Some("note"), None, false, None, 10, false)
+            .unwrap();
         assert_eq!(found.items.len(), 1);
         assert!(store.save_text("", "keep", 10, 1024).is_err());
         assert_eq!(
@@ -1191,7 +1197,12 @@ mod tests {
         );
         for index in 0..99 {
             store
-                .save_text(&format!("n{index}"), &format!("body {index}"), 20 + index, 1024)
+                .save_text(
+                    &format!("n{index}"),
+                    &format!("body {index}"),
+                    20 + index,
+                    1024,
+                )
                 .unwrap();
         }
         assert_eq!(
@@ -1327,7 +1338,11 @@ mod tests {
         assert_eq!(version, 4);
         let store = Store::open(&database).unwrap();
         assert_eq!(
-            store.list(None, None, false, None, 10, false).unwrap().items[0].preview,
+            store
+                .list(None, None, false, None, 10, false)
+                .unwrap()
+                .items[0]
+                .preview,
             "kept"
         );
         let _ = std::fs::remove_dir_all(directory);
@@ -1388,7 +1403,9 @@ mod tests {
             UpsertResult::Ignored => panic!("item was ignored"),
         };
         store.set_label(id, Some("  release  ")).unwrap();
-        let found = store.list(Some("release"), None, false, None, 10, false).unwrap();
+        let found = store
+            .list(Some("release"), None, false, None, 10, false)
+            .unwrap();
         assert_eq!(found.items.len(), 1);
         assert_eq!(found.items[0].label.as_deref(), Some("release"));
         store.set_label(id, Some("   ")).unwrap();

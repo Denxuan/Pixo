@@ -25,7 +25,9 @@ pub fn tray_menus(
 ) -> tauri::Result<Vec<Submenu<Wry>>> {
     let mut menus = Vec::new();
     for menu in crate::plugin_host::scan_tray(app, language, labels) {
-        let Some((_, local)) = menu.command.split_once('.') else { continue };
+        let Some((_, local)) = menu.command.split_once('.') else {
+            continue;
+        };
         let mut owned = Vec::new();
         for item in &menu.items {
             owned.push(MenuItem::with_id(
@@ -37,7 +39,12 @@ pub fn tray_menus(
             )?);
         }
         let refs: Vec<&dyn IsMenuItem<Wry>> = owned.iter().map(|item| item as _).collect();
-        menus.push(Submenu::with_items(app, menu_text(&menu.title), true, &refs)?);
+        menus.push(Submenu::with_items(
+            app,
+            menu_text(&menu.title),
+            true,
+            &refs,
+        )?);
     }
     Ok(menus)
 }
@@ -67,7 +74,11 @@ pub fn handle_tray(
 
 fn menu_text(value: &str) -> String {
     let trimmed = value.split_whitespace().collect::<Vec<_>>().join(" ");
-    let trimmed = if trimmed.is_empty() { value.trim() } else { trimmed.as_str() };
+    let trimmed = if trimmed.is_empty() {
+        value.trim()
+    } else {
+        trimmed.as_str()
+    };
     let mut text: String = trimmed.chars().take(48).collect();
     if trimmed.chars().count() > 48 {
         text.push('…');

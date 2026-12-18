@@ -5,7 +5,8 @@ pub fn fitted_size(width: u32, height: u32, max_width: u32, max_height: u32) -> 
     if width <= max_width && height <= max_height {
         return Some((width, height));
     }
-    let scale = (f64::from(max_width) / f64::from(width)).min(f64::from(max_height) / f64::from(height));
+    let scale =
+        (f64::from(max_width) / f64::from(width)).min(f64::from(max_height) / f64::from(height));
     let fitted_width = (f64::from(width) * scale).floor().max(1.0) as u32;
     let fitted_height = (f64::from(height) * scale).floor().max(1.0) as u32;
     Some((

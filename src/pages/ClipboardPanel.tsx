@@ -8,14 +8,14 @@ import NoticeBar from "@/components/NoticeBar";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
 import { clipboardErrorText, clipboardRevealLabel } from "@/utils/clipboardMessage";
-import { clipGesture, isTextEditingTarget } from "@/utils/clipboardGesture";
+import { clipboardArrowAction, clipGesture, isTextEditingTarget } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { DEFAULT_DELETE_SHORTCUT, DEFAULT_PIN_SHORTCUT, eventMatchesShortcut, formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
-function focusSearch() {
+function focusSearch(force = false) {
   const active = document.activeElement;
-  if (active instanceof HTMLElement && active.id === "clipboard-pin-title") return;
+  if (!force && active instanceof HTMLElement && active.id === "clipboard-pin-title") return;
   const field = document.getElementById("clipboard-panel-search");
   const input = field instanceof HTMLInputElement ? field : field?.querySelector("input");
   if (!(input instanceof HTMLInputElement) || active === input) return;
@@ -42,6 +42,16 @@ export default function ClipboardPanel() {
   const titleFocus = useRef<(() => void) | null>(null);
   const labelFocused = useRef(false);
   const focusTitle = useRef(false);
+  const clearOpenRef = useRef(false);
+  const composingRef = useRef(false);
+  const moveRef = useRef<(delta: number) => void>(() => {});
+  const lastMove = useRef(0);
+  const sawDomArrow = useRef(0);
+  const indexRef = useRef(0);
+  const itemsRef = useRef(history.items);
+  indexRef.current = index;
+  itemsRef.current = history.items;
+  clearOpenRef.current = clearOpen;
   const copyOnSelect = history.settings?.copyOnSelect !== false;
   const pasteAutomatically = history.settings?.pasteAutomatically !== false;
   const macos = isApplePlatform();
@@ -82,6 +92,7 @@ export default function ClipboardPanel() {
   }, []);
 
   useEffect(() => {
+    let focusTimer = 0;
     const onShown = () => {
       history.clearQuery();
       history.setFilter("all");
@@ -89,19 +100,64 @@ export default function ClipboardPanel() {
       setIndex(0);
       setMessage("");
       setMessageTone("success");
-      window.requestAnimationFrame(focusSearch);
-      window.setTimeout(focusSearch, 30);
+      const focus = () => focusSearch(true);
+      focus();
+      window.requestAnimationFrame(focus);
+      window.clearTimeout(focusTimer);
+      focusTimer = window.setTimeout(focus, 30);
     };
     window.addEventListener("clipboard-panel-shown", onShown);
-    return () => window.removeEventListener("clipboard-panel-shown", onShown);
+    return () => {
+      window.removeEventListener("clipboard-panel-shown", onShown);
+      window.clearTimeout(focusTimer);
+    };
   }, [history.clearQuery]);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(focusSearch);
-    const later = window.setTimeout(focusSearch, 50);
+    const frame = window.requestAnimationFrame(() => focusSearch(true));
+    const later = window.setTimeout(() => focusSearch(true), 50);
     return () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(later);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onCompositionStart = () => {
+      composingRef.current = true;
+    };
+    const onCompositionEnd = () => {
+      composingRef.current = false;
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const delta = event.key === "ArrowDown" || event.code === "ArrowDown" || event.keyCode === 40 || event.keyCode === 125
+        ? 1
+        : event.key === "ArrowUp" || event.code === "ArrowUp" || event.keyCode === 38 || event.keyCode === 126
+          ? -1
+          : null;
+      if (delta == null) return;
+      if (clipboardArrowAction(event.target, { composing: event.isComposing || composingRef.current, dialogOpen: clearOpenRef.current }) === "ignore") return;
+      event.preventDefault();
+      event.stopPropagation();
+      sawDomArrow.current = performance.now();
+      moveRef.current(delta);
+    };
+    const onMove = (event: Event) => {
+      const delta = (event as CustomEvent<number>).detail;
+      if (delta !== 1 && delta !== -1) return;
+      if (performance.now() - sawDomArrow.current < 100) return;
+      if (clipboardArrowAction(document.activeElement, { composing: composingRef.current, dialogOpen: clearOpenRef.current }) === "ignore") return;
+      moveRef.current(delta);
+    };
+    window.addEventListener("compositionstart", onCompositionStart);
+    window.addEventListener("compositionend", onCompositionEnd);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("clipboard-panel-move", onMove);
+    return () => {
+      window.removeEventListener("compositionstart", onCompositionStart);
+      window.removeEventListener("compositionend", onCompositionEnd);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("clipboard-panel-move", onMove);
     };
   }, []);
 
@@ -247,13 +303,20 @@ export default function ClipboardPanel() {
   }
 
   function move(delta: number) {
-    const next = Math.min(Math.max(index + delta, 0), Math.max(history.items.length - 1, 0));
-    const item = history.items[next];
-    if (!item || next === index) return;
+    const now = performance.now();
+    if (now - lastMove.current < 8) return;
+    const current = indexRef.current;
+    const items = itemsRef.current;
+    const next = Math.min(Math.max(current + delta, 0), Math.max(items.length - 1, 0));
+    const item = items[next];
+    if (!item || next === current) return;
+    lastMove.current = now;
+    indexRef.current = next;
     selectedId.current = item.id;
     setIndex(next);
     if (copyOnSelect) queueCopy(item.id);
   }
+  moveRef.current = move;
 
   function askClear(all: boolean) {
     window.clearTimeout(copyTimer.current);
@@ -305,7 +368,7 @@ export default function ClipboardPanel() {
       const navigate = event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === "Escape";
       if (!navigate && !chord && !clearChord) return;
     }
-    if (event.key !== "Escape" && event.target instanceof Element && event.target.closest(".ant-select")) return;
+    if (event.key !== "Escape" && event.target instanceof Element && event.target.closest(".ant-select-open, .ant-select-dropdown")) return;
     const digit = /^Digit([1-9])$/.exec(event.code) ?? /^Numpad([1-9])$/.exec(event.code);
     const position = digit ? Number(digit[1]) - 1 : null;
     if (event.key === "Escape") {

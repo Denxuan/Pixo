@@ -812,8 +812,19 @@ fn deliver_key(event: CopiedEvent) {
     if cg_event.is_null() {
         return;
     }
+    let event_type = unsafe { CGEventGetType(cg_event) };
+    let keycode = unsafe { CGEventGetIntegerValueField(cg_event, 9) };
+    // Arrow keys re-injected with sendEvent often never become ArrowUp or
+    // ArrowDown in the page: the IME takes them, or the webview is not key.
+    // The raw keycode still tells the list to move.
+    let nudge = list_navigation_delta(event_type, keycode);
     let delivered = key_tap_app().and_then(|app| {
         let window = front_overlay(&app)?;
+        if let Some(delta) = nudge {
+            let _ = window.eval(format!(
+                "window.dispatchEvent(new CustomEvent('clipboard-panel-move',{{detail:{delta}}}))"
+            ));
+        }
         let ns_window = retained_window(&window)?;
         let class = AnyClass::get(c"NSEvent")?;
         let cg_event = cg_event.cast::<objc2::runtime::AnyObject>();
@@ -846,6 +857,7 @@ unsafe extern "C" {
         user_info: *mut c_void,
     ) -> *mut c_void;
     fn CGEventTapEnable(tap: *mut c_void, enable: bool);
+    fn CGEventGetType(event: *mut c_void) -> u32;
     fn CGEventGetIntegerValueField(event: *mut c_void, field: u32) -> i64;
     fn CGEventGetFlags(event: *mut c_void) -> u64;
     fn CGEventCreateCopy(event: *mut c_void) -> *mut c_void;
@@ -1040,6 +1052,19 @@ fn mac_keycode(key: &str) -> Option<i64> {
         "f12" => 111,
         _ => return None,
     })
+}
+
+/// Up and down move the open clipboard list. Key-up and every other key stay
+/// on the normal delivery path.
+fn list_navigation_delta(event_type: u32, keycode: i64) -> Option<i32> {
+    if event_type != 10 {
+        return None;
+    }
+    match keycode {
+        126 => Some(-1),
+        125 => Some(1),
+        _ => None,
+    }
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -1337,6 +1362,15 @@ mod tests {
         assert!(!super::hotkey_matches(hotkey, 0, true, true, false, false));
         let custom = super::parse_panel_hotkey("Alt+Shift+P").unwrap();
         assert!(super::hotkey_matches(custom, 35, false, true, true, false));
+    }
+
+    #[test]
+    fn arrow_keys_move_the_open_clipboard_list() {
+        assert_eq!(super::list_navigation_delta(10, 126), Some(-1));
+        assert_eq!(super::list_navigation_delta(10, 125), Some(1));
+        assert_eq!(super::list_navigation_delta(11, 126), None);
+        assert_eq!(super::list_navigation_delta(10, 123), None);
+        assert_eq!(super::list_navigation_delta(10, 53), None);
     }
 
     #[test]

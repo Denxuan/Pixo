@@ -83,10 +83,7 @@ pub fn fit_pin_png(
     }
     let max_width = max_width.max(1);
     let max_height = max_height.max(1);
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-        && width <= PIN_RAW_EDGE
-        && height <= PIN_RAW_EDGE
-    {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && width <= PIN_RAW_EDGE && height <= PIN_RAW_EDGE {
         return Ok(bytes);
     }
     let image = image::load_from_memory(&bytes).map_err(|error| {

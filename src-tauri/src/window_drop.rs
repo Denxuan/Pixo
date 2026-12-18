@@ -14,7 +14,8 @@ struct Grant {
     at: Instant,
 }
 
-static GRANTS: LazyLock<Mutex<HashMap<String, Grant>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static GRANTS: LazyLock<Mutex<HashMap<String, Grant>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 pub fn install(window: &WebviewWindow) {
@@ -50,16 +51,26 @@ pub fn install(window: &WebviewWindow) {
 }
 
 pub fn take_grant(payload: &serde_json::Value) -> Result<serde_json::Value, i32> {
-    let token = payload.get("token").and_then(|value| value.as_str()).ok_or(1)?;
+    let token = payload
+        .get("token")
+        .and_then(|value| value.as_str())
+        .ok_or(1)?;
     let mut map = GRANTS.lock().unwrap_or_else(|error| error.into_inner());
     expire(&mut map);
     let grant = map.remove(token).ok_or(1)?;
-    let paths: Vec<String> = grant.paths.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+    let paths: Vec<String> = grant
+        .paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
     Ok(json!({ "paths": paths }))
 }
 
 pub fn release_grant(payload: &serde_json::Value) -> Result<serde_json::Value, i32> {
-    let token = payload.get("token").and_then(|value| value.as_str()).unwrap_or("");
+    let token = payload
+        .get("token")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     if !token.is_empty() {
         let mut map = GRANTS.lock().unwrap_or_else(|error| error.into_inner());
         map.remove(token);
@@ -87,7 +98,16 @@ fn issue(paths: &[PathBuf]) -> Option<Issued> {
         return None;
     }
     let token = format!("{:032x}", rand_token());
-    GRANTS.lock().unwrap_or_else(|error| error.into_inner()).insert(token.clone(), Grant { paths: kept, at: Instant::now() });
+    GRANTS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(
+            token.clone(),
+            Grant {
+                paths: kept,
+                at: Instant::now(),
+            },
+        );
     Some(Issued { token, names })
 }
 
@@ -100,7 +120,12 @@ fn rand_token() -> u128 {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = RandomState::new().build_hasher();
-    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_nanos()).unwrap_or(0));
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|time| time.as_nanos())
+            .unwrap_or(0),
+    );
     hasher.finish() as u128
 }
 

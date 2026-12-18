@@ -463,7 +463,9 @@ fn refresh_now(app: &AppHandle) {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .clone();
-    let _ = host.icon.set_icon_templated(Some(glyph_image(glyph_for(status.enabled, status.paused))));
+    let _ = host
+        .icon
+        .set_icon_templated(Some(glyph_image(glyph_for(status.enabled, status.paused))));
     let _ = host.icon.set_tooltip(Some(tooltip_for(
         &labels,
         status.enabled,

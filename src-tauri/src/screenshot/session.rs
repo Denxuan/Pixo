@@ -758,7 +758,11 @@ impl ScreenshotState {
         self.save_encoded(&bytes, directory)
     }
 
-    fn save_encoded(&self, bytes: &[u8], directory: Option<&str>) -> Result<SaveResult, ScreenshotError> {
+    fn save_encoded(
+        &self,
+        bytes: &[u8],
+        directory: Option<&str>,
+    ) -> Result<SaveResult, ScreenshotError> {
         let (width, height, rgba) = decode_rgba_png(bytes)?;
         let settings = self.lock_settings();
         let directory = resolve_save_directory(directory, &settings.save_dir)?;
@@ -1236,8 +1240,8 @@ impl ScreenshotState {
     }
 
     fn start_library(&self, encoded: &[u8]) -> Result<SessionView, ScreenshotError> {
-        let image = image::load_from_memory(encoded)
-            .map_err(|_| ScreenshotError::new("invalid_input"))?;
+        let image =
+            image::load_from_memory(encoded).map_err(|_| ScreenshotError::new("invalid_input"))?;
         let (source_width, source_height) = (image.width(), image.height());
         if u64::from(source_width) * u64::from(source_height) > 160_000_000 {
             return Err(ScreenshotError::new("too_large"));
@@ -1883,7 +1887,9 @@ pub fn place_clipboard_image(
         return Err(ScreenshotError::new("too_large"));
     }
     let (width, height) = super::bytes::image_size(&encoded)?;
-    let monitor = pin_monitor(monitor, || super::capture::monitor_layout().into_iter().next());
+    let monitor = pin_monitor(monitor, || {
+        super::capture::monitor_layout().into_iter().next()
+    });
     let (x, y, width, height, scale) = place_pin(monitor.as_ref(), width, height);
     let png = super::bytes::fit_pin_png(
         encoded,
@@ -2081,7 +2087,8 @@ mod tests {
         let fallback = root.join("fallback");
         fs::create_dir_all(&chosen).unwrap();
         assert_eq!(
-            resolve_save_directory(Some(chosen.to_str().unwrap()), fallback.to_str().unwrap()).unwrap(),
+            resolve_save_directory(Some(chosen.to_str().unwrap()), fallback.to_str().unwrap())
+                .unwrap(),
             chosen
         );
         assert_eq!(
@@ -2089,7 +2096,13 @@ mod tests {
             fallback
         );
         assert!(resolve_save_directory(Some("   "), fallback.to_str().unwrap()).is_err());
-        assert!(resolve_save_directory(Some(root.join("missing").to_str().unwrap()), fallback.to_str().unwrap()).is_err());
+        assert!(
+            resolve_save_directory(
+                Some(root.join("missing").to_str().unwrap()),
+                fallback.to_str().unwrap()
+            )
+            .is_err()
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

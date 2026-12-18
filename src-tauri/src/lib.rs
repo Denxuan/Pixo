@@ -1,11 +1,11 @@
 mod clipboard;
 mod command_list;
-mod plugin_host;
 mod panel_anchor;
 mod permissions;
+mod plugin_host;
+mod plugins;
 mod screenshot;
 mod semver;
-mod plugins;
 mod shortcut;
 mod system_settings;
 mod tray;
