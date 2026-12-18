@@ -14,7 +14,6 @@ export default function HostList({
   onImport,
   onSettings,
   onReorder,
-  phases = {},
 }: {
   hosts: SshHost[];
   query: string;
@@ -26,7 +25,6 @@ export default function HostList({
   onImport: () => void;
   onSettings: () => void;
   onReorder: (ids: number[]) => void;
-  phases?: Record<number, string>;
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
@@ -77,7 +75,7 @@ export default function HostList({
             <div className="pb-1.5 text-xs" style={{ color: token.colorTextSecondary }}>{t("zdx.label.ssh.recent")}</div>
             <div className="grid gap-2" style={cardGrid}>
               {recent.map((host) => (
-                <HostCard key={`recent-${host.id}`} host={host} phase={phases[host.id]} token={token} t={t} onConnect={onConnect} onEdit={onEdit} onDelete={onDelete} />
+                <HostCard key={`recent-${host.id}`} host={host} token={token} t={t} onConnect={onConnect} onEdit={onEdit} onDelete={onDelete} />
               ))}
             </div>
           </section>
@@ -90,7 +88,6 @@ export default function HostList({
               <HostCard
                 key={host.id}
                 host={host}
-                phase={phases[host.id]}
                 token={token}
                 t={t}
                 draggable
@@ -136,7 +133,6 @@ export default function HostList({
 
 function HostCard({
   host,
-  phase,
   token,
   t,
   draggable = false,
@@ -150,8 +146,7 @@ function HostCard({
   onDrop,
 }: {
   host: SshHost;
-  phase?: string;
-  token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string; colorSuccess: string; colorError: string; colorWarning: string };
+  token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string };
   t: TFunction;
   draggable?: boolean;
   dragging?: boolean;
@@ -164,7 +159,6 @@ function HostCard({
   onDrop?: (event: DragEvent<HTMLDivElement>) => void;
 }) {
   const [hot, setHot] = useState(false);
-  const status = phaseText(t, phase);
   const subtitle = [
     `${host.username}@${host.host}:${host.port}`,
     (host.jumps?.length ?? 0) > 0 ? t("zdx.text.ssh.viaJump", { count: host.jumps.length }) : "",
@@ -199,11 +193,6 @@ function HostCard({
         <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{host.name}</div>
         <div className="truncate text-xs leading-4" style={{ color: token.colorTextTertiary }}>{subtitle}</div>
       </div>
-      {status && (
-        <Tooltip title={status}>
-          <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: phaseColor(token, phase) }} aria-label={status} />
-        </Tooltip>
-      )}
       <div
         className="absolute inset-y-0 right-0 flex items-center pr-1.5"
         style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: token.colorFillSecondary }}
@@ -227,19 +216,6 @@ function HostCard({
 }
 
 const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" };
-
-function phaseText(t: TFunction, phase?: string) {
-  if (phase === "ready") return t("zdx.text.ssh.ready");
-  if (phase === "closed") return t("zdx.text.ssh.closed");
-  if (phase === "connecting" || phase === "authenticating" || phase === "verifying") return t("zdx.text.ssh.connecting");
-  return "";
-}
-
-function phaseColor(token: { colorSuccess: string; colorError: string; colorWarning: string }, phase?: string) {
-  if (phase === "ready") return token.colorSuccess;
-  if (phase === "closed") return token.colorError;
-  return token.colorWarning;
-}
 
 function HostMark({ name }: { name?: string | null }) {
   if (name === "cloud") return <CloudOutlined />;

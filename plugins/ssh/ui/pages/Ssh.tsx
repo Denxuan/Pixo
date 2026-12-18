@@ -469,11 +469,6 @@ export default function SshPage() {
           </>
   );
 
-  const phases: Record<number, string> = {};
-  for (const tab of tabs) {
-    const current = phases[tab.host.id];
-    if (!current || tab.phase === "ready" || (current === "closed" && tab.phase !== "idle")) phases[tab.host.id] = tab.phase;
-  }
   const detached = detachedHostId() !== null;
 
   return (
@@ -482,7 +477,6 @@ export default function SshPage() {
           <HostList
             hosts={hosts}
             query={query}
-            phases={phases}
             onQuery={setQuery}
             onConnect={connect}
             onEdit={(host) => { setEditing(host); setFormOpen(true); }}
