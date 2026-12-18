@@ -3,9 +3,6 @@ import type { DockerEndpoint, DockerKind } from "@plugins/docker/ui/types";
 
 export default function EndpointList({
   endpoints,
-  connectedId,
-  sshEnabled,
-  phase,
   onConnect,
   onCreate,
   onEdit,
@@ -14,9 +11,6 @@ export default function EndpointList({
   onSettings,
 }: {
   endpoints: DockerEndpoint[];
-  connectedId: number | null;
-  sshEnabled: boolean;
-  phase: string;
   onConnect: (endpoint: DockerEndpoint) => void;
   onCreate: () => void;
   onEdit: (endpoint: DockerEndpoint) => void;
@@ -65,9 +59,6 @@ export default function EndpointList({
             <EndpointCard
               key={endpoint.id}
               endpoint={endpoint}
-              live={endpoint.id === connectedId}
-              phase={phase}
-              sshOff={endpoint.kind === "ssh" && !sshEnabled}
               token={token}
               t={t}
               onConnect={onConnect}
@@ -85,9 +76,6 @@ const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" 
 
 function EndpointCard({
   endpoint,
-  live,
-  phase,
-  sshOff,
   token,
   t,
   onConnect,
@@ -95,10 +83,7 @@ function EndpointCard({
   onDelete,
 }: {
   endpoint: DockerEndpoint;
-  live: boolean;
-  phase: string;
-  sshOff: boolean;
-  token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorWarning: string; colorFillQuaternary: string; colorFillSecondary: string; colorSuccess: string; colorError: string };
+  token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string };
   t: TFunction;
   onConnect: (endpoint: DockerEndpoint) => void;
   onEdit: (endpoint: DockerEndpoint) => void;
@@ -107,12 +92,6 @@ function EndpointCard({
   const [hot, setHot] = useState(false);
   const detail = endpointDetail(endpoint);
   const subtitle = [kindLabel(t, endpoint.kind), detail].filter(Boolean).join(" · ");
-  const status = sshOff ? t("zdx.text.docker.sshOff") : live ? phaseText(t, phase) : "";
-  const dot = sshOff || (live && phase !== "ready" && phase !== "closed")
-    ? token.colorWarning
-    : phase === "closed"
-      ? token.colorError
-      : token.colorSuccess;
   return (
     <div
       role="button"
@@ -137,11 +116,6 @@ function EndpointCard({
         <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{endpoint.name}</div>
         <div className="truncate text-xs leading-4" style={{ color: token.colorTextTertiary }}>{subtitle}</div>
       </div>
-      {status && (
-        <Tooltip title={status}>
-          <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} aria-label={status} />
-        </Tooltip>
-      )}
       <div
         className="absolute inset-y-0 right-0 flex items-center pr-1.5"
         style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: token.colorFillSecondary }}
@@ -156,13 +130,6 @@ function EndpointCard({
       </div>
     </div>
   );
-}
-
-function phaseText(t: TFunction, phase: string) {
-  if (phase === "ready") return t("zdx.text.docker.ready");
-  if (phase === "closed") return t("zdx.text.docker.unreachableTitle");
-  if (phase === "connecting") return t("zdx.text.docker.connecting");
-  return "";
 }
 
 function kindLabel(t: TFunction, kind: DockerKind) {

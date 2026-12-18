@@ -283,7 +283,6 @@
         "connecting": "Connecting",
         "verifying": "Checking the host fingerprint",
         "authenticating": "Signing in",
-        "ready": "Connected",
         "unreachableTitle": "The engine is not reachable",
         "openFailed": "The browser could not be opened.",
         "selectEndpoint": "Choose a connection on the left.",

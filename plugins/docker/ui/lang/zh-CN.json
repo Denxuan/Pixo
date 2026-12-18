@@ -283,7 +283,6 @@
         "connecting": "正在连接",
         "verifying": "正在核对主机指纹",
         "authenticating": "正在登录",
-        "ready": "已连接",
         "unreachableTitle": "引擎暂时连不上",
         "openFailed": "无法打开浏览器。",
         "selectEndpoint": "先从左侧选择一条连接。",

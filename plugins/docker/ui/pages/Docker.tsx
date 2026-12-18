@@ -346,9 +346,6 @@ export default function DockerPage() {
       {openId === null ? (
           <EndpointList
             endpoints={endpoints}
-            connectedId={connectedId}
-            sshEnabled={sshEnabled}
-            phase={phase}
             onConnect={enter}
             onCreate={() => { setEditing(null); setFormOpen(true); }}
             onEdit={(endpoint) => { setEditing(endpoint); setFormOpen(true); }}
