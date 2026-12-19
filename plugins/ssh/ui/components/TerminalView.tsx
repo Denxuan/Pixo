@@ -281,10 +281,10 @@ export default function TerminalView({
     term.attachCustomKeyEventHandler((event) => {
       const action = sshTerminalShortcut(event);
       if (!action) return true;
+      if (action === "paste") return true;
       event.preventDefault();
       if (action === "leave") term.blur();
       if (action === "copy") void copySelection(term);
-      if (action === "paste") void navigator.clipboard.readText().then((text) => paste(term, text)).catch(() => undefined);
       if (action === "find") searchInputRef.current?.focus();
       return false;
     });
@@ -598,7 +598,7 @@ export default function TerminalView({
                 if (key === "close") onClose();
                 if (!term) return;
                 if (key === "copy") void copySelection(term);
-                if (key === "paste") void navigator.clipboard.readText().then((text) => paste(term, text)).catch(() => undefined);
+                if (key === "paste") pasteInto(term);
                 if (key === "selectAll") term.selectAll();
                 if (key === "clear") term.clear();
                 if (key === "search") searchInputRef.current?.focus();
@@ -740,4 +740,14 @@ async function copySelection(term: Terminal) {
 function paste(term: Terminal, text: string) {
   if (!text) return;
   term.paste(text);
+}
+
+function pasteInto(term: Terminal) {
+  term.focus();
+  const area = term.textarea;
+  if (area && document.queryCommandSupported("paste")) {
+    area.focus();
+    if (document.execCommand("paste")) return;
+  }
+  void navigator.clipboard.readText().then((text) => paste(term, text)).catch(() => undefined);
 }
