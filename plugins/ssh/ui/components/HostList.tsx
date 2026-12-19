@@ -14,6 +14,7 @@ export default function HostList({
   onImport,
   onSettings,
   onReorder,
+  openIds = [],
 }: {
   hosts: SshHost[];
   query: string;
@@ -25,6 +26,7 @@ export default function HostList({
   onImport: () => void;
   onSettings: () => void;
   onReorder: (ids: number[]) => void;
+  openIds?: number[];
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
@@ -45,7 +47,7 @@ export default function HostList({
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-3 pt-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-8 pb-3 pt-5">
         <Input
           allowClear
           className="min-w-48 max-w-sm flex-1"
@@ -63,7 +65,7 @@ export default function HostList({
           <Button aria-label={t("zdx.label.nav.settings")} icon={<SettingOutlined />} onClick={onSettings} />
         </Tooltip>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-4 pb-4" aria-label={t("zdx.label.ssh.hosts")}>
+      <div className="min-h-0 flex-1 overflow-auto px-8 pb-5" aria-label={t("zdx.label.ssh.hosts")}>
         {visible.length === 0 && (
           <div className="py-6">
             <Typography.Text type="secondary">{hosts.length === 0 ? t("zdx.text.ssh.emptyHosts") : t("zdx.text.ssh.noMatch")}</Typography.Text>
@@ -79,6 +81,7 @@ export default function HostList({
                 host={host}
                 token={token}
                 t={t}
+                openCount={openIds.filter((id) => id === host.id).length}
                 draggable
                 dragging={dragId === host.id}
                 onConnect={onConnect}
@@ -124,6 +127,7 @@ function HostCard({
   host,
   token,
   t,
+  openCount = 0,
   draggable = false,
   dragging = false,
   onConnect,
@@ -135,8 +139,9 @@ function HostCard({
   onDrop,
 }: {
   host: SshHost;
-  token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string };
+  token: { colorBgElevated: string; colorPrimary: string; colorSuccess: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string };
   t: TFunction;
+  openCount?: number;
   draggable?: boolean;
   dragging?: boolean;
   onConnect: (host: SshHost) => void;
@@ -148,6 +153,7 @@ function HostCard({
   onDrop?: (event: DragEvent<HTMLDivElement>) => void;
 }) {
   const [hot, setHot] = useState(false);
+  const sessionLabel = openCount > 0 ? t("zdx.text.ssh.openSession", { count: openCount }) : "";
   const subtitle = [
     `${host.username}@${host.host}:${host.port}`,
     (host.jumps?.length ?? 0) > 0 ? t("zdx.text.ssh.viaJump", { count: host.jumps.length }) : "",
@@ -156,7 +162,7 @@ function HostCard({
   return (
     <div
       role="button"
-      aria-label={host.name}
+      aria-label={sessionLabel ? `${host.name}. ${sessionLabel}` : host.name}
       tabIndex={0}
       draggable={draggable}
       className="relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none"
@@ -179,7 +185,15 @@ function HostCard({
         <HostMark name={host.icon} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{host.name}</div>
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{host.name}</div>
+          {sessionLabel && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs leading-4" style={{ color: token.colorSuccess }}>
+              <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: token.colorSuccess }} aria-hidden="true" />
+              {sessionLabel}
+            </span>
+          )}
+        </div>
         <div className="truncate text-xs leading-4" style={{ color: token.colorTextTertiary }}>{subtitle}</div>
       </div>
       <div

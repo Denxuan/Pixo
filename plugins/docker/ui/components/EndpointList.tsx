@@ -30,7 +30,7 @@ export default function EndpointList({
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-3 pt-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 pb-4">
         <Input
           allowClear
           className="min-w-48 max-w-sm flex-1"
@@ -47,7 +47,7 @@ export default function EndpointList({
           <Button icon={<SettingOutlined />} aria-label={t("zdx.label.nav.settings")} onClick={onSettings} />
         </Tooltip>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {endpoints.length === 0 && (
           <div className="py-6"><Typography.Text type="secondary">{t("zdx.text.docker.emptyEndpoints")}</Typography.Text></div>
         )}

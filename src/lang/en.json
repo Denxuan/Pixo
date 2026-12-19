@@ -25,7 +25,17 @@
         "pluginUpdate": "Plugin updates available",
         "collapse": "Collapse menu",
         "expand": "Expand menu",
-        "toolbar": "Toolbar"
+        "toolbar": "Toolbar",
+        "home": "Home",
+        "back": "Back"
+      },
+      "home": {
+        "title": "Tools",
+        "app": "App",
+        "off": "Off",
+        "update": "Update",
+        "notReady": "Not ready",
+        "search": "Search tools"
       },
       "plugin": {
         "install": "Install",
@@ -33,7 +43,11 @@
         "refresh": "Refresh",
         "remove": "Remove",
         "cancel": "Cancel",
-        "other": "Other"
+        "other": "Other",
+        "open": "Open",
+        "openNamed": "Open {{name}}",
+        "installed": "Installed",
+        "available": "Available"
       },
       "permission": {
         "title": "Permissions needed",
@@ -277,8 +291,8 @@
         "sessionRestart": "Open again"
       },
       "intro": {
-        "title": "Which tool first",
-        "tools": "Which tool first",
+        "title": "Keep these tools",
+        "tools": "Keep these tools",
         "access": "System permissions",
         "ready": "Ready to use",
         "continue": "Continue",
@@ -296,6 +310,12 @@
         "tagline": "Clipboard and screenshots stay here",
         "opening": "Opening.",
         "local": "Tools and data stay on this device"
+      },
+      "home": {
+        "description": "Search or open a tool. Unfinished work stays when you come back.",
+        "noMatch": "No matching tools.",
+        "plugins": "Install, update, or remove optional tools.",
+        "settings": "Theme, language, and data on this computer."
       },
       "permission": {
         "intro": "Pixo needs these permissions to record the clipboard, place the quick panel beside the text field, and receive the keyboard. It adds itself to the list in System Settings. You have to turn each switch on.",
@@ -330,7 +350,7 @@
         "enableTitle": "Turn on clipboard history",
         "enableBody": "Pixo stores copied text, images, and file paths locally, and skips content the system marks as sensitive. You can pause, delete, or clear it at any time.",
         "disableTitle": "Turn off clipboard history",
-        "disableBody": "New copies stop being recorded. The sidebar entry stays and shows as off. Existing items stay, and you can turn history on again at any time.",
+        "disableBody": "New copies stop being recorded. The home card stays and shows as off. Existing items stay, and you can turn history on again at any time.",
         "deletedUndo": "This item was deleted.",
         "storagePath": "Stored in {{path}}",
         "cleared": "Unpinned items were cleared. Pinned items remain.",
@@ -403,8 +423,8 @@
         "trayIcon": "Shown in the menu bar at the top of the screen.",
         "autostart": "Start Pixo automatically when you sign in.",
         "background": "Keep Pixo running after closing the window. On macOS, hide the Dock icon and use the menu bar to reopen or quit.",
-        "clipboardFeature": "Records copied text, images, and files. Turning it off stops listening and removes it from the sidebar.",
-        "screenshotFeature": "Captures and records the screen. Turning it off stops the shortcuts and removes it from the sidebar.",
+        "clipboardFeature": "Records copied text, images, and files. Turning it off stops listening and marks the home card as off.",
+        "screenshotFeature": "Captures and records the screen. Turning it off stops the shortcuts and marks the home card as off.",
         "versionCurrent": "Current version {{version}}",
         "versionHelp": "The version comes from this installation. Releases take their version from the GitHub tag, and this check compares it with the latest release.",
         "updateTitle": "A new version is available",
@@ -416,7 +436,7 @@
         "desktopOnly": "These settings are only available in the Pixo desktop app.",
         "sectionGeneral": "Theme, language, and how Pixo starts.",
         "sectionData": "Clipboard history, screenshots, and connections stay on this computer.",
-        "sectionPlugins": "A tool is downloaded and enabled only after you install it. Until then it stays out of the sidebar.",
+        "sectionPlugins": "A tool is downloaded and enabled only after you install it. Until then it stays off the home page.",
         "plugin": {
           "empty": "No tools are available to install.",
           "loading": "Loading the plugin catalog.",
@@ -440,8 +460,8 @@
             "url": "Open links"
           }
         },
-        "toolOn": "On. Turning it off marks the sidebar entry as off.",
-        "toolOff": "Off. The sidebar entry stays and shows as off. These settings are kept.",
+        "toolOn": "On. Turning it off marks the home card as off.",
+        "toolOff": "Off. The home card stays and shows as off. These settings are kept.",
         "dataFailed": "That step did not finish. Try again.",
         "dataClipboard": "Unpinned items are kept up to {{count}}, for {{days}} days. Pinned items stay until you unpin or delete them.",
         "dataClipboardKeep": "Unpinned items are kept up to {{count}}, with no age limit. Pinned items stay until you unpin or delete them.",
@@ -503,7 +523,7 @@
         "enableTitle": "Turn on screenshots",
         "enableBody": "You can then capture an area, scroll a long image, extract text, or record the screen. Images and recordings stay on this computer.",
         "disableTitle": "Turn off screenshots",
-        "disableBody": "New captures and recordings stop. The sidebar entry stays and shows as off. Saved files stay, and you can turn screenshots on again at any time.",
+        "disableBody": "New captures and recordings stop. The home card stays and shows as off. Saved files stay, and you can turn screenshots on again at any time.",
         "recordLater": "After you start a capture, choose Record at the top. When the selection is done, pick a format in the selection and start. Download puts the file in your save folder. Close discards it.",
         "recordEntry": "After you start a capture, choose Record at the top. When the selection is done, pick a format in the selection and start. Download puts the file in your save folder. Close discards it.",
         "recordHint": "Select the area to record. Then choose the format and pointer effect inside the selection.",
@@ -560,9 +580,9 @@
         }
       },
       "intro": {
-        "tools": "Pick one tool to start with. The others can be turned on later from their own pages. Data stays on this computer.",
-        "access": "This step only covers the permissions for the tool you picked. You turn each switch on yourself.",
-        "ready": "The tool you picked is on. Open it from the sidebar.",
+        "tools": "Check the tools you want to keep. The others can be turned on later from their own pages. Data stays on this computer.",
+        "access": "This step only covers the permissions for the tools you checked. You turn each switch on yourself.",
+        "ready": "The tools you checked are on. Open them from the home page.",
         "needScreen": "Screen recording is still off. Allow Pixo before a screenshot or recording can start.",
         "actionFailed": "That step did not finish. Read the message above and try again.",
         "tool": {
@@ -585,6 +605,9 @@
       "screenshot": {
         "saveDir": "For example, Pictures/Pixo",
         "watermark": "Watermark text"
+      },
+      "home": {
+        "search": "Search tools, plugins, or settings"
       }
     }
   }

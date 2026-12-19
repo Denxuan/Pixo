@@ -35,7 +35,7 @@ export default function FirstRun() {
     () => true,
   );
   const [step, setStep] = useState<Step>("tools");
-  const [choice, setChoice] = useState<string | null>(null);
+  const [choice, setChoice] = useState<string[]>([]);
   const [missing, setMissing] = useState<SystemPermission["id"][]>([]);
   const [screenMissing, setScreenMissing] = useState(false);
   const [notice, setNotice] = useState("");
@@ -57,20 +57,24 @@ export default function FirstRun() {
   function finish(go = false) {
     holdPermissionPrompt();
     setIntroduced(true);
-    if (go && choice) navigate(`/${choice}`);
+    if (go && choice.length === 1) navigate(`/${choice[0]}`);
+  }
+
+  function toggle(id: string) {
+    setChoice((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   }
 
   async function collectAccess() {
     const next: SystemPermission["id"][] = [];
     let screen = false;
-    if (choice === "clipboard") {
+    if (choice.includes("clipboard")) {
       await permissionsPrepare().catch(() => undefined);
       const permissions = await permissionsStatus();
       for (const item of permissions) {
         if (!item.granted) next.push(item.id);
       }
     }
-    if (choice === "screenshot") {
+    if (choice.includes("screenshot")) {
       const current = await screenshotStatus();
       if (current.platform === "macos" && !current.screenRecording) {
         const again = await screenshotRequestAccess().catch(() => current);
@@ -83,12 +87,11 @@ export default function FirstRun() {
   }
 
   async function applyTools() {
-    if (!choice) return;
     setBusy(true);
     setNotice("");
     try {
-      const selected = [...daily, ...more].find((tool) => tool.id === choice);
-      if (selected) await selected.enable();
+      const selected = [...daily, ...more].filter((tool) => choice.includes(tool.id));
+      for (const tool of selected) await tool.enable();
       const blocked = await collectAccess();
       setStep(blocked ? "access" : "ready");
     } catch (error) {
@@ -119,19 +122,19 @@ export default function FirstRun() {
       {step === "tools" && (
         <Flex vertical gap={12}>
           <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.tools")}</Typography.Paragraph>
-          <div role="radiogroup" aria-label={t("zdx.label.intro.tools")} className="flex flex-col gap-2">
+          <div role="group" aria-label={t("zdx.label.intro.tools")} className="flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2">
-            {daily.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice === tool.id} onSelect={setChoice} />)}
+            {daily.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice.includes(tool.id)} onSelect={toggle} />)}
           </div>
           {more.length > 0 && (
             <div className="flex flex-col gap-2">
               <Typography.Text style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>{t("zdx.label.nav.more")}</Typography.Text>
-              {more.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice === tool.id} onSelect={setChoice} />)}
+              {more.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice.includes(tool.id)} onSelect={toggle} />)}
             </div>
           )}
           </div>
           <Flex gap={8} wrap>
-            <Button type="primary" loading={busy} disabled={!choice} onClick={() => void applyTools()}>{t("zdx.label.intro.continue")}</Button>
+            <Button type="primary" loading={busy} onClick={() => void applyTools()}>{t("zdx.label.intro.continue")}</Button>
             <Button type="text" onClick={() => finish()}>{t("zdx.label.intro.later")}</Button>
           </Flex>
         </Flex>
@@ -173,7 +176,7 @@ function ToolCard({ tool, selected, onSelect }: { tool: ToolCardModel; selected:
   return (
     <button
       type="button"
-      role="radio"
+      role="checkbox"
       aria-checked={selected}
       onClick={() => onSelect(tool.id)}
       className="flex w-full cursor-pointer flex-col gap-1 rounded-xl border-0 px-3 py-3 text-left"

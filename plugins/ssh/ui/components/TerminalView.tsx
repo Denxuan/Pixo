@@ -8,6 +8,7 @@ import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 import { clipboardIgnoreNext } from "@/api/clipboard";
 import { SshRequestError, sshAck, sshConnect, sshDisconnect, sshInterrupt, sshPickDownloadDir, sshPickUpload, sshReleaseUpload, sshResize, sshTransferCancel, sshTransferDecide, sshTransferForget, sshTransferRetry, sshTransferStart, sshWrite } from "@/api/ssh";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import HostSplit from "./HostSplit";
 import RemoteFiles from "./RemoteFiles";
 import SessionExtras from "./SessionExtras";
 import TerminalAppearance from "./TerminalAppearance";
@@ -25,6 +26,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { resolvePalette, sshThemes, terminalFontFamily, toTerminalTheme, type SshThemeId } from "@/utils/sshAppearance";
 import { sshErrorText, sshPhaseText, terminalBytes } from "@/utils/sshMessage";
 import { createOutputAck } from "@/utils/sshOutput";
+import { DEFAULT_FILES_PANE } from "@/utils/sshLayout";
 import { sshEndpoint } from "@/utils/sshTabs";
 
 function ensureXtermCss() {
@@ -484,7 +486,7 @@ export default function TerminalView({
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-col gap-2 px-3 py-2">
+      <div className="flex shrink-0 flex-col gap-2 px-8 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs" style={{ opacity: 0.7 }}>{closed || sshPhaseText(t, phase)}</span>
           <span className="max-w-72 truncate text-xs" style={{ opacity: 0.7 }}>{cwd ? t("zdx.text.ssh.uploadTarget", { path: cwd }) : t("zdx.text.ssh.uploadTargetPending")}</span>
@@ -556,131 +558,139 @@ export default function TerminalView({
           }}
         />
       </div>
-      {notice && <Alert className="mx-3" type="warning" showIcon closable message={notice} onClose={() => setNotice("")} />}
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
-      <div className="relative min-h-0 flex-1" style={{ background: palette.background }} title={t("zdx.text.ssh.pointerHint")}>
-        <div ref={containerRef} className="h-full w-full overflow-hidden" aria-label={t("zdx.label.ssh.terminal", { name: host.name })} />
-        {menuAt && (
-          <Dropdown
-            open
-            trigger={["click"]}
-            getPopupContainer={() => document.body}
-            onOpenChange={(open) => { if (!open) setMenuAt(null); }}
-            menu={{
-              items: [
-                { key: "copy", label: t("zdx.label.ssh.copy"), disabled: !termRef.current?.getSelection() },
-                { key: "paste", label: t("zdx.label.ssh.paste") },
-                { key: "selectAll", label: t("zdx.label.ssh.selectAll") },
-                { type: "divider" },
-                { key: "clear", label: t("zdx.label.ssh.clearTerminal") },
-                { key: "search", label: t("zdx.label.ssh.searchOutput") },
-                { type: "divider" },
-                { key: "uploadFiles", label: t("zdx.label.ssh.uploadFiles"), disabled: phase !== "ready" },
-                { key: "uploadFolder", label: t("zdx.label.ssh.uploadFolder"), disabled: phase !== "ready" },
-                { type: "divider" },
-                { key: "copyConnection", label: t("zdx.label.ssh.copyConnection") },
-                { key: "copyPath", label: t("zdx.label.ssh.copyPath"), disabled: !cwd },
-                { key: "copyCursorPath", label: t("zdx.label.ssh.copyCursorPath"), disabled: !menuAt.path },
-                { type: "divider" },
-                { key: "reconnect", label: t("zdx.label.ssh.reconnect") },
-                { key: "disconnect", label: t("zdx.label.ssh.disconnect"), disabled: phase === "closed" || sessionLive === 0 },
-                { key: "close", label: t("zdx.label.ssh.closeSession") },
-              ],
-              onClick: ({ key }) => {
-                const term = termRef.current;
-                setMenuAt(null);
-                if (key === "copyConnection") void navigator.clipboard.writeText(sshEndpoint(host)).catch(() => undefined);
-                if (key === "copyPath" && cwd) void navigator.clipboard.writeText(cwd).catch(() => undefined);
-                if (key === "copyCursorPath" && menuAt?.path) void navigator.clipboard.writeText(menuAt.path).catch(() => undefined);
-                if (key === "reconnect") onReconnect();
-                if (key === "disconnect" && sessionRef.current) void sshDisconnect(sessionRef.current);
-                if (key === "close") onClose();
-                if (!term) return;
-                if (key === "copy") void copySelection(term);
-                if (key === "paste") pasteInto(term);
-                if (key === "selectAll") term.selectAll();
-                if (key === "clear") term.clear();
-                if (key === "search") searchInputRef.current?.focus();
-                if (key === "uploadFiles") void pickUpload("files");
-                if (key === "uploadFolder") void pickUpload("folder");
-              },
-            }}
-          >
-            <span className="fixed z-30 h-px w-px" style={{ left: menuAt.x, top: menuAt.y }} />
-          </Dropdown>
-        )}
-        {dragOver && (
-          <div className="pointer-events-none absolute inset-3 flex items-center justify-center border border-dashed" style={{ borderColor: palette.foreground }}>
-            <span className="px-3 py-1 text-sm" style={{ color: palette.foreground, background: palette.background }}>
-              {cwd ? t("zdx.text.ssh.dropHint", { path: cwd }) : t("zdx.text.ssh.dropPending")}
-            </span>
-          </div>
-        )}
-        {closed && (
-          <div className="absolute inset-x-6 top-4">
-            <Alert
-              type={phase === "idle" ? "info" : "warning"}
-              showIcon
-              message={closed}
-              action={<Button size="small" onClick={onReconnect}>{t("zdx.label.ssh.reconnect")}</Button>}
+      {notice && <Alert className="mx-8" type="warning" showIcon closable message={notice} onClose={() => setNotice("")} />}
+      <div className="flex min-h-0 flex-1 px-8 pb-5">
+        <HostSplit
+          showStart={filesOpen}
+          storageKey="pixo-ssh-files-pane"
+          labelKey="zdx.label.ssh.resizeFiles"
+          defaultWidth={DEFAULT_FILES_PANE}
+          start={(
+            <RemoteFiles
+              sessionId={sessionLive}
+              followPath={cwd}
+              refreshKey={filesTick}
+              onHide={() => setFilesOpen(false)}
+              onDownload={(paths) => void downloadPaths(paths)}
+              onInsert={(path) => {
+                const quoted = shellSingleQuote(path);
+                if (!quoted || sessionRef.current === 0) return;
+                fanOutRef.current(new TextEncoder().encode(quoted));
+              }}
             />
-          </div>
-        )}
-      </div>
-      {tasks.length > 0 && (
-        <div className="max-h-28 shrink-0 overflow-auto px-3 py-2">
-          {tasks.map((task) => {
-            const percent = transferPercent(task.done, task.total);
-            const text = transferText(t, i18n.language, task);
-            const pace = transferPace(task.samples, now, task.total);
-            const paceText = task.status === "active" && pace.rate > 0 ? t(pace.remaining == null ? "zdx.text.ssh.transferPace" : "zdx.text.ssh.transferEta", {
-              done: formatBytes(task.done, i18n.language),
-              total: formatBytes(task.total, i18n.language),
-              rate: formatRate(pace.rate, i18n.language),
-              time: pace.remaining == null ? "" : formatRemaining(pace.remaining, i18n.language),
-            }) : "";
-            return (
-              <div key={task.taskId} className="py-1">
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-xs">{text}</span>
-                  {task.status === "active" ? (
-                    <Button size="small" aria-label={t("zdx.label.ssh.cancelUpload")} onClick={() => void sshTransferCancel(task.taskId)}>{t("zdx.label.ssh.cancel")}</Button>
-                  ) : transferClosesItself(task) ? null : (
-                    <>
-                      {transferCanRetry(task) && (
-                        <Button size="small" aria-label={t("zdx.label.ssh.retryTransfer")} onClick={() => void retryTransfer(task.taskId)}>{t("zdx.label.ssh.retryTransfer")}</Button>
-                      )}
-                      <Button size="small" aria-label={t("zdx.label.ssh.dismissTransfer")} onClick={() => dismissTask(task.taskId)}>{t("zdx.label.ssh.dismissTransfer")}</Button>
-                    </>
-                  )}
-                </div>
-                {paceText && <div className="truncate text-xs" style={{ opacity: 0.7 }}>{paceText}</div>}
-                {task.status === "active" && (
-                  <div className="mt-1 h-1.5 w-full" style={{ background: "rgba(127,127,127,0.28)" }} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={text}>
-                    <div className="h-full" style={{ width: `${percent}%`, background: palette.foreground }} />
+          )}
+          end={(
+            <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg" style={{ background: palette.background }}>
+              <div className="relative min-h-0 flex-1" style={{ background: palette.background }} title={t("zdx.text.ssh.pointerHint")}>
+                <div ref={containerRef} className="h-full w-full overflow-hidden px-3 py-2" aria-label={t("zdx.label.ssh.terminal", { name: host.name })} />
+                {menuAt && (
+                  <Dropdown
+                    open
+                    trigger={["click"]}
+                    getPopupContainer={() => document.body}
+                    onOpenChange={(open) => { if (!open) setMenuAt(null); }}
+                    menu={{
+                      items: [
+                        { key: "copy", label: t("zdx.label.ssh.copy"), disabled: !termRef.current?.getSelection() },
+                        { key: "paste", label: t("zdx.label.ssh.paste") },
+                        { key: "selectAll", label: t("zdx.label.ssh.selectAll") },
+                        { type: "divider" },
+                        { key: "clear", label: t("zdx.label.ssh.clearTerminal") },
+                        { key: "search", label: t("zdx.label.ssh.searchOutput") },
+                        { type: "divider" },
+                        { key: "uploadFiles", label: t("zdx.label.ssh.uploadFiles"), disabled: phase !== "ready" },
+                        { key: "uploadFolder", label: t("zdx.label.ssh.uploadFolder"), disabled: phase !== "ready" },
+                        { type: "divider" },
+                        { key: "copyConnection", label: t("zdx.label.ssh.copyConnection") },
+                        { key: "copyPath", label: t("zdx.label.ssh.copyPath"), disabled: !cwd },
+                        { key: "copyCursorPath", label: t("zdx.label.ssh.copyCursorPath"), disabled: !menuAt.path },
+                        { type: "divider" },
+                        { key: "reconnect", label: t("zdx.label.ssh.reconnect") },
+                        { key: "disconnect", label: t("zdx.label.ssh.disconnect"), disabled: phase === "closed" || sessionLive === 0 },
+                        { key: "close", label: t("zdx.label.ssh.closeSession") },
+                      ],
+                      onClick: ({ key }) => {
+                        const term = termRef.current;
+                        setMenuAt(null);
+                        if (key === "copyConnection") void navigator.clipboard.writeText(sshEndpoint(host)).catch(() => undefined);
+                        if (key === "copyPath" && cwd) void navigator.clipboard.writeText(cwd).catch(() => undefined);
+                        if (key === "copyCursorPath" && menuAt?.path) void navigator.clipboard.writeText(menuAt.path).catch(() => undefined);
+                        if (key === "reconnect") onReconnect();
+                        if (key === "disconnect" && sessionRef.current) void sshDisconnect(sessionRef.current);
+                        if (key === "close") onClose();
+                        if (!term) return;
+                        if (key === "copy") void copySelection(term);
+                        if (key === "paste") pasteInto(term);
+                        if (key === "selectAll") term.selectAll();
+                        if (key === "clear") term.clear();
+                        if (key === "search") searchInputRef.current?.focus();
+                        if (key === "uploadFiles") void pickUpload("files");
+                        if (key === "uploadFolder") void pickUpload("folder");
+                      },
+                    }}
+                  >
+                    <span className="fixed z-30 h-px w-px" style={{ left: menuAt.x, top: menuAt.y }} />
+                  </Dropdown>
+                )}
+                {dragOver && (
+                  <div className="pointer-events-none absolute inset-3 flex items-center justify-center border border-dashed" style={{ borderColor: palette.foreground }}>
+                    <span className="px-3 py-1 text-sm" style={{ color: palette.foreground, background: palette.background }}>
+                      {cwd ? t("zdx.text.ssh.dropHint", { path: cwd }) : t("zdx.text.ssh.dropPending")}
+                    </span>
+                  </div>
+                )}
+                {closed && (
+                  <div className="absolute inset-x-6 top-4">
+                    <Alert
+                      type={phase === "idle" ? "info" : "warning"}
+                      showIcon
+                      message={closed}
+                      action={<Button size="small" onClick={onReconnect}>{t("zdx.label.ssh.reconnect")}</Button>}
+                    />
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
-        </div>
-        {filesOpen && (
-          <RemoteFiles
-            sessionId={sessionLive}
-            followPath={cwd}
-            refreshKey={filesTick}
-            onHide={() => setFilesOpen(false)}
-            onDownload={(paths) => void downloadPaths(paths)}
-            onInsert={(path) => {
-              const quoted = shellSingleQuote(path);
-              if (!quoted || sessionRef.current === 0) return;
-              fanOutRef.current(new TextEncoder().encode(quoted));
-            }}
-          />
-        )}
+              {tasks.length > 0 && (
+                <div className="max-h-28 shrink-0 overflow-auto px-3 py-2">
+                  {tasks.map((task) => {
+                    const percent = transferPercent(task.done, task.total);
+                    const text = transferText(t, i18n.language, task);
+                    const pace = transferPace(task.samples, now, task.total);
+                    const paceText = task.status === "active" && pace.rate > 0 ? t(pace.remaining == null ? "zdx.text.ssh.transferPace" : "zdx.text.ssh.transferEta", {
+                      done: formatBytes(task.done, i18n.language),
+                      total: formatBytes(task.total, i18n.language),
+                      rate: formatRate(pace.rate, i18n.language),
+                      time: pace.remaining == null ? "" : formatRemaining(pace.remaining, i18n.language),
+                    }) : "";
+                    return (
+                      <div key={task.taskId} className="py-1">
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-xs">{text}</span>
+                          {task.status === "active" ? (
+                            <Button size="small" aria-label={t("zdx.label.ssh.cancelUpload")} onClick={() => void sshTransferCancel(task.taskId)}>{t("zdx.label.ssh.cancel")}</Button>
+                          ) : transferClosesItself(task) ? null : (
+                            <>
+                              {transferCanRetry(task) && (
+                                <Button size="small" aria-label={t("zdx.label.ssh.retryTransfer")} onClick={() => void retryTransfer(task.taskId)}>{t("zdx.label.ssh.retryTransfer")}</Button>
+                              )}
+                              <Button size="small" aria-label={t("zdx.label.ssh.dismissTransfer")} onClick={() => dismissTask(task.taskId)}>{t("zdx.label.ssh.dismissTransfer")}</Button>
+                            </>
+                          )}
+                        </div>
+                        {paceText && <div className="truncate text-xs" style={{ opacity: 0.7 }}>{paceText}</div>}
+                        {task.status === "active" && (
+                          <div className="mt-1 h-1.5 w-full" style={{ background: "rgba(127,127,127,0.28)" }} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={text}>
+                            <div className="h-full" style={{ width: `${percent}%`, background: palette.foreground }} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        />
       </div>
       <Modal
         open={Boolean(conflict)}

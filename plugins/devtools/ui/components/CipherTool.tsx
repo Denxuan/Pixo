@@ -44,7 +44,7 @@ export default function CipherTool() {
   }, [action, name, mode, encoding, key, iv, source, showIv]);
 
   return (
-    <div className="flex max-w-3xl flex-col gap-4 pb-4">
+    <div className="flex flex-col gap-4 pb-4">
       <Panel>
         <div className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2">

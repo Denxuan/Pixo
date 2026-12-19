@@ -47,7 +47,7 @@ export default function BcryptTool() {
   const failure = outcome && !outcome.ok ? outcome.code : null;
 
   return (
-    <div className="flex max-w-3xl flex-col gap-4 pb-4">
+    <div className="flex flex-col gap-4 pb-4">
       <Panel>
         <div className="flex flex-col gap-4">
           <Field label={t("zdx.label.devtools.bcrypt.action")}>

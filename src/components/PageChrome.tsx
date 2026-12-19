@@ -11,7 +11,12 @@ type PageChromeContextValue = {
 };
 
 export const PageChromeContext = createContext<PageChromeContextValue | null>(null);
+export const PageActiveContext = createContext(true);
 
 export function usePageChrome() {
   return useContext(PageChromeContext);
+}
+
+export function usePageActive() {
+  return useContext(PageActiveContext);
 }

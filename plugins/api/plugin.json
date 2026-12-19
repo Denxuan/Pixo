@@ -3,7 +3,7 @@
   "name": "api",
   "displayName": { "zh-CN": "接口", "en": "API" },
   "description": { "zh-CN": "调试 HTTP、SSE、WebSocket、Socket.IO 和 gRPC 接口", "en": "Debug HTTP, SSE, WebSocket, Socket.IO, and gRPC APIs" },
-  "version": "1.2.0",
+  "version": "1.2.1",
   "order": 40,
   "engines": { "pixo": "^1.0.0" },
   "activationEvents": ["onStartupFinished"],

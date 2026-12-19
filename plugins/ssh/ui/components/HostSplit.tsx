@@ -2,11 +2,13 @@ import { clampHostPane, DEFAULT_HOST_PANE, hostPaneBounds, readHostPaneWidth } f
 
 const HOST_PANE_KEY = "pixo-ssh-host-pane";
 
-function storedHostPane(storageKey: string): number {
+function storedHostPane(storageKey: string, fallback: number): number {
   try {
-    return readHostPaneWidth(localStorage.getItem(storageKey));
+    const stored = localStorage.getItem(storageKey);
+    if (stored == null || stored.trim() === "") return fallback;
+    return readHostPaneWidth(stored);
   } catch {
-    return DEFAULT_HOST_PANE;
+    return fallback;
   }
 }
 
@@ -23,17 +25,21 @@ export default function HostSplit({
   end,
   storageKey = HOST_PANE_KEY,
   labelKey = "zdx.label.ssh.resizeHosts",
+  defaultWidth = DEFAULT_HOST_PANE,
+  showStart = true,
 }: {
   start: ReactNode;
   end: ReactNode;
   storageKey?: string;
   labelKey?: string;
+  defaultWidth?: number;
+  showStart?: boolean;
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const paneRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLElement>(null);
-  const [paneWidth, setPaneWidth] = useState(() => storedHostPane(storageKey));
+  const [paneWidth, setPaneWidth] = useState(() => storedHostPane(storageKey, defaultWidth));
   const [containerWidth, setContainerWidth] = useState(0);
   const [hot, setHot] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -127,37 +133,41 @@ export default function HostSplit({
 
   return (
     <div ref={paneRef} className="flex h-full min-h-0 min-w-0 flex-1">
-      <aside ref={asideRef} className="flex h-full min-h-0 shrink-0 flex-col overflow-hidden" style={{ width: paneWidth }}>
-        {start}
-      </aside>
-      <div className="relative z-10 w-2 shrink-0">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full"
-          style={{ background: hot || resizing || focused ? token.colorPrimary : token.colorBorder }}
-        />
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={t(labelKey)}
-          aria-valuemin={bounds.min}
-          aria-valuemax={bounds.max}
-          aria-valuenow={paneWidth}
-          tabIndex={0}
-          className="absolute inset-y-0 -left-1 w-4 cursor-col-resize touch-none select-none"
-          style={{ outline: "none" }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onPointerEnter={() => setHot(true)}
-          onPointerLeave={() => { if (!drag.current) setHot(false); }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-          onDoubleClick={() => commit(DEFAULT_HOST_PANE)}
-          onKeyDown={onKeyDown}
-        />
-      </div>
+      {showStart && (
+        <>
+          <aside ref={asideRef} className="flex h-full min-h-0 shrink-0 flex-col overflow-hidden" style={{ width: paneWidth }}>
+            {start}
+          </aside>
+          <div className="relative z-10 w-2 shrink-0">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full"
+              style={{ background: hot || resizing || focused ? token.colorPrimary : token.colorBorder }}
+            />
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t(labelKey)}
+              aria-valuemin={bounds.min}
+              aria-valuemax={bounds.max}
+              aria-valuenow={paneWidth}
+              tabIndex={0}
+              className="absolute inset-y-0 -left-1 w-4 cursor-col-resize touch-none select-none"
+              style={{ outline: "none" }}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              onPointerEnter={() => setHot(true)}
+              onPointerLeave={() => { if (!drag.current) setHot(false); }}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onDoubleClick={() => commit(defaultWidth)}
+              onKeyDown={onKeyDown}
+            />
+          </div>
+        </>
+      )}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         {end}
       </section>

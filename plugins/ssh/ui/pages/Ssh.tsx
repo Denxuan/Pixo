@@ -66,7 +66,6 @@ export default function SshPage() {
   const restored = useRef(false);
   const [readyForLaunch, setReadyForLaunch] = useState(false);
   const [board, setBoard] = useState(() => detachedHostId() === null);
-  const { token } = antdTheme.useToken();
   const skipEmptySave = useRef(false);
   tabsRef.current = tabs;
   activeRef.current = active;
@@ -181,6 +180,7 @@ export default function SshPage() {
     skipEmptySave.current = true;
     setTabs(next);
     setActive(next[next.length - 1]?.key ?? "");
+    setBoard(false);
     setReadyForLaunch(true);
   }, [enabled, hosts, t]);
 
@@ -199,10 +199,10 @@ export default function SshPage() {
 
   useEffect(() => {
     const state = location.state as { openSettings?: boolean; hostId?: number } | null;
-    if (!state?.openSettings) return;
+    if (location.pathname !== "/ssh" || !state?.openSettings) return;
     setSettingsOpen(true);
     navigate("/ssh", { replace: true, state: state.hostId ? { hostId: state.hostId } : null });
-  }, [location.state, navigate]);
+  }, [location.pathname, location.state, navigate]);
   const launchedHost = useRef<number | null>(null);
 
   function connect(host: SshHost, fresh = false) {
@@ -221,7 +221,7 @@ export default function SshPage() {
   }
 
   useEffect(() => {
-    if (!readyForLaunch) return;
+    if (!readyForLaunch || location.pathname !== "/ssh") return;
     const hostId = (location.state as { hostId?: number } | null)?.hostId;
     if (!hostId) {
       launchedHost.current = null;
@@ -233,7 +233,7 @@ export default function SshPage() {
     launchedHost.current = hostId;
     connect(host);
     navigate("/ssh", { replace: true, state: null });
-  }, [enabled, hosts, location.state, navigate, readyForLaunch]);
+  }, [enabled, hosts, location.pathname, location.state, navigate, readyForLaunch]);
 
   function applyClose(shouldClose: (tab: OpenTab, index: number) => boolean, preferKey?: string) {
     const result = tabsAfterClose(tabsRef.current, activeRef.current, shouldClose, preferKey);
@@ -358,10 +358,17 @@ export default function SshPage() {
 
   const terminal = (
           <>
-            {error && <Alert className="m-3" type="error" showIcon message={error} />}
+            {error && <Alert className="m-4" type="error" showIcon message={error} />}
             {tabs.length === 0 ? (
-              <div className="flex flex-1 items-center justify-center px-6">
-                <Typography.Text type="secondary">{t("zdx.text.ssh.noSession")}</Typography.Text>
+              <div className="flex min-h-0 flex-1 flex-col">
+                {!detachedHostId() && (
+                  <div className="flex shrink-0 items-center px-2">
+                    <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setBoard(true)}>{t("zdx.label.ssh.backToHosts")}</Button>
+                  </div>
+                )}
+                <div className="flex flex-1 items-center justify-center px-6">
+                  <Typography.Text type="secondary">{t("zdx.text.ssh.noSession")}</Typography.Text>
+                </div>
               </div>
             ) : (
               <div
@@ -386,7 +393,7 @@ export default function SshPage() {
                 }}
               >
                 <Tabs
-                  className="min-h-0 flex-1 [&_.ant-tabs-nav]:px-3 [&_.ant-tabs-nav]:pt-2 [&_.ant-tabs-body-holder]:flex [&_.ant-tabs-body-holder]:min-h-0 [&_.ant-tabs-body-holder]:flex-1 [&_.ant-tabs-body-holder]:flex-col"
+                  className="min-h-0 flex-1 [&_.ant-tabs-nav]:mb-0 [&_.ant-tabs-nav]:px-2 [&_.ant-tabs-body-holder]:flex [&_.ant-tabs-body-holder]:min-h-0 [&_.ant-tabs-body-holder]:flex-1 [&_.ant-tabs-body-holder]:flex-col"
                   classNames={{ body: "min-h-0 flex-1", content: "h-full min-h-0 [&.ant-tabs-content-active]:flex [&.ant-tabs-content-active]:flex-col" }}
                   styles={{
                     root: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 },
@@ -395,13 +402,18 @@ export default function SshPage() {
                   }}
                   type="editable-card"
                   hideAdd
-                  tabBarExtraContent={tabs.length > 1 ? (
-                    <Tooltip title={t("zdx.text.ssh.broadcast")}>
-                      <Button size="small" type={broadcast ? "primary" : "default"} aria-pressed={broadcast} aria-label={t("zdx.label.ssh.broadcast")} onClick={() => setBroadcast((value) => !value)}>
-                        {t("zdx.label.ssh.broadcast")}
-                      </Button>
-                    </Tooltip>
-                  ) : null}
+                  tabBarExtraContent={{
+                    left: detachedHostId() ? null : (
+                      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setBoard(true)}>{t("zdx.label.ssh.backToHosts")}</Button>
+                    ),
+                    right: tabs.length > 1 ? (
+                      <Tooltip title={t("zdx.text.ssh.broadcast")}>
+                        <Button size="small" type={broadcast ? "primary" : "default"} aria-pressed={broadcast} aria-label={t("zdx.label.ssh.broadcast")} onClick={() => setBroadcast((value) => !value)}>
+                          {t("zdx.label.ssh.broadcast")}
+                        </Button>
+                      </Tooltip>
+                    ) : null,
+                  }}
                   activeKey={active}
                   onChange={setActive}
                   onEdit={(key, action) => {
@@ -472,7 +484,8 @@ export default function SshPage() {
   const detached = detachedHostId() !== null;
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-1">
+    <Page fill padded={false} title={t("zdx.label.ssh.title")}>
+    <div className="flex min-h-0 w-full flex-1">
       {!detached && board && (
           <HostList
             hosts={hosts}
@@ -484,6 +497,7 @@ export default function SshPage() {
             onCreate={() => { setEditing(null); setFormOpen(true); }}
             onImport={() => setImportOpen(true)}
             onSettings={() => setSettingsOpen(true)}
+            openIds={tabs.map((tab) => tab.host.id)}
             onReorder={(ids) => {
               setHosts((current) => {
                 const byId = new Map(current.map((host) => [host.id, host]));
@@ -512,11 +526,6 @@ export default function SshPage() {
           />
       )}
       <div className={!detached && board ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
-        {!detached && (
-          <div className="flex shrink-0 items-center gap-2 px-2 py-1" style={{ boxShadow: `inset 0 -1px 0 ${token.colorBorderSecondary}` }}>
-            <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setBoard(true)}>{t("zdx.label.ssh.backToHosts")}</Button>
-          </div>
-        )}
         {terminal}
       </div>
       <HostForm
@@ -546,5 +555,6 @@ export default function SshPage() {
         </Flex>
       </Drawer>
     </div>
+    </Page>
   );
 }

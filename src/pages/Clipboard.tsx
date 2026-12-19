@@ -17,6 +17,7 @@ import { confirmToolChange } from "@/utils/toolToggle";
 
 export default function ClipboardPage() {
   const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
   const navigate = useNavigate();
   const location = useLocation();
   const history = useClipboardHistory();
@@ -39,6 +40,7 @@ export default function ClipboardPage() {
   }, history.reload);
 
   useEffect(() => {
+    if (location.pathname !== "/clipboard") return;
     const state = location.state as { enable?: boolean; openSettings?: boolean } | null;
     if (!state?.enable && !state?.openSettings) return;
     if (state.openSettings) setSettingsOpen(true);
@@ -47,7 +49,7 @@ export default function ClipboardPage() {
       confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); });
     }
     navigate("/clipboard", { replace: true, state: null });
-  }, [location.state, navigate, t]);
+  }, [location.pathname, location.state, navigate, t]);
 
   useEffect(() => {
     if (!notice || noticeTone !== "success") return;
@@ -212,7 +214,7 @@ export default function ClipboardPage() {
           </>
         )}
       >
-        <Flex vertical gap={16} className="min-h-0 flex-1 overflow-hidden" onKeyDown={onKeyDown}>
+        <Flex vertical gap={16} className="mx-auto min-h-0 w-full max-w-[960px] flex-1 overflow-hidden" onKeyDown={onKeyDown}>
           {!desktop && <Alert type="info" showIcon message={t("zdx.text.clipboard.error.desktop_only")} />}
           {desktop && problem && <Alert type="warning" showIcon message={problem} />}
           {desktop && skipped.length > 0 && <Typography.Text type="secondary" className="text-xs">{skipped.join(" ")}</Typography.Text>}
@@ -240,8 +242,15 @@ export default function ClipboardPage() {
                   <Button icon={<PlusOutlined />} onClick={() => setSaveOpen(true)}>{t("zdx.label.clipboard.saveText")}</Button>
                 )}
               </Flex>
-              <div className="relative -mr-2 min-h-0 flex-1">
-                <div className="h-full overflow-auto pr-2">
+              <div
+                className="relative min-h-0 flex-1 overflow-hidden"
+                style={{
+                  background: token.colorBgContainer,
+                  border: `1px solid ${token.colorBorderSecondary}`,
+                  borderRadius: token.borderRadiusLG,
+                }}
+              >
+                <div className="h-full overflow-auto px-2 py-2">
                   {history.loading && history.items.length === 0 && (
                     <Flex align="center" gap={8}>
                       <Spin size="small" />

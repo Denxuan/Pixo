@@ -214,7 +214,7 @@
     },
     "text": {
       "system": {
-        "dockerFeature": "查看本机或远程的容器。关闭后会断开连接，并从左侧工具栏收起。",
+        "dockerFeature": "查看本机或远程的容器。关闭后会断开连接，首页卡片会标成已关闭。",
         "exportEndpoints": "导出连接名称、方式和套接字。仓库密码留在系统钥匙串里，不会写进文件。SSH 连接按用户、地址和端口对上已有主机，请先导入主机。",
         "activityDocker": "{{count}} 个 Docker 连接还开着"
       },
@@ -274,7 +274,7 @@
         "enableTitle": "开启 Docker？",
         "enableBody": "开启后可以连接本机或远程引擎，查看容器、镜像和网络。连接信息只保存在这台电脑上。",
         "disableTitle": "关闭 Docker？",
-        "disableBody": "关闭后会断开当前连接。左侧入口会标成关闭。已保存的连接会保留，可以随时再开启。",
+        "disableBody": "关闭后会断开当前连接。首页卡片会标成已关闭。已保存的连接会保留，可以随时再开启。",
         "desktopOnly": "Docker 只能在 Pixo 桌面版中使用。",
         "emptyEndpoints": "还没有连接。可以检测本机套接字，或导入已有的 Docker context。",
         "trayEmpty": "还没有连接",

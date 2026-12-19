@@ -27,11 +27,12 @@ type PluginRow = {
   icon: string;
   installed: boolean;
   ready: boolean;
+  route: string;
 };
 
 export default function PluginSettings() {
   const { t, i18n } = useTranslation();
-  const { token } = antdTheme.useToken();
+  const navigate = useNavigate();
   const desktop = isDesktop();
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
@@ -129,9 +130,10 @@ export default function PluginSettings() {
         setBusy(entry.id);
         setErrorCode("");
         try {
-          await pluginInstall(entry.id, i18n.language || "zh-CN");
+          const installedPlugin = await pluginInstall(entry.id, i18n.language || "zh-CN");
           invalidatePluginInstalled();
           await load();
+          if (installedPlugin.ready && installedPlugin.route) navigate(installedPlugin.route);
         } catch {
           setErrorCode("install");
         } finally {
@@ -169,12 +171,15 @@ export default function PluginSettings() {
   const installedIds = new Set(installed.map((item) => item.id));
   const rows: PluginRow[] = [
     ...installed.map((item) => ({ ...item, installed: true })),
-    ...catalog.filter((item) => !installedIds.has(item.id)).map((item) => ({ ...item, installed: false, ready: false })),
+    ...catalog.filter((item) => !installedIds.has(item.id)).map((item) => ({ ...item, installed: false, ready: false, route: "" })),
   ];
   const groups = groupPluginCards(rows).map((group) => ({
     ...group,
     title: group.title || t("zdx.label.plugin.other"),
   }));
+  const ordered = groups.flatMap((group) => group.items.map((item) => ({ ...item, category: group.title })));
+  const installedRows = ordered.filter((item) => item.installed);
+  const availableRows = ordered.filter((item) => !item.installed);
 
   const error = errorCode === "catalog"
     ? t("zdx.text.system.plugin.catalogFailed")
@@ -188,6 +193,7 @@ export default function PluginSettings() {
 
   return (
     <Page
+      wide
       title={t("zdx.label.nav.plugins")}
       description={t("zdx.text.system.sectionPlugins")}
       extra={(
@@ -201,55 +207,158 @@ export default function PluginSettings() {
         </Button>
       )}
     >
-      <Flex vertical gap={16}>
+      <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-5">
         {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
         {error && <Alert type="error" showIcon message={error} />}
         {catalogPhase === "loading" && <Flex justify="center"><Spin /></Flex>}
         {catalogPhase === "ready" && rows.length === 0 && <Empty description={t("zdx.text.system.plugin.empty")} />}
-        {groups.map((group) => (
-          <section key={group.id} className="flex flex-col gap-2" aria-label={group.title}>
-            <Typography.Text className="px-1" style={{ fontSize: token.fontSizeSM, fontWeight: 600, color: token.colorTextSecondary }}>{group.title}</Typography.Text>
-            <div className="grid grid-cols-2 gap-2">
-              {group.items.map((item) => {
-                const update = item.installed ? updates.find((candidate) => candidate.id === item.id) : undefined;
-                return (
-                <Card key={item.id} size="small">
-                  <Flex gap={8} align="center">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center" style={{ borderRadius: token.borderRadiusSM, background: token.colorPrimaryBg, color: token.colorPrimary }} aria-hidden="true">
-                      <PluginNavIcon name={item.icon} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <Typography.Text strong className="block truncate" style={{ fontSize: token.fontSize }}>{item.name}</Typography.Text>
-                      <Typography.Text type="secondary" className="block truncate" style={{ fontSize: token.fontSizeSM }}>{item.description}</Typography.Text>
-                      {item.installed && !item.ready && (
-                        <Typography.Text type="warning" className="block truncate" style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.unavailable")}</Typography.Text>
-                      )}
-                      {update && (
-                        <Typography.Text className="block truncate" style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.updateVersion", { current: update.current, latest: update.latest })}</Typography.Text>
-                      )}
-                    </div>
-                    {item.installed ? (
-                      <Flex gap={4} className="shrink-0">
-                        {update && (
-                          <Button size="small" type="primary" disabled={busy === item.id} loading={busy === item.id} onClick={() => updatePlugin(item)}>{t("zdx.label.plugin.update")}</Button>
-                        )}
-                        <Button size="small" danger disabled={busy === item.id} loading={busy === item.id} onClick={() => confirmRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
-                      </Flex>
-                    ) : (
-                      <Button size="small" type="primary" loading={busy === item.id} disabled={!desktop} onClick={() => {
-                        const entry = catalog.find((candidate) => candidate.id === item.id);
-                        if (entry) install(entry);
-                      }}>{t("zdx.label.plugin.install")}</Button>
-                    )}
-                  </Flex>
-                </Card>
-                );
-              })}
-            </div>
-          </section>
-        ))}
-      </Flex>
+        {installedRows.length > 0 && (
+          <PluginCatalogSection
+            title={availableRows.length > 0 ? t("zdx.label.plugin.installed") : ""}
+            items={installedRows}
+            updates={updates}
+            busy={busy}
+            desktop={desktop}
+            onOpen={(route) => navigate(route)}
+            onUpdate={updatePlugin}
+            onRemove={confirmRemove}
+          />
+        )}
+        {availableRows.length > 0 && (
+          <PluginCatalogSection
+            title={installedRows.length > 0 ? t("zdx.label.plugin.available") : ""}
+            items={availableRows}
+            updates={updates}
+            busy={busy}
+            desktop={desktop}
+            onUpdate={updatePlugin}
+            onRemove={confirmRemove}
+            onInstall={(id) => {
+              const entry = catalog.find((candidate) => candidate.id === id);
+              if (entry) install(entry);
+            }}
+          />
+        )}
+      </div>
     </Page>
+  );
+}
+
+function PluginCatalogSection({
+  title,
+  items,
+  updates,
+  busy,
+  desktop,
+  onOpen,
+  onUpdate,
+  onRemove,
+  onInstall,
+}: {
+  title: string;
+  items: Array<PluginRow & { category: string }>;
+  updates: PluginUpdate[];
+  busy: string;
+  desktop: boolean;
+  onOpen?: (route: string) => void;
+  onUpdate: (item: { id: string; name: string; permissions: string[]; process: string[] }) => void;
+  onRemove: (id: string, name: string) => void;
+  onInstall?: (id: string) => void;
+}) {
+  return (
+    <section className="flex flex-col gap-3" aria-label={title || undefined}>
+      {title && <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 600 }}>{title}</Typography.Text>}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {items.map((item) => (
+          <PluginCatalogCard
+            key={item.id}
+            item={item}
+            update={item.installed ? updates.find((candidate) => candidate.id === item.id) : undefined}
+            busy={busy === item.id}
+            desktop={desktop}
+            onOpen={onOpen}
+            onUpdate={onUpdate}
+            onRemove={onRemove}
+            onInstall={onInstall}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function PluginCatalogCard({
+  item,
+  update,
+  busy,
+  desktop,
+  onOpen,
+  onUpdate,
+  onRemove,
+  onInstall,
+}: {
+  item: PluginRow & { category: string };
+  update?: PluginUpdate;
+  busy: boolean;
+  desktop: boolean;
+  onOpen?: (route: string) => void;
+  onUpdate: (item: { id: string; name: string; permissions: string[]; process: string[] }) => void;
+  onRemove: (id: string, name: string) => void;
+  onInstall?: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
+  const canOpen = Boolean(item.installed && item.ready && item.route && onOpen);
+  return (
+    <article
+      className={canOpen ? "flex min-h-[168px] cursor-pointer flex-col gap-3 p-4" : "flex min-h-[168px] flex-col gap-3 p-4"}
+      style={{
+        background: token.colorBgContainer,
+        border: `1px solid ${token.colorBorderSecondary}`,
+        borderRadius: token.borderRadiusLG,
+      }}
+      role={canOpen ? "link" : undefined}
+      tabIndex={canOpen ? 0 : undefined}
+      aria-label={canOpen ? t("zdx.label.plugin.openNamed", { name: item.name }) : undefined}
+      onClick={() => {
+        if (canOpen) onOpen?.(item.route);
+      }}
+      onKeyDown={(event) => {
+        if (!canOpen || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        onOpen?.(item.route);
+      }}
+    >
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center text-lg" style={{ borderRadius: token.borderRadius, background: token.colorPrimaryBg, color: token.colorPrimary }} aria-hidden="true">
+          <PluginNavIcon name={item.icon} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <Typography.Text strong className="block truncate" style={{ fontSize: 15 }}>{item.name}</Typography.Text>
+            <Typography.Text type="secondary" className="shrink-0" style={{ fontSize: token.fontSizeSM }}>{item.category}</Typography.Text>
+          </div>
+          <Typography.Paragraph type="secondary" className="!mb-0 mt-1 line-clamp-2" style={{ fontSize: token.fontSizeSM }}>{item.description}</Typography.Paragraph>
+        </div>
+      </div>
+      {item.installed && !item.ready && (
+        <Typography.Text type="warning" style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.unavailable")}</Typography.Text>
+      )}
+      {update && (
+        <Typography.Text style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.updateVersion", { current: update.current, latest: update.latest })}</Typography.Text>
+      )}
+      <div className="mt-auto flex flex-wrap items-center justify-end gap-2" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+        {item.installed ? (
+          <>
+            {canOpen && <Button onClick={() => onOpen?.(item.route)}>{t("zdx.label.plugin.open")}</Button>}
+            {update && <Button type="primary" disabled={busy} loading={busy} onClick={() => onUpdate(item)}>{t("zdx.label.plugin.update")}</Button>}
+            <Button type="text" danger disabled={busy} loading={busy} onClick={() => onRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
+          </>
+        ) : (
+          <Button type="primary" loading={busy} disabled={!desktop} onClick={() => onInstall?.(item.id)}>{t("zdx.label.plugin.install")}</Button>
+        )}
+      </div>
+    </article>
   );
 }
 

@@ -17,12 +17,9 @@ export default function BootScreen() {
   const { token } = antdTheme.useToken();
 
   return (
-    <div className="flex h-full" style={{ background: token.colorBgLayout }}>
+    <div className="flex h-full items-center justify-center" style={{ background: token.colorBgLayout }}>
       <style>{motion}</style>
-      <div className="box-border flex h-full w-[78px] shrink-0 justify-center px-0 pt-12" style={{ background: "var(--pixo-sider)" }}>
-        <img className="boot-mark h-4 w-4 rounded" src="/pixo-icon.png" alt="" />
-      </div>
-      <div className="min-w-0 flex-1" style={{ background: token.colorBgLayout }} />
+      <img className="boot-mark h-8 w-8 rounded-lg" src="/pixo-icon.png" alt="" />
     </div>
   );
 }

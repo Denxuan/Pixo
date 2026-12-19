@@ -47,7 +47,7 @@ export default function BrewPage() {
   filterRef.current = filter;
   queryRef.current = query;
   const prompt = t("zdx.text.brew.passwordPrompt");
-  const target = (location.state as { package?: string } | null)?.package ?? "";
+  const target = location.pathname === "/brew" ? ((location.state as { package?: string } | null)?.package ?? "") : "";
 
   const checkAfterEnable = useRef(false);
 
@@ -238,7 +238,7 @@ export default function BrewPage() {
         </>
       )}
     >
-      <Flex vertical gap={16} className="min-h-0 flex-1 overflow-hidden">
+      <Flex vertical gap={16} className="min-h-0 w-full flex-1 overflow-hidden">
         {error && <Alert className="shrink-0" type="error" showIcon message={error} />}
         {view.status.missing && (
           <Alert
@@ -415,14 +415,22 @@ function InstalledTable({
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={frame} className="min-h-0 flex-1 overflow-hidden">
+    <div
+      ref={frame}
+      className="min-h-0 flex-1 overflow-hidden"
+      style={{
+        background: "var(--pixo-paper)",
+        border: "1px solid var(--pixo-border)",
+        borderRadius: "var(--pixo-radius-lg)",
+      }}
+    >
       <Table<BrewTableRow>
         size="small"
         rowKey="key"
         pagination={false}
         dataSource={rows}
         locale={{ emptyText }}
-        scroll={{ y: bodyHeight }}
+        scroll={{ x: 860, y: bodyHeight }}
         expandable={{
           expandedRowKeys,
           indentSize: 16,
@@ -442,18 +450,18 @@ function InstalledTable({
           },
           {
             title: t("zdx.label.brew.version"),
-            width: 180,
+            width: 168,
             ellipsis: true,
             render: (_, row) => <Typography.Text type="secondary" className="tabular-nums">{versionText(row.item)}</Typography.Text>,
           },
           {
             title: t("zdx.label.brew.type"),
-            width: 110,
+            width: 96,
             render: (_, row) => <Tag className="m-0">{t(`zdx.label.brew.kind.${row.item.kind}`)}</Tag>,
           },
           {
             title: t("zdx.label.brew.status"),
-            width: 176,
+            width: 148,
             render: (_, row) => (
               <span className="inline-flex flex-wrap gap-1">
                 {row.item.pinned && <Tag className="m-0">{t("zdx.label.brew.pinned")}</Tag>}
@@ -463,7 +471,7 @@ function InstalledTable({
           },
           {
             title: t("zdx.label.brew.actions"),
-            width: 252,
+            width: 236,
             align: "right",
             onCell: () => ({ style: { whiteSpace: "nowrap" } }),
             render: (_, row) => (
@@ -493,7 +501,14 @@ function UpdatableTable({
 }) {
   const { t } = useTranslation();
   return (
-    <div className={items.length > 4 ? "max-h-48 overflow-auto" : undefined}>
+    <div
+      className={items.length > 4 ? "max-h-48 overflow-auto" : "overflow-hidden"}
+      style={{
+        background: "var(--pixo-paper)",
+        border: "1px solid var(--pixo-border)",
+        borderRadius: "var(--pixo-radius-lg)",
+      }}
+    >
       <Table<BrewPackage>
         size="small"
         rowKey="id"
@@ -550,7 +565,14 @@ function AvailableTable({
       {error && <Alert type="warning" showIcon message={error} />}
       {!searching && !error && hits.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptySearch")}</Typography.Text>}
       {hits.length > 0 && (
-        <div className="max-h-48 overflow-auto">
+        <div
+          className="max-h-48 overflow-auto"
+          style={{
+            background: "var(--pixo-paper)",
+            border: "1px solid var(--pixo-border)",
+            borderRadius: "var(--pixo-radius-lg)",
+          }}
+        >
           <Table<BrewSearchHit>
             size="small"
             pagination={false}

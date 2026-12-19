@@ -42,15 +42,22 @@ export default function DevtoolsPage() {
   const location = useLocation();
   const [status, setStatus] = useState<DevtoolsStatus | null>(null);
   const [tool, setTool] = useState<ToolId | null>(null);
+  const [openedTools, setOpenedTools] = useState<ToolId[]>([]);
   const [error, setError] = useState("");
   const current = TOOLS.find((item) => item.id === tool) ?? null;
 
   useEffect(() => {
+    if (!tool) return;
+    setOpenedTools((currentOpened) => (currentOpened.includes(tool) ? currentOpened : [...currentOpened, tool]));
+  }, [tool]);
+
+  useEffect(() => {
+    if (location.pathname !== "/devtools") return;
     const hostId = (location.state as { hostId?: unknown } | null)?.hostId;
     if (typeof hostId !== "number" || !Number.isInteger(hostId)) return;
     const opened = TOOLS[hostId - 1];
     if (opened) setTool(opened.id);
-  }, [location.key, location.state]);
+  }, [location.key, location.pathname, location.state]);
 
   useEffect(() => {
     let alive = true;
@@ -85,9 +92,9 @@ export default function DevtoolsPage() {
 
   const title = current ? t(current.labelKey) : t("zdx.label.devtools.title");
   const description = current ? t(current.textKey) : t("zdx.text.devtools.description");
-  const extra = !status?.enabled ? undefined : current
-    ? <Button icon={<ArrowLeftOutlined />} onClick={() => setTool(null)}>{t("zdx.label.devtools.back")}</Button>
-    : <Button icon={<PoweroffOutlined />} onClick={() => toggle(false)}>{t("zdx.label.devtools.disable")}</Button>;
+  const extra = status?.enabled && !current
+    ? <Button icon={<PoweroffOutlined />} onClick={() => toggle(false)}>{t("zdx.label.devtools.disable")}</Button>
+    : undefined;
   const Pane = current ? PANES[current.id] : null;
 
   return (
@@ -103,7 +110,29 @@ export default function DevtoolsPage() {
           />
         )}
         {status?.enabled && !Pane && <ToolCards onOpen={setTool} />}
-        {status?.enabled && Pane ? <Pane /> : null}
+        {status?.enabled && openedTools.length > 0 ? (
+          <div className={Pane ? "flex flex-col gap-3" : "hidden"} hidden={!Pane} inert={!Pane || undefined} aria-hidden={!Pane}>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setTool(null)}>{t("zdx.label.devtools.back")}</Button>
+              <Select
+                aria-label={t("zdx.label.devtools.switch")}
+                value={tool ?? undefined}
+                style={{ minWidth: 200 }}
+                options={TOOLS.map((item) => ({ value: item.id, label: t(item.labelKey) }))}
+                onChange={(value: ToolId) => setTool(value)}
+              />
+            </div>
+            {openedTools.map((id) => {
+              const ToolPane = PANES[id];
+              const visible = tool === id;
+              return (
+                <div key={id} className={visible ? undefined : "hidden"} hidden={!visible} inert={!visible || undefined} aria-hidden={!visible}>
+                  <ToolPane />
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
     </Page>
   );

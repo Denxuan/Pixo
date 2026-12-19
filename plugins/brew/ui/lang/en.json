@@ -52,7 +52,7 @@
     },
     "text": {
       "system": {
-        "brewFeature": "Shows software Homebrew installed on this Mac, and which of it can be updated. Turning it off removes it from the sidebar."
+        "brewFeature": "Shows software Homebrew installed on this Mac, and which of it can be updated. Turning it off marks the home card as off."
       },
       "intro": {
         "tool": {
@@ -80,7 +80,7 @@
         "enableTitle": "Turn on Homebrew",
         "enableBody": "Pixo reads the Homebrew already on this Mac, lists what is installed, and installs, updates, or uninstalls only after you confirm. The list is not uploaded.",
         "disableTitle": "Turn off Homebrew",
-        "disableBody": "The sidebar entry stays and shows as off, and the menu bar item is hidden. A Homebrew action already running will finish.",
+        "disableBody": "The home card stays and shows as off, and the menu bar item is hidden. A Homebrew action already running will finish.",
         "passwordPrompt": "Pixo needs your password so Homebrew can finish this change.",
         "phase": {
           "reading": "Reading the Homebrew directories on this Mac.",

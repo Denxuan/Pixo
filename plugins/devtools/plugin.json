@@ -6,7 +6,7 @@
     "zh-CN": "时间戳、Cron、UUID、密码、HMAC、JWT、Base64、AES、DES、Bcrypt、RSA、正则和 JSON 对比",
     "en": "Timestamps, cron, UUIDs, passwords, HMAC, JWT, Base64, AES, DES, Bcrypt, RSA, regular expressions, and JSON diff"
   },
-  "version": "1.3.0",
+  "version": "1.3.1",
   "order": 50,
   "engines": { "pixo": "^1.0.0" },
   "activationEvents": ["onStartupFinished"],

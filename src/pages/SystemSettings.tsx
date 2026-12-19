@@ -216,7 +216,6 @@ export default function SystemSettingsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const desktop = isDesktop();
-  const { token } = antdTheme.useToken();
   const toolPath: Record<string, string> = {
     "/settings/clipboard": "/clipboard",
     "/settings/screenshot": "/screenshot",
@@ -258,53 +257,34 @@ export default function SystemSettingsPage() {
   if (redirect) return <Navigate to={redirect} replace state={{ openSettings: true }} />;
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden">
-      <nav aria-label={t("zdx.label.nav.settings")} className="flex w-[188px] shrink-0 flex-col gap-0.5 overflow-y-auto px-3 py-4" style={{ borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
-        {sections.map((item) => {
-          const active = item.key === section;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              aria-current={active ? "page" : undefined}
-              className="pixo-rail-item flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-3 py-1.5 text-left"
-              style={{
-                background: active ? token.colorPrimary : undefined,
-                color: active ? token.colorTextLightSolid : token.colorTextSecondary,
-                fontWeight: active ? 600 : 400,
-              }}
-              onClick={() => navigate(item.key === "general" ? "/settings" : `/settings/${item.key}`)}
-            >
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <Page title={heading.title} description={heading.description}>
-          {section === "general" && (
-            <Flex vertical gap={24}>
-              {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
-              {error && <Alert type="error" showIcon message={t("zdx.text.system.error")} />}
-              <AppearanceSettings />
-              <SettingGroup title={t("zdx.label.system.startup")}>
-                <SettingRow label={t("zdx.label.system.autostart")} description={t("zdx.text.system.autostart")}>
-                  <Switch aria-label={t("zdx.label.system.autostart")} checked={autostart} disabled={!desktop || loading || busy} onChange={(enabled) => void update("autostart", enabled)} />
-                </SettingRow>
-                <SettingRow label={t("zdx.label.system.background")} description={t("zdx.text.system.background")}>
-                  <Switch aria-label={t("zdx.label.system.background")} checked={background} disabled={!desktop || busy} onChange={(enabled) => void update("background", enabled)} />
-                </SettingRow>
-                <TrayIconPicker />
-              </SettingGroup>
-              <SessionCapabilities desktop={desktop} />
-              <SettingGroup title={t("zdx.label.system.about")}>
-                <VersionCheck desktop={desktop} />
-              </SettingGroup>
-            </Flex>
-          )}
-          {section === "data" && <DataSettingsPage />}
-        </Page>
-      </div>
-    </div>
+    <Page title={heading.title} description={heading.description}>
+      <Segmented
+        aria-label={t("zdx.label.nav.settings")}
+        value={section}
+        onChange={(value) => navigate(value === "data" ? "/settings/data" : "/settings")}
+        options={sections.map((item) => ({ value: item.key, label: item.label }))}
+      />
+      {section === "general" && (
+        <Flex vertical gap={24}>
+          {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
+          {error && <Alert type="error" showIcon message={t("zdx.text.system.error")} />}
+          <AppearanceSettings />
+          <SettingGroup title={t("zdx.label.system.startup")}>
+            <SettingRow label={t("zdx.label.system.autostart")} description={t("zdx.text.system.autostart")}>
+              <Switch aria-label={t("zdx.label.system.autostart")} checked={autostart} disabled={!desktop || loading || busy} onChange={(enabled) => void update("autostart", enabled)} />
+            </SettingRow>
+            <SettingRow label={t("zdx.label.system.background")} description={t("zdx.text.system.background")}>
+              <Switch aria-label={t("zdx.label.system.background")} checked={background} disabled={!desktop || busy} onChange={(enabled) => void update("background", enabled)} />
+            </SettingRow>
+            <TrayIconPicker />
+          </SettingGroup>
+          <SessionCapabilities desktop={desktop} />
+          <SettingGroup title={t("zdx.label.system.about")}>
+            <VersionCheck desktop={desktop} />
+          </SettingGroup>
+        </Flex>
+      )}
+      {section === "data" && <DataSettingsPage />}
+    </Page>
   );
 }

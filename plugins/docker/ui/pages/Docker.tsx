@@ -26,7 +26,6 @@ export default function DockerPage() {
   const [hosts, setHosts] = useState<DockerHost[]>([]);
   const [sshEnabled, setSshEnabled] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
-  const { token } = antdTheme.useToken();
   const [connectedId, setConnectedId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [phase, setPhase] = useState("");
@@ -50,10 +49,10 @@ export default function DockerPage() {
 
   useEffect(() => {
     const state = location.state as { openSettings?: boolean; hostId?: number } | null;
-    if (!state?.openSettings) return;
+    if (location.pathname !== "/docker" || !state?.openSettings) return;
     setSettingsOpen(true);
     navigate("/docker", { replace: true, state: state.hostId ? { hostId: state.hostId } : null });
-  }, [location.state, navigate]);
+  }, [location.pathname, location.state, navigate]);
   const connected = endpoints.find((item) => item.id === connectedId) ?? null;
   phaseRef.current = phase;
 
@@ -137,6 +136,7 @@ export default function DockerPage() {
 
   useEffect(() => {
     if (enabled !== true) return;
+    if (location.pathname !== "/docker") return;
     const endpointId = (location.state as { hostId?: number } | null)?.hostId;
     if (!endpointId) {
       launchedEndpoint.current = null;
@@ -149,7 +149,7 @@ export default function DockerPage() {
     setOpenId(endpointId);
     void connect(endpoint);
     navigate("/docker", { replace: true, state: null });
-  }, [enabled, endpoints, location.state, navigate]);
+  }, [enabled, endpoints, location.pathname, location.state, navigate]);
 
   function enter(endpoint: DockerEndpoint) {
     setOpenId(endpoint.id);
@@ -341,9 +341,10 @@ export default function DockerPage() {
   const live = connected && connected.id === openId ? connected : null;
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-1 flex-col">
-      <div className="flex min-h-0 flex-1">
-      {openId === null ? (
+    <Page fill padded={false} title={t("zdx.label.docker.title")}>
+    <div className={openId === null ? "flex h-full min-h-0 w-full flex-1 flex-col px-8 pb-5 pt-5" : "flex h-full min-h-0 w-full flex-1 flex-col px-2 pb-3"}>
+      <div className="flex min-h-0 w-full flex-1 flex-col">
+        {openId === null ? (
           <EndpointList
             endpoints={endpoints}
             onConnect={enter}
@@ -353,54 +354,58 @@ export default function DockerPage() {
             onImport={() => setImportOpen(true)}
             onSettings={() => setSettingsOpen(true)}
           />
-      ) : (
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-center gap-2 px-2 py-1" style={{ boxShadow: `inset 0 -1px 0 ${token.colorBorderSecondary}` }}>
-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setOpenId(null)}>{t("zdx.label.docker.backToEndpoints")}</Button>
-          {opened && <span className="min-w-0 truncate text-sm font-medium">{opened.name}</span>}
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-        {!live && phase !== "closed" && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3">
-            <Spin />
-            <span>{note || t("zdx.text.docker.connecting")}</span>
-          </div>
-        )}
-        {live && phase === "connecting" && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3">
-            <Spin />
-            <span>{note || t("zdx.text.docker.connecting")}</span>
-          </div>
-        )}
-        {live && phase === "closed" && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
-            {note && <Alert className="max-w-md" type="success" showIcon message={note} />}
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <Typography.Text type="secondary">{error || t("zdx.text.docker.unreachableTitle")}</Typography.Text>
-              {live.kind === "ssh" && !sshEnabled ? (
-                <Button onClick={() => navigate("/ssh")}>{t("zdx.label.docker.openSsh")}</Button>
-              ) : (
-                <Button onClick={() => void connect(live)}>{t("zdx.label.docker.connect")}</Button>
+        ) : (
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {!(live && phase === "ready" && summary) && (
+              <div className="flex shrink-0 items-center gap-2">
+                <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setOpenId(null)}>{t("zdx.label.docker.backToEndpoints")}</Button>
+                {opened && <span className="min-w-0 truncate text-sm font-medium">{opened.name}</span>}
+              </div>
+            )}
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+              {!live && phase !== "closed" && (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                  <Spin />
+                  <span>{note || t("zdx.text.docker.connecting")}</span>
+                </div>
+              )}
+              {live && phase === "connecting" && (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                  <Spin />
+                  <span>{note || t("zdx.text.docker.connecting")}</span>
+                </div>
+              )}
+              {live && phase === "closed" && (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
+                  {note && <Alert className="max-w-md" type="success" showIcon message={note} />}
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <Typography.Text type="secondary">{error || t("zdx.text.docker.unreachableTitle")}</Typography.Text>
+                    {live.kind === "ssh" && !sshEnabled ? (
+                      <Button onClick={() => navigate("/ssh")}>{t("zdx.label.docker.openSsh")}</Button>
+                    ) : (
+                      <Button onClick={() => void connect(live)}>{t("zdx.label.docker.connect")}</Button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {live && phase === "ready" && summary && (
+                <ResourcePanel
+                  endpointId={live.id}
+                  summary={summary}
+                  host={containerHost(live, hosts)}
+                  endpointName={opened?.name}
+                  imageUpdates={imageUpdates}
+                  note={note}
+                  onNoteClear={() => setNote("")}
+                  onMirrorsSaved={() => setNote(t("zdx.text.docker.mirrorsSaved"))}
+                  onRenewHold={(held) => { holdRenew.current = held; }}
+                  onLost={() => revive(live)}
+                  onBack={() => setOpenId(null)}
+                />
               )}
             </div>
-          </div>
+          </section>
         )}
-        {live && phase === "ready" && summary && (
-          <ResourcePanel
-            endpointId={live.id}
-            summary={summary}
-            host={containerHost(live, hosts)}
-            imageUpdates={imageUpdates}
-            note={note}
-            onNoteClear={() => setNote("")}
-            onMirrorsSaved={() => setNote(t("zdx.text.docker.mirrorsSaved"))}
-            onRenewHold={(held) => { holdRenew.current = held; }}
-            onLost={() => revive(live)}
-          />
-        )}
-        </div>
-      </section>
-      )}
       </div>
       <EndpointForm
         open={formOpen}
@@ -431,6 +436,7 @@ export default function DockerPage() {
         onAnswer={dockerAnswer}
       />
     </div>
+    </Page>
   );
 }
 

@@ -256,8 +256,8 @@ export default function RemoteFiles({
   const insertPath = selected.length === 1 ? selected[0] : listing?.path;
 
   return (
-    <aside className="flex h-full w-80 shrink-0 flex-col border-l border-solid" style={{ borderColor: token.colorBorder }} aria-label={t("zdx.label.ssh.files")}>
-      <div className="flex shrink-0 items-center gap-1 px-2 py-2">
+    <aside className="flex h-full min-h-0 w-full flex-col rounded-lg" style={{ background: token.colorBgContainer }} aria-label={t("zdx.label.ssh.files")}>
+      <div className="flex shrink-0 items-center gap-1 px-3 py-2.5">
         <span className="min-w-0 flex-1 truncate text-xs" title={listing?.path || directory}>{listing?.path || directory}</span>
         <Tooltip title={t("zdx.label.ssh.followDir")}>
           <Button
@@ -276,7 +276,7 @@ export default function RemoteFiles({
           <Button size="small" aria-label={t("zdx.label.ssh.hideFiles")} icon={<CloseOutlined />} onClick={onHide} />
         </Tooltip>
       </div>
-      <div className="flex shrink-0 flex-wrap gap-1 px-2 pb-2">
+      <div className="flex shrink-0 flex-wrap gap-1 px-3 pb-2">
         <Button size="small" disabled={!listing?.parent} onClick={() => listing?.parent && openDir(listing.parent)}>{t("zdx.label.ssh.parentDir")}</Button>
         <Button size="small" icon={<FolderAddOutlined />} onClick={() => setNaming({ mode: "mkdir", value: "" })}>{t("zdx.label.ssh.mkdir")}</Button>
         <Button size="small" icon={<FileAddOutlined />} onClick={() => setNaming({ mode: "file", value: "" })}>{t("zdx.label.ssh.newFile")}</Button>
@@ -295,7 +295,7 @@ export default function RemoteFiles({
         <Button size="small" type="primary" disabled={selected.length === 0} onClick={() => onDownload(selected)}>{t("zdx.label.ssh.download")}</Button>
       </div>
       <div
-        className="min-h-0 flex-1 overflow-auto px-2 pb-2"
+        className="min-h-0 flex-1 overflow-auto px-3 pb-3"
         onContextMenu={(event) => {
           if (event.target instanceof Element && event.target.closest("[data-ssh-entry]")) return;
           showMenu(event, null);

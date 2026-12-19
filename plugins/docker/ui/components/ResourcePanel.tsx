@@ -68,22 +68,26 @@ export default function ResourcePanel({
   endpointId,
   summary,
   host,
+  endpointName,
   imageUpdates = false,
   note,
   onNoteClear,
   onMirrorsSaved,
   onRenewHold,
   onLost,
+  onBack,
 }: {
   endpointId: number;
   summary: EngineSummary;
   host: string;
+  endpointName?: string;
   imageUpdates?: boolean;
   note?: string;
   onNoteClear?: () => void;
   onMirrorsSaved?: () => void;
   onRenewHold?: (held: boolean) => void;
   onLost?: () => void;
+  onBack?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
@@ -712,9 +716,11 @@ export default function ResourcePanel({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
         <Space>
+          {onBack && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>{t("zdx.label.docker.backToEndpoints")}</Button>}
+          {endpointName && <span className="min-w-0 truncate text-sm font-medium">{endpointName}</span>}
           <ActionIcon label={t("zdx.label.docker.refresh")} icon={<ReloadOutlined spin={tab === "images" && imageStreaming} />} onClick={() => {
             if (tab === "overview") {
               void dockerSummary(endpointId).then(setEngine).catch(fail);
@@ -1228,9 +1234,9 @@ function Overview({ summary }: { summary: EngineSummary }) {
     ...(summary.socket ? [[t("zdx.label.docker.socket"), summary.socket]] : []),
   ];
   return (
-    <dl className="m-0 grid grid-cols-2 gap-3">
+    <dl className="m-0 grid grid-cols-1 gap-3 min-[640px]:grid-cols-2 min-[960px]:grid-cols-3">
       {items.map(([label, value]) => (
-        <div key={label} className="rounded-md px-3 py-2" style={{ background: token.colorFillQuaternary }}>
+        <div key={label} className="rounded-lg px-4 py-3" style={{ background: token.colorFillQuaternary }}>
           <dt className="text-xs" style={{ color: token.colorTextSecondary }}>{label}</dt>
           <dd className="m-0 mt-1 break-all" style={{ color: token.colorText }}>{value}</dd>
         </div>

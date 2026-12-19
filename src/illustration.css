@@ -169,6 +169,34 @@ html[data-material="mica"] .pixo-sider-fill {
   background: color-mix(in srgb, var(--pixo-sider) 55%, transparent);
 }
 
+.pixo-home-card {
+  transition: border-color 120ms ease, background-color 120ms ease, transform 100ms ease-out;
+}
+
+.pixo-home-card:hover {
+  border-color: var(--pixo-primary) !important;
+  background: var(--pixo-hover) !important;
+}
+
+.pixo-home-card:focus-visible {
+  outline: 2px solid var(--pixo-primary);
+  outline-offset: 2px;
+}
+
+.pixo-home-card:active {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixo-home-card {
+    transition: none;
+  }
+
+  .pixo-home-card:active {
+    transform: none;
+  }
+}
+
 .pixo-panel-card {
   background: color-mix(in srgb, var(--pixo-paper) 94%, transparent);
 }

@@ -4,6 +4,7 @@
       "devtools": {
         "title": "Developer tools",
         "back": "All tools",
+        "switch": "Switch tool",
         "copy": "Copy",
         "copied": "Copied",
         "copyAll": "Copy all",

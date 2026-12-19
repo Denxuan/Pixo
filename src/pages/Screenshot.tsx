@@ -9,10 +9,9 @@ import ScreenshotSettingsPage from "@/pages/ScreenshotSettings";
 import type { ShotFile, ShotStatus } from "@/types/screenshot";
 import { isDesktop } from "@/utils/desktop";
 import { screenshotErrorText, screenshotReasonText } from "@/utils/screenshotMessage";
-import { inkFrameStyle } from "@/utils/theme";
 import { confirmToolChange } from "@/utils/toolToggle";
 
-function ActionCard({ icon, title, description, primary, loading, disabled, onClick }: { icon: ReactNode; title: string; description: string; primary?: boolean; loading?: boolean; disabled?: boolean; onClick: () => void }) {
+function ActionCard({ icon, title, description, loading, disabled, onClick }: { icon: ReactNode; title: string; description: string; loading?: boolean; disabled?: boolean; onClick: () => void }) {
   const { token } = antdTheme.useToken();
   const unavailable = disabled || loading;
   return (
@@ -22,30 +21,24 @@ function ActionCard({ icon, title, description, primary, loading, disabled, onCl
       aria-busy={loading || undefined}
       disabled={unavailable}
       onClick={onClick}
-      className={primary
-        ? "flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left font-inherit disabled:cursor-not-allowed"
-        : "flex w-full min-w-0 items-start gap-3 px-3 py-3 text-left font-inherit disabled:cursor-not-allowed"}
-      style={primary ? {
-        background: token.colorPrimary,
-        color: token.colorTextLightSolid,
-        border: 0,
-        borderRadius: token.borderRadiusLG,
-        cursor: unavailable ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.45 : 1,
-      } : {
+      className="pixo-home-card flex min-h-[88px] w-full min-w-0 cursor-pointer flex-row items-start gap-3 p-3 text-left disabled:cursor-not-allowed"
+      style={{
         background: token.colorBgContainer,
         color: token.colorText,
-        cursor: unavailable ? "not-allowed" : "pointer",
+        border: `1px solid ${token.colorBorderSecondary}`,
+        borderRadius: token.borderRadiusLG,
+        font: "inherit",
         opacity: disabled ? 0.45 : 1,
-        ...inkFrameStyle(token, token.borderRadiusLG),
       }}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center" style={{ borderRadius: token.borderRadius, background: primary ? "rgba(255,255,255,0.16)" : token.colorPrimaryBg, color: primary ? token.colorTextLightSolid : token.colorPrimary }} aria-hidden="true">{icon}</span>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center text-lg" style={{ borderRadius: token.borderRadius, background: token.colorPrimaryBg, color: token.colorPrimary }} aria-hidden="true">{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold">{title}</span>
-        <span className="mt-0.5 block text-xs leading-5" style={{ color: primary ? token.colorTextLightSolid : token.colorTextSecondary }}>{description}</span>
+        <span className="flex items-center justify-between gap-2">
+          <span className="block text-[15px] font-semibold leading-snug">{title}</span>
+          {loading && <Spin size="small" />}
+        </span>
+        <span className="mt-1 line-clamp-2 block text-sm leading-relaxed" style={{ color: token.colorTextSecondary }}>{description}</span>
       </span>
-      {loading && <Spin size="small" />}
     </button>
   );
 }
@@ -98,11 +91,12 @@ export default function ScreenshotPage() {
   }, [desktop, t]);
 
   useEffect(() => {
+    if (location.pathname !== "/screenshot") return;
     const state = location.state as { openSettings?: boolean } | null;
     if (!state?.openSettings) return;
     setSettingsOpen(true);
     navigate("/screenshot", { replace: true, state: null });
-  }, [location.state, navigate]);
+  }, [location.pathname, location.state, navigate]);
 
   async function start(mode: "capture" | "record" | "scroll" | "ocr") {
     setBusyMode(mode);
@@ -184,6 +178,7 @@ export default function ScreenshotPage() {
         </>
       )}
     >
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-3">
       {desktop && !ready && (
         <div className="flex min-h-0 flex-1 items-center justify-center" role="status" aria-live="polite">
           <Flex vertical align="center" gap={12}>
@@ -206,37 +201,28 @@ export default function ScreenshotPage() {
       )}
       {ready && notice && <Alert type="error" showIcon message={notice} />}
       {ready && desktop && enabled === true && (
-        <div className="flex shrink-0 flex-col gap-2">
-          <ActionCard
-            icon={<ScissorOutlined />}
-            title={t("zdx.label.screenshot.cardCapture")}
-            description={t("zdx.text.screenshot.cardCapture")}
-            primary
-            loading={busyMode === "capture"}
-            disabled={blocked || (busyMode !== null && busyMode !== "capture")}
-            onClick={() => void start("capture")}
-          />
-          <div className="grid grid-cols-1 gap-2 min-[880px]:grid-cols-3">
-            {([
-              { mode: "record" as const, icon: <VideoCameraOutlined />, title: t("zdx.label.screenshot.cardRecord"), description: t("zdx.text.screenshot.cardRecord"), disabled: blocked || !status?.canRecord },
-              { mode: "scroll" as const, icon: <ColumnHeightOutlined />, title: t("zdx.label.screenshot.scroll"), description: t("zdx.text.screenshot.cardScroll"), disabled: blocked || !status?.canScroll },
-              { mode: "ocr" as const, icon: <ScanOutlined />, title: t("zdx.label.screenshot.cardOcr"), description: t("zdx.text.screenshot.cardOcr"), disabled: blocked || !status?.canOcr },
-            ]).map((item) => (
-              <ActionCard
-                key={item.mode}
-                icon={item.icon}
-                title={item.title}
-                description={item.description}
-                loading={busyMode === item.mode}
-                disabled={item.disabled || (busyMode !== null && busyMode !== item.mode)}
-                onClick={() => void start(item.mode)}
-              />
-            ))}
-          </div>
+        <div className="grid shrink-0 grid-cols-2 gap-3 min-[900px]:grid-cols-4">
+          {([
+            { mode: "capture" as const, icon: <ScissorOutlined />, title: t("zdx.label.screenshot.cardCapture"), description: t("zdx.text.screenshot.cardCapture"), disabled: blocked },
+            { mode: "record" as const, icon: <VideoCameraOutlined />, title: t("zdx.label.screenshot.cardRecord"), description: t("zdx.text.screenshot.cardRecord"), disabled: blocked || !status?.canRecord },
+            { mode: "scroll" as const, icon: <ColumnHeightOutlined />, title: t("zdx.label.screenshot.scroll"), description: t("zdx.text.screenshot.cardScroll"), disabled: blocked || !status?.canScroll },
+            { mode: "ocr" as const, icon: <ScanOutlined />, title: t("zdx.label.screenshot.cardOcr"), description: t("zdx.text.screenshot.cardOcr"), disabled: blocked || !status?.canOcr },
+          ]).map((item) => (
+            <ActionCard
+              key={item.mode}
+              icon={item.icon}
+              title={item.title}
+              description={item.description}
+              loading={busyMode === item.mode}
+              disabled={item.disabled || (busyMode !== null && busyMode !== item.mode)}
+              onClick={() => void start(item.mode)}
+            />
+          ))}
         </div>
       )}
       {ready && desktop && <div className="min-h-0 flex-1 overflow-auto"><ShotLibrary initialItems={libraryItems} /></div>}
       {ready && <Typography.Text type="secondary" className="shrink-0 text-xs">{t("zdx.text.screenshot.local")}</Typography.Text>}
+      </div>
     </Page>
     <Drawer title={t("zdx.label.system.screenshot")} open={settingsOpen} onClose={() => setSettingsOpen(false)} width={480} destroyOnHidden>
       <Flex vertical gap={24}>

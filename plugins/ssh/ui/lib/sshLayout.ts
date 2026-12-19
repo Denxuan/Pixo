@@ -1,4 +1,5 @@
 export const DEFAULT_HOST_PANE = 288;
+export const DEFAULT_FILES_PANE = 300;
 export const MIN_HOST_PANE = 200;
 export const MIN_TERMINAL_PANE = 320;
 
