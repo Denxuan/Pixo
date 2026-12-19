@@ -24,7 +24,8 @@
         "plugins": "插件",
         "pluginUpdate": "插件有更新",
         "collapse": "收起菜单",
-        "expand": "展开菜单"
+        "expand": "展开菜单",
+        "toolbar": "工具栏"
       },
       "plugin": {
         "install": "安装",

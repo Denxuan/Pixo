@@ -257,14 +257,15 @@ export default function HistoryList({
               if (!onSelect || fromControl(event.target)) return;
               onSelect(item.id);
             }}
-            className={active ? "group outline-none" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
+            className={active ? "group pixo-clip-active outline-none" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
             style={{
               display: "block",
-              background: active ? token.colorPrimaryBg : undefined,
-              border: `1px solid ${active ? token.colorPrimary : "transparent"}`,
+              background: active ? token.colorPrimary : undefined,
+              color: active ? token.colorTextLightSolid : undefined,
+              border: "none",
               borderRadius: token.borderRadius,
-              marginBottom: 8,
-              padding: "8px 10px",
+              marginBottom: 2,
+              padding: "7px 10px",
               cursor: "pointer",
             }}
           >

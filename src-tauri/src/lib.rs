@@ -10,6 +10,7 @@ mod shortcut;
 mod system_settings;
 mod tray;
 mod window_drop;
+mod window_material;
 
 use tauri::window::Color;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -35,6 +36,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(system_settings::BackgroundMode::default())
+        .manage(window_material::WindowMaterial::default())
         .on_window_event(system_settings::hide_on_close)
         .setup(|app| {
             let state = clipboard::initialize(app.handle().clone()).map_err(|error| {
@@ -73,25 +75,41 @@ pub fn run() {
 }
 
 pub(crate) fn ensure_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let window = if let Some(window) = app.get_webview_window("main") {
-        window
-    } else {
-        WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-            .title("pixo")
-            .inner_size(1440.0, 900.0)
-            .min_inner_size(1100.0, 720.0)
-            .background_color(window_canvas())
-            .build()?
-    };
+    if let Some(window) = app.get_webview_window("main") {
+        window_drop::install(&window);
+        return Ok(());
+    }
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("pixo")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(1100.0, 720.0)
+        .background_color(window_canvas());
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .transparent(true)
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, 18.0))
+        .background_color(Color(0, 0, 0, 0));
+    #[cfg(target_os = "windows")]
+    let builder = builder
+        .transparent(true)
+        .background_color(Color(0, 0, 0, 0));
+    let window = builder.build()?;
+    let material = window_material::apply_main(&window);
+    window_material::remember(app, material);
+    if material == "opaque" {
+        let _ = window.set_background_color(Some(window_canvas()));
+    }
     window_drop::install(&window);
     Ok(())
 }
 
 fn window_canvas() -> Color {
     if startup_dark() {
-        Color(28, 22, 18, 255)
+        Color(28, 28, 30, 255)
     } else {
-        Color(255, 249, 240, 255)
+        Color(245, 245, 247, 255)
     }
 }
 

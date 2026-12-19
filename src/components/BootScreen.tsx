@@ -19,10 +19,10 @@ export default function BootScreen() {
   return (
     <div className="flex h-full" style={{ background: token.colorBgLayout }}>
       <style>{motion}</style>
-      <div className="box-border flex h-full w-16 shrink-0 justify-center px-0 pt-5" style={{ background: "var(--pixo-sider)", borderInlineEnd: `1px solid ${token.colorBorder}` }}>
-        <img className="boot-mark h-8 w-8 rounded-lg" src="/pixo-icon.png" alt="" />
+      <div className="box-border flex h-full w-[78px] shrink-0 justify-center px-0 pt-12" style={{ background: "var(--pixo-sider)" }}>
+        <img className="boot-mark h-4 w-4 rounded" src="/pixo-icon.png" alt="" />
       </div>
-      <div className="min-w-0 flex-1" style={{ background: token.colorBgContainer }} />
+      <div className="min-w-0 flex-1" style={{ background: token.colorBgLayout }} />
     </div>
   );
 }

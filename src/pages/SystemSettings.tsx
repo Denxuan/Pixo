@@ -267,12 +267,11 @@ export default function SystemSettingsPage() {
               key={item.key}
               type="button"
               aria-current={active ? "page" : undefined}
-              className="pixo-rail-item flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-3 py-2 text-left"
+              className="pixo-rail-item flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-3 py-1.5 text-left"
               style={{
-                background: active ? token.colorBgElevated : undefined,
-                color: active ? token.colorText : token.colorTextSecondary,
+                background: active ? token.colorPrimary : undefined,
+                color: active ? token.colorTextLightSolid : token.colorTextSecondary,
                 fontWeight: active ? 600 : 400,
-                boxShadow: active ? `inset 2px 0 0 ${token.colorPrimary}` : undefined,
               }}
               onClick={() => navigate(item.key === "general" ? "/settings" : `/settings/${item.key}`)}
             >

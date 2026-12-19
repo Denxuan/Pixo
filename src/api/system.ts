@@ -15,6 +15,9 @@ export type UpdateStatus = {
 
 export const checkForUpdate = () => invoke<UpdateStatus>("system_check_update");
 export const systemHostOs = () => invoke<string>("system_host_os");
+export type WindowMaterial = "liquidGlass" | "sidebar" | "mica" | "opaque";
+export const systemWindowMaterial = () => invoke<WindowMaterial>("system_window_material");
+export const setReducedTransparency = (enabled: boolean) => invoke<WindowMaterial>("system_set_reduced_transparency", { enabled });
 
 export type ToolData = {
   id: string;

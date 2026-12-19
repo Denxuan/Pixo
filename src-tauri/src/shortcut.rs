@@ -422,6 +422,7 @@ fn build_panel(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .map(|window| {
         #[cfg(target_os = "macos")]
         mark_nonactivating(&window);
+        let _ = crate::window_material::apply_panel(&window);
         window
     })
 }

@@ -5,6 +5,7 @@ import { clipboardStatus, takeClipboardMainRequest } from "@/api/clipboard";
 import { pluginUpdates, subscribePluginUpdates } from "@/api/plugins";
 import { screenshotGetSettings } from "@/api/screenshot";
 import FirstRun from "@/components/FirstRun";
+import { PageChromeContext, type PageChromeValue } from "@/components/PageChrome";
 import PermissionPrompt from "@/components/PermissionPrompt";
 import UpdatePrompt from "@/components/UpdatePrompt";
 import type { ClipboardStatus } from "@/types/clipboard";
@@ -31,6 +32,12 @@ function showsAppChrome() {
   }
 }
 
+function macHost(hostOs: string | null) {
+  if (hostOs === "macos") return true;
+  if (hostOs) return false;
+  return /Mac/i.test(navigator.userAgent);
+}
+
 function mainWindowTarget(path: string) {
   const clean = path.split("?")[0];
   const plugin = plugins.find((item) => clean === item.route || clean === `/settings/${item.id}`);
@@ -54,9 +61,12 @@ export default function AppShell() {
   const [screenshotOn, setScreenshotOn] = useState<boolean | null>(null);
   const [pluginOn, setPluginOn] = useState<Record<string, boolean | null>>({});
   const [pluginUpdateCount, setPluginUpdateCount] = useState(0);
+  const [pageChrome, setPageChrome] = useState<PageChromeValue | null>(null);
+  const [extraHost, setExtraHost] = useState<HTMLElement | null>(null);
   const hostOs = useHostOs();
   const { plugins: installedPlugins } = useInstalledPlugins();
   const reduceMotion = useSyncExternalStore(subscribeMotion, () => motionQuery.matches);
+  const macos = macHost(hostOs);
   const onSettings = location.pathname.startsWith("/settings");
   const selected = location.pathname.startsWith("/screenshot")
     ? "screenshot"
@@ -75,6 +85,7 @@ export default function AppShell() {
     label: t("zdx.label.nav.plugins"),
   };
   const availablePlugins = pluginsFor(hostOs);
+  const chromeValue = useMemo(() => ({ setChrome: setPageChrome, extraHost }), [extraHost]);
 
   useEffect(() => subscribePluginUpdates((items) => setPluginUpdateCount(items.length)), []);
 
@@ -190,27 +201,40 @@ export default function AppShell() {
   ];
   const moreItems = placed.more.map(pluginItem);
   const chrome = showsAppChrome();
+  const installedTitle = installedPlugins.find((plugin) => plugin.route.length > 1 && location.pathname.startsWith(plugin.route))?.name;
+  const builtinPlugin = plugins.find((plugin) => location.pathname.startsWith(plugin.route));
+  const fallbackTitle = location.pathname.startsWith("/settings")
+    ? t("zdx.label.system.title")
+    : location.pathname.startsWith("/clipboard")
+      ? t("zdx.label.clipboard.title")
+      : location.pathname.startsWith("/screenshot")
+        ? t("zdx.label.screenshot.title")
+        : location.pathname === "/plugins"
+          ? t("zdx.label.nav.plugins")
+          : installedTitle ?? (builtinPlugin ? t(builtinPlugin.nav.labelKey) : "Pixo");
+  const toolbarTitle = pageChrome?.title ?? fallbackTitle;
+  const toolbarHint = typeof pageChrome?.description === "string" ? pageChrome.description : undefined;
 
   return (
-    <Layout className="h-full overflow-hidden" style={{ height: "100%" }}>
+    <PageChromeContext.Provider value={chromeValue}>
+    <Layout className="h-full overflow-hidden" style={{ height: "100%", background: "transparent" }}>
       {chrome && <Layout.Sider
         theme="light"
         collapsible
         collapsed={collapsed}
         onCollapse={setCollapsed}
         width={216}
-        collapsedWidth={64}
+        collapsedWidth={macos ? 78 : 64}
         trigger={null}
-        style={{ height: "100%", borderInlineEnd: `1px solid ${token.colorBorder}`, transition: reduceMotion ? "none" : undefined }}
+        className="pixo-sider"
+        style={{ height: "100%", borderInlineEnd: macos ? "none" : `1px solid ${token.colorBorderSecondary}`, transition: reduceMotion ? "none" : undefined }}
       >
-        <nav aria-label={t("zdx.label.nav.tools")} className="flex h-full flex-col">
-          <div className={collapsed ? "flex shrink-0 justify-center px-0 pb-4 pt-5" : "flex shrink-0 items-center gap-2.5 px-5 pb-4 pt-5"}>
-            <img src="/pixo-icon.png" alt="" className="h-8 w-8 shrink-0 rounded-lg" />
+        <nav aria-label={t("zdx.label.nav.tools")} className="pixo-sider-fill flex h-full flex-col">
+          {macos && <div data-tauri-drag-region className="h-[52px] shrink-0" />}
+          <div className={collapsed ? "flex shrink-0 justify-center px-0 pb-3 pt-3" : "flex shrink-0 items-center gap-2 px-4 pb-3 pt-3"}>
+            <img src="/pixo-icon.png" alt="" className="h-4 w-4 shrink-0 rounded" />
             {!collapsed && (
-              <div className="min-w-0">
-                <div className="truncate text-[15px] font-semibold leading-tight" style={{ color: token.colorText }}>Pixo</div>
-                <div className="truncate text-xs leading-snug" style={{ color: token.colorTextTertiary }}>{t("zdx.text.app.tagline")}</div>
-              </div>
+              <div className="min-w-0 truncate text-[13px] font-semibold leading-tight" style={{ color: token.colorText }}>Pixo</div>
             )}
           </div>
           <Menu
@@ -259,7 +283,15 @@ export default function AppShell() {
           </div>
         </nav>
       </Layout.Sider>}
-      <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: token.colorBgContainer }}>
+      <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: token.colorBgLayout }}>
+        {chrome && (
+          <header aria-label={t("zdx.label.nav.toolbar")} className="pixo-toolbar flex h-[52px] shrink-0 items-center gap-3 px-5" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+            <div className="min-w-0 flex-1" data-tauri-drag-region>
+              <Typography.Title level={5} title={toolbarHint} data-tauri-drag-region style={{ margin: 0, fontSize: 13, lineHeight: "20px" }} ellipsis>{toolbarTitle}</Typography.Title>
+            </div>
+            <div ref={setExtraHost} className="flex shrink-0 items-center gap-2" />
+          </header>
+        )}
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <PluginBoundary resetKey={location.pathname} fallback={
             <div className="flex h-full items-center justify-center p-6">
@@ -274,5 +306,6 @@ export default function AppShell() {
       {chrome && <UpdatePrompt />}
       {chrome && <FirstRun />}
     </Layout>
+    </PageChromeContext.Provider>
   );
 }

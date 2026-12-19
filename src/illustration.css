@@ -1,5 +1,3 @@
-/* 按下的控件和浮层才加重。页面里的分区只用一根细线，避免每一层都画成贴纸。 */
-
 .pixo-ink-button.ant-btn-primary,
 .pixo-ink-button.ant-btn-variant-solid {
   border-color: transparent !important;
@@ -25,10 +23,6 @@
 .pixo-ink-button.ant-btn-variant-dashed:focus-visible,
 .pixo-ink-button.ant-btn-variant-filled:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--pixo-primary) 32%, transparent) !important;
-}
-
-.pixo-ink-button.ant-btn:active {
-  transform: scale(0.98);
 }
 
 .pixo-ink-button.ant-btn-text:focus-visible,
@@ -60,7 +54,7 @@
 .pixo-ink-popup {
   border: 1px solid var(--pixo-border) !important;
   border-radius: var(--pixo-radius-lg) !important;
-  box-shadow: 0 12px 32px rgba(20, 16, 12, 0.16) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16) !important;
 }
 
 .pixo-ink-popup {
@@ -89,7 +83,7 @@
 }
 
 .pixo-progress-rail {
-  border: 1px solid var(--pixo-border) !important;
+  border: none !important;
   box-shadow: none !important;
 }
 
@@ -106,8 +100,87 @@
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pixo-ink-button.ant-btn:active {
-    transform: none;
+.pixo-clip-active {
+  background: var(--pixo-primary) !important;
+}
+
+.pixo-clip-active,
+.pixo-clip-active .ant-typography,
+.pixo-clip-active .ant-typography-secondary,
+.pixo-clip-active .ant-btn,
+.pixo-clip-active .anticon,
+.pixo-clip-active kbd,
+.pixo-clip-active span {
+  color: #fff !important;
+}
+
+.pixo-clip-active kbd {
+  background: rgba(255, 255, 255, 0.18) !important;
+  box-shadow: none !important;
+}
+
+.pixo-clip-active .ant-btn-dangerous,
+.pixo-clip-active .ant-btn-dangerous .anticon {
+  color: #ffd6d3 !important;
+}
+
+.pixo-clip-active input,
+.pixo-clip-active .ant-input,
+.pixo-clip-active .ant-input-affix-wrapper {
+  color: var(--pixo-ink) !important;
+}
+
+.pixo-nav .ant-menu-item-selected {
+  color: #fff !important;
+}
+
+.pixo-nav .ant-menu-item-selected .anticon,
+.pixo-nav .ant-menu-item-selected .ant-badge {
+  color: #fff !important;
+}
+
+.pixo-sider.ant-layout-sider,
+.pixo-sider .ant-layout-sider-children {
+  background: var(--pixo-sider) !important;
+}
+
+.pixo-sider-fill {
+  background: var(--pixo-sider);
+}
+
+html[data-material="liquidGlass"] .ant-layout,
+html[data-material="sidebar"] .ant-layout,
+html[data-material="mica"] .ant-layout,
+html[data-material="liquidGlass"] .pixo-sider,
+html[data-material="sidebar"] .pixo-sider,
+html[data-material="mica"] .pixo-sider,
+html[data-material="liquidGlass"] .pixo-sider .ant-layout-sider-children,
+html[data-material="sidebar"] .pixo-sider .ant-layout-sider-children,
+html[data-material="mica"] .pixo-sider .ant-layout-sider-children {
+  background: transparent !important;
+}
+
+html[data-material="liquidGlass"] .pixo-sider-fill,
+html[data-material="sidebar"] .pixo-sider-fill {
+  background: color-mix(in srgb, var(--pixo-sider) 36%, transparent);
+}
+
+html[data-material="mica"] .pixo-sider-fill {
+  background: color-mix(in srgb, var(--pixo-sider) 55%, transparent);
+}
+
+.pixo-panel-card {
+  background: color-mix(in srgb, var(--pixo-paper) 94%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-material] .pixo-sider,
+  html[data-material] .pixo-sider-fill,
+  html[data-material] .pixo-sider .ant-layout-sider-children {
+    background: var(--pixo-sider) !important;
+  }
+
+  .pixo-panel-card {
+    background: var(--pixo-paper) !important;
   }
 }

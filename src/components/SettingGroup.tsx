@@ -1,8 +1,8 @@
 export function SettingGroup({ title, children }: { title?: ReactNode; children: ReactNode }) {
   const { token } = antdTheme.useToken();
   return (
-    <section className="flex flex-col gap-2">
-      {title && <Typography.Text className="px-1" style={{ fontSize: token.fontSizeSM, fontWeight: 600, color: token.colorTextSecondary }}>{title}</Typography.Text>}
+    <section className="flex flex-col gap-1.5">
+      {title && <Typography.Text className="px-1" style={{ fontSize: 11, fontWeight: 600, color: token.colorTextSecondary }}>{title}</Typography.Text>}
       <div className="overflow-hidden" style={{ background: token.colorBgElevated, border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadiusLG }}>
         {children}
       </div>
@@ -25,13 +25,13 @@ export function SettingRow({
   const text = (
     <div className={stacked ? "min-w-0" : "min-w-0 flex-[1_1_220px]"}>
       <Typography.Text>{label}</Typography.Text>
-      {description && <div style={{ marginTop: 2, fontSize: token.fontSizeSM, lineHeight: 1.5, color: token.colorTextSecondary }}>{description}</div>}
+      {description && <div style={{ marginTop: 2, fontSize: token.fontSizeSM, lineHeight: 1.45, color: token.colorTextSecondary }}>{description}</div>}
     </div>
   );
   return (
-    <div className="border-0 border-t border-solid px-4 py-3 first:border-t-0" style={{ borderColor: token.colorBorderSecondary }}>
+    <div className="border-0 border-t border-solid px-3 py-2 first:border-t-0" style={{ borderColor: token.colorBorderSecondary }}>
       {stacked ? (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2">
           {text}
           {children}
         </div>

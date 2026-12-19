@@ -28,7 +28,7 @@ export default function NoticeBar({
           color: token.colorText,
           border: `1px solid ${token.colorBorder}`,
           borderRadius: token.borderRadiusLG,
-          boxShadow: "0 8px 24px rgba(20, 16, 12, 0.12)",
+          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.14)",
         }}
       >
         <span aria-hidden="true" className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />

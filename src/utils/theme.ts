@@ -7,14 +7,14 @@ const FONT = "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", 
 
 export const ILLUSTRATION = {
   line: 1,
-  radius: 8,
-  radiusLG: 12,
+  radius: 6,
+  radiusLG: 10,
   radiusSM: 6,
-  shadow: 2,
-  shadowSm: 1,
-  controlHeight: 32,
-  controlHeightSM: 28,
-  controlHeightLG: 40,
+  shadow: 0,
+  shadowSm: 0,
+  controlHeight: 28,
+  controlHeightSM: 24,
+  controlHeightLG: 32,
 } as const;
 
 type Palette = {
@@ -41,34 +41,27 @@ type Palette = {
   notifyWarning: string;
 };
 
-export const ACCENT = "#2457C5";
-
-const CRAYON = {
-  primary: ACCENT,
-  success: "#51CF66",
-  warning: "#FFD93D",
-  error: "#FA5252",
-  info: "#4DABF7",
-} as const;
+export const ACCENT = "#007AFF";
+export const ACCENT_DARK = "#0A84FF";
 
 const LIGHT: Palette = {
-  ink: "#241F1B",
-  text: "#241F1B",
-  muted: "#7A7268",
-  paper: "#F3EEE6",
-  container: "#FBF9F6",
+  ink: "#1D1D1F",
+  text: "#1D1D1F",
+  muted: "#6E6E73",
+  paper: "#F5F5F7",
+  container: "#FFFFFF",
   elevated: "#FFFFFF",
-  sider: "#E7E0D4",
-  trigger: "#DDD4C6",
+  sider: "#E8E8ED",
+  trigger: "#D2D2D7",
   card: "#FFFFFF",
-  stroke: "#D5CBBC",
-  strokeSoft: "#E4DCD0",
-  slider: "#2457C5",
-  progressRemaining: "#D6E2F7",
-  tooltipBg: "rgba(36, 31, 27, 0.92)",
-  selectedBg: "#FFFFFF",
-  selectedText: "#241F1B",
-  hoverBg: "rgba(36, 31, 27, 0.06)",
+  stroke: "rgba(0, 0, 0, 0.08)",
+  strokeSoft: "rgba(0, 0, 0, 0.06)",
+  slider: ACCENT,
+  progressRemaining: "#D6E6FF",
+  tooltipBg: "rgba(29, 29, 31, 0.92)",
+  selectedBg: ACCENT,
+  selectedText: "#FFFFFF",
+  hoverBg: "rgba(0, 0, 0, 0.05)",
   notifySuccess: "#F6FFED",
   notifyError: "#FFF1F0",
   notifyInfo: "#E6F4FF",
@@ -76,23 +69,23 @@ const LIGHT: Palette = {
 };
 
 const DARK: Palette = {
-  ink: "#EDE6DA",
-  text: "#EDE6DA",
-  muted: "#A79B8C",
-  paper: "#100E0C",
-  container: "#1C1916",
-  elevated: "#26221E",
-  sider: "#141210",
-  trigger: "#2A2520",
-  card: "#26221E",
-  stroke: "#3F382F",
-  strokeSoft: "#2E2924",
-  slider: "#8FB4F0",
+  ink: "#F5F5F7",
+  text: "#F5F5F7",
+  muted: "#98989D",
+  paper: "#1C1C1E",
+  container: "#2C2C2E",
+  elevated: "#3A3A3C",
+  sider: "#2C2C2E",
+  trigger: "#3A3A3C",
+  card: "#2C2C2E",
+  stroke: "rgba(255, 255, 255, 0.12)",
+  strokeSoft: "rgba(255, 255, 255, 0.08)",
+  slider: ACCENT_DARK,
   progressRemaining: "#1C3358",
-  tooltipBg: "rgba(20, 18, 16, 0.96)",
-  selectedBg: "#312C27",
-  selectedText: "#EDE6DA",
-  hoverBg: "rgba(237, 230, 218, 0.08)",
+  tooltipBg: "rgba(28, 28, 30, 0.96)",
+  selectedBg: ACCENT_DARK,
+  selectedText: "#FFFFFF",
+  hoverBg: "rgba(255, 255, 255, 0.08)",
   notifySuccess: "#162312",
   notifyError: "#2A1215",
   notifyInfo: "#111A2C",
@@ -109,8 +102,12 @@ export function illustrationPalette(dark: boolean): Palette {
   return dark ? DARK : LIGHT;
 }
 
+export function accentColor(dark: boolean): string {
+  return dark ? ACCENT_DARK : ACCENT;
+}
+
 export function inkShadow(color: string, offset: number = ILLUSTRATION.shadow): string {
-  return `${offset}px ${offset}px 0 ${color}`;
+  return offset > 0 ? `${offset}px ${offset}px 0 ${color}` : "none";
 }
 
 export function inkFrameStyle(token: { lineWidth: number; colorBorder: string }, radius: number, offset: number = 0): CSSProperties {
@@ -123,17 +120,18 @@ export function inkFrameStyle(token: { lineWidth: number; colorBorder: string },
 
 export function appTheme(dark: boolean): Omit<ThemeConfig, "algorithm"> {
   const palette = illustrationPalette(dark);
+  const accent = accentColor(dark);
   return {
     token: {
-      colorPrimary: CRAYON.primary,
-      colorSuccess: CRAYON.success,
-      colorWarning: CRAYON.warning,
-      colorError: CRAYON.error,
-      colorInfo: CRAYON.info,
+      colorPrimary: accent,
+      colorSuccess: dark ? "#30D158" : "#34C759",
+      colorWarning: dark ? "#FFD60A" : "#FF9F0A",
+      colorError: dark ? "#FF453A" : "#FF3B30",
+      colorInfo: accent,
       colorTextBase: palette.text,
       colorText: palette.text,
       colorTextSecondary: palette.muted,
-      colorLink: ACCENT,
+      colorLink: accent,
       colorBorder: palette.stroke,
       colorBorderSecondary: palette.strokeSoft,
       colorBgBase: palette.paper,
@@ -142,7 +140,7 @@ export function appTheme(dark: boolean): Omit<ThemeConfig, "algorithm"> {
       colorBgElevated: palette.elevated,
       colorTextLightSolid: "#FFFFFF",
       fontFamily: FONT,
-      fontSize: 14,
+      fontSize: 13,
       fontWeightStrong: 600,
       lineWidth: ILLUSTRATION.line,
       lineWidthBold: ILLUSTRATION.line,
@@ -199,11 +197,11 @@ export function appTheme(dark: boolean): Omit<ThemeConfig, "algorithm"> {
         activeBarBorderWidth: 0,
         itemBg: "transparent",
         subMenuItemBg: "transparent",
-        itemHeight: 36,
+        itemHeight: 28,
         itemMarginInline: 8,
-        itemMarginBlock: 2,
+        itemMarginBlock: 1,
         itemBorderRadius: ILLUSTRATION.radius,
-        groupTitleFontSize: 12,
+        groupTitleFontSize: 11,
         groupTitleColor: palette.muted,
         itemColor: palette.text,
         itemHoverColor: palette.text,
@@ -219,11 +217,11 @@ export function appTheme(dark: boolean): Omit<ThemeConfig, "algorithm"> {
         darkItemSelectedBg: palette.selectedBg,
         darkItemSelectedColor: palette.selectedText,
       },
-      Tabs: { horizontalMargin: "0 0 16px 0" },
+      Tabs: { horizontalMargin: "0 0 12px 0" },
       Alert: { withDescriptionPadding: "12px 16px" },
       Progress: {
         circleTextColor: palette.text,
-        defaultColor: CRAYON.primary,
+        defaultColor: accent,
         remainingColor: palette.progressRemaining,
       },
     },
@@ -269,7 +267,7 @@ export function illustrationConfig(dark: boolean): Omit<ConfigProviderProps, "ch
     segmented: { classNames: { root: "pixo-ink-segmented" } },
     progress: {
       classNames: { rail: "pixo-progress-rail", track: "pixo-progress-track" },
-      styles: { rail: { height: 16 }, track: { height: 10 } },
+      styles: { rail: { height: 8 }, track: { height: 8 } },
     },
   };
 }

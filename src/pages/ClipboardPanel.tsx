@@ -427,15 +427,14 @@ export default function ClipboardPanel() {
     <div className="box-border h-full" style={{ padding: "8px 12px 12px 8px", background: "transparent" }}>
     <Flex
       vertical
-      className="h-full overflow-hidden"
+      className="pixo-panel-card h-full overflow-hidden"
       onKeyDownCapture={onKeyDown}
       aria-label={t("zdx.label.clipboard.title")}
       style={{
-        background: token.colorBgContainer,
         color: token.colorText,
         border: `1px solid ${token.colorBorder}`,
-        borderRadius: token.borderRadiusLG,
-        boxShadow: "0 10px 28px rgba(20, 16, 12, 0.18)",
+        borderRadius: 12,
+        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.18)",
       }}
     >
       <div data-tauri-drag-region className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-3" style={{ borderBottom: `1px solid ${token.colorBorder}` }}>
