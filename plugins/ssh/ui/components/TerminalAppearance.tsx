@@ -144,9 +144,6 @@ export default function TerminalAppearance({ open, onClose }: { open: boolean; o
           <SettingRow label={t("zdx.label.ssh.scrollback")} description={t("zdx.text.ssh.scrollback")}>
             <InputNumber aria-label={t("zdx.label.ssh.scrollback")} min={1000} max={100000} step={1000} value={appearance.scrollback} onChange={(value) => appearance.setScrollback(Number(value))} />
           </SettingRow>
-          <SettingRow label={t("zdx.label.ssh.confirmPaste")} description={t("zdx.text.ssh.confirmPaste")}>
-            <Switch aria-label={t("zdx.label.ssh.confirmPaste")} checked={appearance.confirmPaste} onChange={appearance.setConfirmPaste} />
-          </SettingRow>
           <SettingRow label={t("zdx.label.ssh.copySkipsHistory")} description={t("zdx.text.ssh.copySkipsHistory")}>
             <Switch aria-label={t("zdx.label.ssh.copySkipsHistory")} checked={appearance.copySkipsHistory} onChange={appearance.setCopySkipsHistory} />
           </SettingRow>

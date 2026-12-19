@@ -34,7 +34,6 @@ export default function HostList({
     if (!needle) return true;
     return [host.name, host.groupName ?? "", host.host, host.username, host.note ?? ""].some((value) => value.toLocaleLowerCase().includes(needle));
   });
-  const recent = needle ? [] : [...hosts].filter((host) => host.lastUsedAt > 0).sort((left, right) => right.lastUsedAt - left.lastUsedAt || right.id - left.id).slice(0, 6);
   const groups = new Map<string, SshHost[]>();
   for (const host of visible) {
     const key = host.groupName ?? "";
@@ -69,16 +68,6 @@ export default function HostList({
           <div className="py-6">
             <Typography.Text type="secondary">{hosts.length === 0 ? t("zdx.text.ssh.emptyHosts") : t("zdx.text.ssh.noMatch")}</Typography.Text>
           </div>
-        )}
-        {recent.length > 0 && hosts.length > recent.length && (
-          <section className="mb-4">
-            <div className="pb-1.5 text-xs" style={{ color: token.colorTextSecondary }}>{t("zdx.label.ssh.recent")}</div>
-            <div className="grid gap-2" style={cardGrid}>
-              {recent.map((host) => (
-                <HostCard key={`recent-${host.id}`} host={host} token={token} t={t} onConnect={onConnect} onEdit={onEdit} onDelete={onDelete} />
-              ))}
-            </div>
-          </section>
         )}
         {sections.map(([group, items]) => (
           <section key={group || "ungrouped"} className="mb-4">

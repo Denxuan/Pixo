@@ -284,7 +284,7 @@ export default function TerminalView({
       event.preventDefault();
       if (action === "leave") term.blur();
       if (action === "copy") void copySelection(term);
-      if (action === "paste") void navigator.clipboard.readText().then((text) => paste(term, text, translateRef.current)).catch(() => undefined);
+      if (action === "paste") void navigator.clipboard.readText().then((text) => paste(term, text)).catch(() => undefined);
       if (action === "find") searchInputRef.current?.focus();
       return false;
     });
@@ -598,7 +598,7 @@ export default function TerminalView({
                 if (key === "close") onClose();
                 if (!term) return;
                 if (key === "copy") void copySelection(term);
-                if (key === "paste") void navigator.clipboard.readText().then((text) => paste(term, text, t)).catch(() => undefined);
+                if (key === "paste") void navigator.clipboard.readText().then((text) => paste(term, text)).catch(() => undefined);
                 if (key === "selectAll") term.selectAll();
                 if (key === "clear") term.clear();
                 if (key === "search") searchInputRef.current?.focus();
@@ -737,18 +737,7 @@ async function copySelection(term: Terminal) {
   await navigator.clipboard.writeText(selection);
 }
 
-function paste(term: Terminal, text: string, t: TFunction) {
+function paste(term: Terminal, text: string) {
   if (!text) return;
-  const multiline = text.includes("\n") || text.includes("\r");
-  if (multiline && useSshAppearanceStore.getState().confirmPaste) {
-    Modal.confirm({
-      title: t("zdx.text.ssh.pasteConfirmTitle"),
-      content: t("zdx.text.ssh.pasteConfirmBody"),
-      okText: t("zdx.label.ssh.confirm"),
-      cancelText: t("zdx.label.ssh.cancel"),
-      onOk: () => term.paste(text),
-    });
-    return;
-  }
   term.paste(text);
 }
