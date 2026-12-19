@@ -18,7 +18,8 @@ use super::store::{self, Store, UpsertRequest, UpsertResult};
 use super::util::{
     PRODUCED_IMAGE_LIMIT, app_excluded, decode_png, encode_png, files_size_bytes, gif_still_png,
     hash_files, hash_image, image_rgba_len, is_gif, now_millis, partition_existing_paths,
-    png_dimensions, thumbnail_png, type_ignored,
+    png_dimensions, produced_png_hash, read_now_block, skip_spends_ignore_next, thumbnail_png,
+    type_ignored,
 };
 use crate::shortcut;
 
@@ -61,6 +62,7 @@ pub fn initialize(app: AppHandle) -> Result<ClipboardState, ClipboardError> {
         settings.record_image,
         settings.record_files,
     );
+    platform.set_skip_sensitive(settings.skip_sensitive);
     let caps = platform.capabilities();
     platform.set_recording(settings.enabled && !settings.paused && caps.can_monitor);
     let pruned = store.apply_prune(&settings, now_millis())?;
@@ -125,9 +127,8 @@ impl ClipboardState {
         pinned_only: bool,
         cursor: Option<&str>,
         limit: u32,
-        recent: bool,
     ) -> Result<ListPage, ClipboardError> {
-        lock(&self.inner.store).list(query, kind, pinned_only, cursor, limit, recent)
+        lock(&self.inner.store).list(query, kind, pinned_only, cursor, limit)
     }
 
     pub fn get(&self, id: i64) -> Result<Detail, ClipboardError> {
@@ -179,19 +180,16 @@ impl ClipboardState {
                 Ok(CopyOutcome::copied(Vec::new()))
             }
             "files" => {
-                let mut writable = Vec::new();
+                let mut resolved = Vec::new();
                 let mut missing = Vec::new();
                 for path in &detail.files {
                     match self.inner.platform.prepare_file_path(path) {
-                        Some(real) => {
-                            if !Path::new(&real).exists() {
-                                missing.push(path.clone());
-                            }
-                            writable.push(real);
-                        }
+                        Some(real) => resolved.push(real),
                         None => missing.push(path.clone()),
                     }
                 }
+                let (writable, gone) = partition_existing_paths(&resolved);
+                missing.extend(gone);
                 if writable.is_empty() {
                     return Err(ClipboardError::new("file_missing"));
                 }
@@ -244,7 +242,8 @@ impl ClipboardState {
         let paths = vec![real];
         let hash = hash_files(&paths);
         let settings = lock(&self.inner.settings).clone();
-        let record_history = settings.enabled && settings.allows(ClipKind::Files);
+        let record_history =
+            settings.enabled && !settings.paused && settings.allows(ClipKind::Files);
         self.arm(&hash);
         if let Err(error) = self.inner.platform.write_files(&paths) {
             self.disarm();
@@ -344,6 +343,10 @@ impl ClipboardState {
     }
 
     pub fn read_now(&self) -> Result<Summary, ClipboardError> {
+        let settings = lock(&self.inner.settings).clone();
+        if let Some(code) = read_now_block(settings.enabled, settings.paused) {
+            return Err(ClipboardError::new(code));
+        }
         let capture = match self.inner.platform.read_now() {
             Ok(capture) => capture,
             Err(error) => {
@@ -355,6 +358,10 @@ impl ClipboardState {
             }
         };
         *lock(&self.inner.last_error) = None;
+        let settings = lock(&self.inner.settings).clone();
+        if let Some(code) = read_now_block(settings.enabled, settings.paused) {
+            return Err(ClipboardError::new(code));
+        }
         self.inner
             .record(capture, true)?
             .ok_or_else(|| ClipboardError::new("not_found"))
@@ -466,6 +473,9 @@ impl ClipboardState {
             proposed.record_image,
             proposed.record_files,
         );
+        self.inner
+            .platform
+            .set_skip_sensitive(proposed.skip_sensitive);
         self.inner.apply_recording(&proposed);
         if plan.count > 0 {
             let removal = lock(&self.inner.store).apply_prune(&proposed, now_millis())?;
@@ -500,9 +510,7 @@ impl ClipboardState {
         height: u32,
         rgba: &[u8],
     ) -> Result<crate::clipboard::util::ProducedHistory, ClipboardError> {
-        use crate::clipboard::util::{
-            PRODUCED_IMAGE_LIMIT, ProducedHistory, produced_image_history,
-        };
+        use crate::clipboard::util::ProducedHistory;
 
         let expected =
             image_rgba_len(width, height).ok_or_else(|| ClipboardError::new("invalid_input"))?;
@@ -510,12 +518,7 @@ impl ClipboardState {
             return Err(ClipboardError::new("invalid_input"));
         }
         let hash = hash_image(width, height, rgba);
-        let settings = lock(&self.inner.settings).clone();
-        let decision = produced_image_history(
-            settings.enabled,
-            settings.allows(ClipKind::Image),
-            rgba.len() as u64,
-        );
+        let decision = self.produced_decision(rgba.len() as u64);
         self.arm(&hash);
         if let Err(error) = self.inner.platform.write_image(width, height, rgba) {
             self.disarm();
@@ -524,22 +527,8 @@ impl ClipboardState {
         if decision != ProducedHistory::Added {
             return Ok(decision);
         }
-        // A self-write of a hash that is not stored yet is ignored. Insert first,
-        // then arm again so the clipboard monitor updates that row in place.
-        self.disarm();
-        let capture = Capture {
-            payload: Some(Payload::Image {
-                width,
-                height,
-                rgba: rgba.to_vec(),
-            }),
-            sensitive: false,
-            source_app: Some("Pixo".into()),
-            types: vec!["image/png".into()],
-        };
         self.inner
-            .record_with_image_limit(capture, true, Some(PRODUCED_IMAGE_LIMIT), None)?;
-        self.arm(&hash);
+            .insert_produced_image(width, height, rgba.to_vec(), None)?;
         Ok(ProducedHistory::Added)
     }
 
@@ -547,8 +536,6 @@ impl ClipboardState {
         &self,
         png: &[u8],
     ) -> Result<crate::clipboard::util::ProducedHistory, ClipboardError> {
-        use crate::clipboard::util::{ProducedHistory, produced_image_history};
-
         if !self.inner.platform.accepts_png_bytes() {
             let (width, height, rgba) = decode_png(png).map_err(|error| {
                 eprintln!("clipboard png: {error}");
@@ -556,37 +543,16 @@ impl ClipboardState {
             })?;
             return self.record_produced_image(width, height, &rgba);
         }
-        let (width, height) =
-            png_dimensions(png).ok_or_else(|| ClipboardError::new("invalid_input"))?;
-        let raw_len = image_rgba_len(width, height)
-            .ok_or_else(|| ClipboardError::new("invalid_input"))? as u64;
-        let settings = lock(&self.inner.settings).clone();
-        let decision =
-            produced_image_history(settings.enabled, settings.allows(ClipKind::Image), raw_len);
         // Paste the already compressed PNG. NSImage would rebuild a TIFF on the main thread.
-        self.inner.platform.write_png(png)?;
-        if decision != ProducedHistory::Added {
-            return Ok(decision);
-        }
-        let png = png.to_vec();
-        let inner = Arc::clone(&self.inner);
-        thread::Builder::new()
-            .name("pixo-screenshot-history".into())
-            .spawn(move || {
-                if let Err(error) = inner.persist_produced_png(&png) {
-                    eprintln!("screenshot history: {}", error.code);
-                }
-            })
-            .map_err(|error| {
-                eprintln!("screenshot history thread: {error}");
-                ClipboardError::new("storage")
-            })?;
-        Ok(ProducedHistory::Added)
+        self.write_and_queue_png(
+            png,
+            || self.inner.platform.write_png(png),
+            "pixo-screenshot-history",
+            "screenshot history",
+        )
     }
 
     pub fn copy_gif_image(&self, gif: &[u8]) -> Result<(), ClipboardError> {
-        use crate::clipboard::util::{ProducedHistory, produced_image_history};
-
         if !is_gif(gif) {
             return Err(ClipboardError::new("invalid_input"));
         }
@@ -594,42 +560,72 @@ impl ClipboardState {
             eprintln!("clipboard gif: {error}");
             ClipboardError::new("invalid_input")
         })?;
-        self.inner.platform.write_gif(gif, &png)?;
+        self.write_and_queue_png(
+            &png,
+            || self.inner.platform.write_gif(gif, &png),
+            "pixo-gif-history",
+            "gif history",
+        )?;
+        Ok(())
+    }
+
+    fn produced_decision(&self, bytes: u64) -> crate::clipboard::util::ProducedHistory {
+        let settings = lock(&self.inner.settings).clone();
+        crate::clipboard::util::produced_image_history(
+            settings.enabled,
+            settings.paused,
+            settings.allows(ClipKind::Image),
+            bytes,
+        )
+    }
+
+    fn write_and_queue_png(
+        &self,
+        png: &[u8],
+        write: impl FnOnce() -> Result<(), ClipboardError>,
+        thread_name: &'static str,
+        log_label: &'static str,
+    ) -> Result<crate::clipboard::util::ProducedHistory, ClipboardError> {
         let (width, height) =
-            png_dimensions(&png).ok_or_else(|| ClipboardError::new("invalid_input"))?;
+            png_dimensions(png).ok_or_else(|| ClipboardError::new("invalid_input"))?;
         let raw_len = image_rgba_len(width, height)
             .ok_or_else(|| ClipboardError::new("invalid_input"))? as u64;
-        let settings = lock(&self.inner.settings).clone();
-        let decision =
-            produced_image_history(settings.enabled, settings.allows(ClipKind::Image), raw_len);
-        if decision != ProducedHistory::Added {
-            return Ok(());
+        let decision = self.produced_decision(raw_len);
+        let hash = produced_png_hash(png).map_err(|error| {
+            eprintln!("clipboard png: {error}");
+            ClipboardError::new("invalid_input")
+        })?;
+        self.arm(&hash);
+        if let Err(error) = write() {
+            self.disarm();
+            return Err(error);
+        }
+        if decision != crate::clipboard::util::ProducedHistory::Added {
+            return Ok(decision);
         }
         let png = png.to_vec();
         let inner = Arc::clone(&self.inner);
         thread::Builder::new()
-            .name("pixo-gif-history".into())
+            .name(thread_name.into())
             .spawn(move || {
                 if let Err(error) = inner.persist_produced_png(&png) {
-                    eprintln!("gif history: {}", error.code);
+                    eprintln!("{log_label}: {}", error.code);
                 }
             })
             .map_err(|error| {
-                eprintln!("gif history thread: {error}");
+                eprintln!("{log_label} thread: {error}");
+                self.disarm();
                 ClipboardError::new("storage")
             })?;
-        Ok(())
+        Ok(crate::clipboard::util::ProducedHistory::Added)
     }
 
     fn arm(&self, hash: &str) {
-        *lock(&self.inner.self_write) = Some(SelfWrite {
-            hash: hash.to_string(),
-            at: Instant::now(),
-        });
+        self.inner.arm(hash);
     }
 
     fn disarm(&self) {
-        *lock(&self.inner.self_write) = None;
+        self.inner.disarm();
     }
 }
 
@@ -643,6 +639,20 @@ impl Inner {
             eprintln!("clipboard png: {error}");
             ClipboardError::new("invalid_input")
         })?;
+        self.insert_produced_image(width, height, rgba, Some(png))
+    }
+
+    fn insert_produced_image(
+        &self,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        encoded_png: Option<&[u8]>,
+    ) -> Result<(), ClipboardError> {
+        let hash = hash_image(width, height, &rgba);
+        // A self-write of a hash that is not stored yet is ignored. Insert first,
+        // then arm again so the clipboard monitor updates that row in place.
+        self.disarm();
         let capture = Capture {
             payload: Some(Payload::Image {
                 width,
@@ -653,8 +663,20 @@ impl Inner {
             source_app: Some("Pixo".into()),
             types: vec!["image/png".into()],
         };
-        self.record_with_image_limit(capture, true, Some(PRODUCED_IMAGE_LIMIT), Some(png))?;
+        self.record_with_image_limit(capture, true, Some(PRODUCED_IMAGE_LIMIT), encoded_png)?;
+        self.arm(&hash);
         Ok(())
+    }
+
+    fn arm(&self, hash: &str) {
+        *lock(&self.self_write) = Some(SelfWrite {
+            hash: hash.to_string(),
+            at: Instant::now(),
+        });
+    }
+
+    fn disarm(&self) {
+        *lock(&self.self_write) = None;
     }
 
     fn record_with_image_limit(
@@ -666,6 +688,9 @@ impl Inner {
     ) -> Result<Option<Summary>, ClipboardError> {
         let settings = lock(&self.settings).clone();
         if !manual && (!settings.enabled || settings.paused) {
+            if skip_spends_ignore_next(manual) {
+                self.consume_ignore_next();
+            }
             return Ok(None);
         }
         if !manual && type_ignored(&capture.types, &settings.ignored_types) {
@@ -674,17 +699,21 @@ impl Inner {
             self.emit_status();
             return Ok(None);
         }
-        if capture.sensitive {
+        if crate::clipboard::util::drops_sensitive_capture(
+            capture.sensitive,
+            settings.skip_sensitive,
+        ) {
             if !manual {
                 self.consume_ignore_next();
             }
-            if settings.skip_sensitive {
-                lock(&self.counters).sensitive += 1;
-                self.emit_status();
-            }
+            lock(&self.counters).sensitive += 1;
+            self.emit_status();
             return Ok(None);
         }
         let Some(payload) = capture.payload else {
+            if skip_spends_ignore_next(manual) {
+                self.consume_ignore_next();
+            }
             return Ok(None);
         };
         if !settings.allows(payload.kind()) {
@@ -693,6 +722,9 @@ impl Inner {
                     "invalid_input",
                     serde_json::json!({ "reason": "kind_disabled" }),
                 ));
+            }
+            if skip_spends_ignore_next(manual) {
+                self.consume_ignore_next();
             }
             return Ok(None);
         }
@@ -715,6 +747,9 @@ impl Inner {
             other => other,
         };
         if payload_is_empty(&payload) {
+            if skip_spends_ignore_next(manual) {
+                self.consume_ignore_next();
+            }
             return Ok(None);
         }
         if let Some(bytes) = payload_limit_bytes(&payload) {

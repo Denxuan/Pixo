@@ -2,7 +2,7 @@ import { ClipboardRequestError, clipboardGetSettings, clipboardStatus, clipboard
 import ExcludedAppsField from "@/components/clipboard/ExcludedAppsField";
 import ShortcutField from "@/components/clipboard/ShortcutField";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
-import { useAutosave } from "@/hooks/useAutosave";
+import { autosaveCommitted, useAutosave } from "@/hooks/useAutosave";
 import type { ClipboardSettings, ClipboardStatus } from "@/types/clipboard";
 import { toSettingsUpdate } from "@/types/clipboard";
 import { clipboardErrorText } from "@/utils/clipboardMessage";
@@ -93,22 +93,22 @@ export default function ClipboardSettingsPage() {
       if (!isCurrent()) return false;
       setConfirmCount(null);
       setError("");
-      return true;
+      return autosaveCommitted(null);
     } catch (caught) {
       if (!isCurrent()) return false;
       if (caught instanceof ClipboardRequestError && caught.code === "needs_confirm") {
         if (confirmedKey.current === JSON.stringify(next)) {
           setConfirmCount(null);
           setError("");
-          return true;
+          return autosaveCommitted(null);
         }
         setConfirmCount(Number(caught.params.count ?? 0));
         setError("");
-        return true;
+        return autosaveCommitted("needs_confirm");
       }
       if (caught instanceof ClipboardRequestError) setError(clipboardErrorText(translate.current, caught));
       else setError(translate.current("zdx.text.clipboard.error.unknown"));
-      return false;
+      return autosaveCommitted(caught instanceof ClipboardRequestError ? caught.code : "unknown");
     }
   });
 

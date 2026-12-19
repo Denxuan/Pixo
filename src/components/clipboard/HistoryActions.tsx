@@ -53,24 +53,16 @@ export function ClearHistoryButton({ compact = false, onClear }: { compact?: boo
   );
 }
 
-export function DeleteUndo({ open, onUndo }: { open: boolean; onUndo: () => void }) {
-  const { t } = useTranslation();
-  if (!open) return null;
-  return (
-    <Alert
-      type="info"
-      showIcon
-      message={t("zdx.text.clipboard.deletedUndo")}
-      action={<Button size="small" onClick={onUndo}>{t("zdx.label.clipboard.undo")}</Button>}
-    />
-  );
-}
-
-export function ClipboardUseHints({ pasteAutomatically }: { pasteAutomatically: boolean }) {
+export function ClipboardUseHints({ pasteAutomatically, paste = true }: { pasteAutomatically: boolean; paste?: boolean }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const macos = isApplePlatform();
-  const hints = pasteAutomatically
+  const hints = !paste
+    ? [
+        { keys: formatShortcut("Enter", macos), label: t("zdx.label.clipboard.copy") },
+        { keys: formatShortcut("Alt+Shift+Enter", macos), label: t("zdx.label.clipboard.pastePlain") },
+      ]
+    : pasteAutomatically
     ? [
         { keys: formatShortcut("Enter", macos), label: t("zdx.label.clipboard.paste") },
         { keys: formatShortcut("Alt+Enter", macos), label: t("zdx.label.clipboard.copy") },

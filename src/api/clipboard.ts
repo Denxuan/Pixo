@@ -61,7 +61,6 @@ export function clipboardList(input: {
   pinnedOnly?: boolean;
   cursor?: string;
   limit?: number;
-  recent?: boolean;
 }): Promise<ClipListPage> {
   return call("clipboard_list", input);
 }
@@ -125,10 +124,6 @@ export function clipboardReveal(id: number): Promise<RevealResult> {
   return call("clipboard_reveal", { id });
 }
 
-export function clipboardPasteText(text: string) {
-  return call<void>("clipboard_paste_text", { text });
-}
-
 export function clipboardSetPinned(id: number, pinned: boolean): Promise<void> {
   return call("clipboard_set_pinned", { id, pinned });
 }
@@ -176,10 +171,6 @@ export function clipboardSetLabel(id: number, label: string) {
 
 export function clipboardSaveText(title: string, body: string): Promise<ClipSummary> {
   return call("clipboard_save_text", { title, body });
-}
-
-export function clipboardShowPanel() {
-  return call<void>("clipboard_show_panel");
 }
 
 export function dismissClipboardPanel() {

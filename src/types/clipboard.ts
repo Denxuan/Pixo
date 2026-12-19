@@ -104,15 +104,12 @@ export interface ClipboardStatus {
   skippedTooLarge: number;
   skippedExcluded: number;
   skippedIgnored: number;
-  ignoreNext: boolean;
   reason: string | null;
   storagePath: string;
-  access: string | null;
 }
 
 export interface CopyResult {
   missing: string[];
-  pasted: boolean;
   pasteError: string | null;
 }
 

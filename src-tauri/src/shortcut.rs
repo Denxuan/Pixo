@@ -24,7 +24,6 @@ use objc2::{MainThreadMarker, Message, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventMask, NSFloatingWindowLevel,
     NSResponder, NSView, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
-    NSWindowStyleMask,
 };
 #[cfg(target_os = "macos")]
 use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -159,6 +158,10 @@ fn register(app: &AppHandle, shortcut: &str) -> Result<(), tauri_plugin_global_s
 }
 
 fn present(app: &AppHandle, toggle: bool, placement: Placement) {
+    #[cfg(target_os = "macos")]
+    if !shortcut_opens_panel(paste_handoff_in_progress()) {
+        return;
+    }
     if let Some(window) = app.get_webview_window(PANEL_LABEL) {
         if toggle && panel_is_showing(&window) {
             dismiss(app);
@@ -178,22 +181,52 @@ pub fn clipboard_dismiss_panel(app: AppHandle) {
     let _ = app.clone().run_on_main_thread(move || dismiss(&app));
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn dismiss_panel(app: &AppHandle) {
     dismiss(app);
 }
 
+/// Stop the panel from taking keys. The app that summoned the panel stays
+/// frontmost, so paste can go straight back to it.
+#[cfg(target_os = "macos")]
+pub(crate) fn prepare_paste_handoff() {
+    PASTE_HANDOFF.store(true, Ordering::SeqCst);
+    stop_outside_click();
+    stop_key_capture();
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn hide_panel_window(app: &AppHandle) {
+    hide_panel(app);
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn resign_panel_activation() {
+    PASTE_HANDOFF.store(false, Ordering::SeqCst);
+}
+
+#[cfg(target_os = "macos")]
+fn paste_handoff_in_progress() -> bool {
+    PASTE_HANDOFF.load(Ordering::SeqCst)
+}
+
 fn dismiss(app: &AppHandle) {
-    #[cfg(target_os = "macos")]
-    resign_keyboard();
     hide_panel(app);
 }
 
 fn hide_panel(app: &AppHandle) {
     stop_outside_click();
     #[cfg(target_os = "macos")]
-    stop_key_capture();
+    {
+        PANEL_OPEN.store(false, Ordering::SeqCst);
+        stop_key_capture();
+    }
     if let Some(window) = app.get_webview_window(PANEL_LABEL) {
         let _ = window.hide();
+        #[cfg(target_os = "macos")]
+        if let Some(ns_window) = retained_window(&window) {
+            ns_window.orderOut(None);
+        }
     }
 }
 
@@ -421,13 +454,14 @@ fn build_panel(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .build()
     .map(|window| {
         #[cfg(target_os = "macos")]
-        mark_nonactivating(&window);
+        crate::clipboard::macos_panel::prepare(&window);
         let _ = crate::window_material::apply_panel(&window);
         window
     })
 }
 
 fn reveal(app: &AppHandle, window: &WebviewWindow, placement: Placement) {
+    #[cfg(target_os = "windows")]
     crate::clipboard::paste::remember_target();
     #[cfg(target_os = "macos")]
     if place_panel(app, window, &placement) {
@@ -443,6 +477,8 @@ fn reveal(app: &AppHandle, window: &WebviewWindow, placement: Placement) {
     }
     let _ = window.show();
     let _ = window.set_focus();
+    #[cfg(target_os = "macos")]
+    PANEL_OPEN.store(true, Ordering::SeqCst);
     focus_search(window, true);
     start_outside_click(app);
 }
@@ -514,6 +550,8 @@ fn place_panel(app: &AppHandle, window: &WebviewWindow, placement: &Placement) -
         false,
     );
     keep_on_top(&ns_window);
+    crate::clipboard::macos_panel::prepare(window);
+    PANEL_OPEN.store(true, Ordering::SeqCst);
     take_keyboard(app, window, &ns_window);
     true
 }
@@ -539,7 +577,9 @@ fn raise_overlay(window: &WebviewWindow) {
 }
 
 #[cfg(target_os = "macos")]
-static MADE_ACTIVE: AtomicBool = AtomicBool::new(false);
+static PASTE_HANDOFF: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static PANEL_OPEN: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
 fn keep_on_top(ns_window: &NSWindow) {
@@ -549,16 +589,9 @@ fn keep_on_top(ns_window: &NSWindow) {
 
 #[cfg(target_os = "macos")]
 fn take_keyboard(app: &AppHandle, window: &WebviewWindow, ns_window: &NSWindow) {
-    let Some(marker) = MainThreadMarker::new() else {
-        return;
-    };
-    let application = NSApplication::sharedApplication(marker);
-    // Making Pixo the frontmost app switches the menu bar away from the app the
-    // user is in. Marking this process active is enough for the panel to become key.
-    if !application.isActive() && responds(&application, sel!(setIsActive:)) {
-        let _: () = unsafe { msg_send![&*application, setIsActive: true] };
-        MADE_ACTIVE.store(true, Ordering::SeqCst);
-    }
+    // The panel becomes key without activating Pixo. WKWebView still needs the
+    // keyboard tap, because a nonactivating panel does not make this process
+    // the active app.
     keep_on_top(ns_window);
     clear_panel_surface(ns_window);
     ns_window.makeKeyWindow();
@@ -579,27 +612,26 @@ pub fn click_modifiers() -> (bool, bool) {
     (flags & (1 << 19) != 0, flags & (1 << 17) != 0)
 }
 
-#[cfg(target_os = "macos")]
-fn resign_keyboard() {
-    if !MADE_ACTIVE.swap(false, Ordering::SeqCst) {
-        return;
-    }
-    let Some(marker) = MainThreadMarker::new() else {
-        return;
-    };
-    let application = NSApplication::sharedApplication(marker);
-    if responds(&application, sel!(setIsActive:)) {
-        let _: () = unsafe { msg_send![&*application, setIsActive: false] };
-    }
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn panel_should_refocus(visible: bool) -> bool {
+    visible
 }
 
-#[cfg(target_os = "macos")]
-fn responds(application: &NSApplication, selector: objc2::runtime::Sel) -> bool {
-    unsafe { msg_send![application, respondsToSelector: selector] }
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn shortcut_opens_panel(paste_handoff: bool) -> bool {
+    !paste_handoff
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn panel_keys_belong_to_tap(panel_open: bool) -> bool {
+    panel_open
 }
 
 #[cfg(target_os = "macos")]
 fn refocus(window: &WebviewWindow) {
+    if !panel_should_refocus(panel_is_showing(window)) {
+        return;
+    }
     if let Some(ns_window) = retained_window(window) {
         keep_on_top(&ns_window);
         clear_panel_surface(&ns_window);
@@ -754,6 +786,12 @@ unsafe extern "C" fn key_tap_callback(
     if event.is_null() {
         return event;
     }
+    // A closed panel must not keep swallowing the shortcut. Otherwise the first
+    // press after paste only tears the leftover tap down, and the panel opens
+    // on the second press.
+    if !panel_keys_belong_to_tap(PANEL_OPEN.load(Ordering::SeqCst)) {
+        return event;
+    }
     let keycode = unsafe { CGEventGetIntegerValueField(event, 9) };
     let flags = unsafe { CGEventGetFlags(event) };
     let command = flags & 0x0010_0000 != 0;
@@ -762,18 +800,22 @@ unsafe extern "C" fn key_tap_callback(
     let control = flags & 0x0004_0000 != 0;
     // The panel owns its shortcut while it is open. Carbon does not receive the
     // chord once another app is key, so the tap closes the panel itself.
-    if matches_panel_hotkey(keycode, command, shift, option, control)
-        && matches!(event_type, 10 | 11)
-    {
-        if event_type == 10
-            && let Some(app) = key_tap_app()
-        {
+    // The matching key-up still has to reach the system. Swallowing it leaves
+    // Command held, the later paste is ignored, and the next shortcut needs a
+    // real Command-V before it matches again.
+    if matches_panel_hotkey(keycode, command, shift, option, control) && event_type == 10 {
+        if let Some(app) = key_tap_app() {
             let _ = DispatchQueue::main().exec_async(move || dismiss(&app));
         }
         return std::ptr::null_mut();
     }
+    // Key-up and modifier changes must stay visible to the system. The panel
+    // only needs the key-down that moves the list or confirms a row.
+    if panel_release_reaches_system(event_type) {
+        return event;
+    }
     // Leave system screenshot shortcuts for macOS.
-    if releases_to_system(event_type, keycode, command, shift) {
+    if releases_to_system(keycode, command, shift) {
         return event;
     }
     if event_type == 10 && keycode == 53 {
@@ -1069,13 +1111,14 @@ fn list_navigation_delta(event_type: u32, keycode: i64) -> Option<i32> {
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn releases_to_system(event_type: u32, keycode: i64, command: bool, shift: bool) -> bool {
+fn panel_release_reaches_system(event_type: u32) -> bool {
+    event_type == 11 || event_type == 12
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn releases_to_system(keycode: i64, command: bool, shift: bool) -> bool {
     if !command || !shift {
         return false;
-    }
-    // Modifier changes stay with the system so the other app does not see a stuck Shift.
-    if event_type == 12 {
-        return true;
     }
     // Command-Shift-3, 4, and 5 start a screenshot. Control may also be held.
     matches!(keycode, 20 | 21 | 23)
@@ -1125,17 +1168,6 @@ fn responder_score(view: &NSView) -> i32 {
 #[cfg(target_os = "macos")]
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|part| part == needle)
-}
-
-#[cfg(target_os = "macos")]
-fn mark_nonactivating(window: &WebviewWindow) {
-    let Some(ns_window) = retained_window(window) else {
-        return;
-    };
-    let mask = ns_window.styleMask();
-    if !mask.contains(NSWindowStyleMask::NonactivatingPanel) {
-        ns_window.setStyleMask(mask | NSWindowStyleMask::NonactivatingPanel);
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -1292,14 +1324,13 @@ fn place_near_point(window: &WebviewWindow, origin_x: f64, origin_y: f64) {
 mod tests {
     #[test]
     fn screenshot_shortcuts_reach_the_system() {
-        assert!(super::releases_to_system(10, 20, true, true));
-        assert!(super::releases_to_system(10, 21, true, true));
-        assert!(super::releases_to_system(11, 23, true, true));
-        assert!(super::releases_to_system(12, 0, true, true));
-        assert!(!super::releases_to_system(10, 9, true, true));
-        assert!(!super::releases_to_system(10, 20, true, false));
-        assert!(!super::releases_to_system(10, 0, true, true));
-        assert!(!super::releases_to_system(10, 53, false, false));
+        assert!(super::releases_to_system(20, true, true));
+        assert!(super::releases_to_system(21, true, true));
+        assert!(super::releases_to_system(23, true, true));
+        assert!(!super::releases_to_system(9, true, true));
+        assert!(!super::releases_to_system(20, true, false));
+        assert!(!super::releases_to_system(0, true, true));
+        assert!(!super::releases_to_system(53, false, false));
     }
 
     #[test]
@@ -1378,5 +1409,30 @@ mod tests {
     fn selection_shortcuts_parse_without_registration() {
         super::parse_shortcut("CommandOrControl+P").unwrap();
         super::parse_shortcut("CommandOrControl+Backspace").unwrap();
+    }
+
+    #[test]
+    fn a_closed_panel_is_not_brought_back_by_a_late_refocus() {
+        assert!(!super::panel_should_refocus(false));
+        assert!(super::panel_should_refocus(true));
+    }
+
+    #[test]
+    fn a_closed_panel_does_not_swallow_the_next_shortcut() {
+        assert!(super::panel_keys_belong_to_tap(true));
+        assert!(!super::panel_keys_belong_to_tap(false));
+    }
+
+    #[test]
+    fn a_shortcut_during_paste_does_not_reopen_the_panel() {
+        assert!(!super::shortcut_opens_panel(true));
+        assert!(super::shortcut_opens_panel(false));
+    }
+
+    #[test]
+    fn key_releases_stay_visible_to_the_system() {
+        assert!(super::panel_release_reaches_system(11));
+        assert!(super::panel_release_reaches_system(12));
+        assert!(!super::panel_release_reaches_system(10));
     }
 }

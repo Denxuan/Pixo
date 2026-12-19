@@ -15,7 +15,6 @@ pub fn clipboard_list(
     pinned_only: Option<bool>,
     cursor: Option<String>,
     limit: Option<u32>,
-    recent: Option<bool>,
 ) -> Result<ListPage, ClipboardError> {
     let kind = match kind
         .as_deref()
@@ -37,7 +36,6 @@ pub fn clipboard_list(
         pinned_only.unwrap_or(false),
         cursor.as_deref(),
         limit,
-        recent.unwrap_or(false),
     )
 }
 
@@ -66,7 +64,9 @@ pub fn clipboard_image(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-#[tauri::command]
+/// Paste hides the nonactivating panel and posts Command-V on the main thread.
+/// The copy itself can still take long enough that this command stays async.
+#[tauri::command(async)]
 pub fn clipboard_copy(
     app: tauri::AppHandle,
     state: State<'_, ClipboardState>,
@@ -76,10 +76,8 @@ pub fn clipboard_copy(
 ) -> Result<CopyOutcome, ClipboardError> {
     let mut outcome = state.copy(id, plain.unwrap_or(false))?;
     if paste.unwrap_or(false) && outcome.missing.is_empty() {
-        let schedule = super::paste::schedule(&app);
-        match schedule {
-            Ok(()) => outcome.pasted = true,
-            Err(code) => outcome.paste_error = Some(code.to_string()),
+        if let Err(code) = super::paste::paste_now(&app) {
+            outcome.paste_error = Some(code.to_string());
         }
     }
     Ok(outcome)
@@ -96,22 +94,6 @@ pub fn clipboard_reveal(
         ClipboardError::new("unsupported")
     })?;
     Ok(RevealOutcome { missing })
-}
-
-#[tauri::command]
-pub fn clipboard_paste_text(
-    app: tauri::AppHandle,
-    state: State<'_, ClipboardState>,
-    text: String,
-) -> Result<(), ClipboardError> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > 4_000 {
-        return Err(ClipboardError::new("invalid_input"));
-    }
-    state.note_text(trimmed, "pasted")?;
-    let schedule = super::paste::schedule(&app);
-    let _ = schedule;
-    Ok(())
 }
 
 #[tauri::command]
@@ -201,9 +183,4 @@ pub fn clipboard_set_label(
     label: Option<String>,
 ) -> Result<(), ClipboardError> {
     state.set_label(id, label.as_deref())
-}
-
-#[tauri::command]
-pub fn clipboard_show_panel(app: tauri::AppHandle) {
-    crate::shortcut::show_panel(&app);
 }

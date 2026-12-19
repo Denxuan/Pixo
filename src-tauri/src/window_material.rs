@@ -133,12 +133,15 @@ fn macos_major_version() -> isize {
 
 #[cfg(test)]
 mod tests {
-    use super::{macos_material_name, MaterialTarget};
+    use super::{MaterialTarget, macos_material_name};
 
     #[test]
     fn macos_26_reports_liquid_glass() {
         assert_eq!(macos_material_name(26, MaterialTarget::Main), "liquidGlass");
-        assert_eq!(macos_material_name(27, MaterialTarget::Panel), "liquidGlass");
+        assert_eq!(
+            macos_material_name(27, MaterialTarget::Panel),
+            "liquidGlass"
+        );
     }
 
     #[test]

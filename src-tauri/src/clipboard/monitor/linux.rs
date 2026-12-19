@@ -95,6 +95,14 @@ impl Platform for LinuxPlatform {
         }
     }
 
+    fn set_skip_sensitive(&self, skip: bool) {
+        match &self.backend {
+            Backend::Wayland(backend) => backend.set_skip_sensitive(skip),
+            Backend::X11(backend) => backend.set_skip_sensitive(skip),
+            Backend::Missing { .. } => {}
+        }
+    }
+
     fn read_now(&self) -> Result<Capture, ClipboardError> {
         match &self.backend {
             Backend::Wayland(backend) => backend.read_now(),

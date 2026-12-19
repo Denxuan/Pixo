@@ -25,6 +25,7 @@ use crate::clipboard::io;
 use crate::clipboard::model::{Capture, InstalledApp, Payload, PlatformCaps, RichText, SourceMark};
 use crate::clipboard::util::{
     decode_image_bytes, macos_sensitive, opaque_cache_file, path_to_file_uri,
+    records_opaque_cache_image,
 };
 
 pub struct MacPlatform {
@@ -69,11 +70,16 @@ impl Platform for MacPlatform {
         self.kinds.set(text, image, files);
     }
 
+    fn set_skip_sensitive(&self, skip: bool) {
+        self.kinds.set_skip_sensitive(skip);
+    }
+
     fn read_now(&self) -> Result<Capture, ClipboardError> {
         let files = self.kinds.files();
         let image = self.kinds.image();
         let text = self.kinds.text();
-        on_main(move || read_pasteboard(files, image, text))
+        let skip_sensitive = self.kinds.skip_sensitive();
+        on_main(move || read_pasteboard(files, image, text, skip_sensitive))
     }
 
     fn write_text(&self, text: &RichText) -> Result<(), ClipboardError> {
@@ -140,7 +146,8 @@ fn poll_loop(events: Sender<MonitorEvent>, recording: Arc<AtomicBool>, kinds: Ar
         let files = kinds.files();
         let image = kinds.image();
         let text = kinds.text();
-        let event = match on_main(move || read_pasteboard(files, image, text)) {
+        let skip_sensitive = kinds.skip_sensitive();
+        let event = match on_main(move || read_pasteboard(files, image, text, skip_sensitive)) {
             Ok(capture) => MonitorEvent::Capture(capture),
             Err(error) => MonitorEvent::Error(error.code),
         };
@@ -184,6 +191,7 @@ fn read_pasteboard(
     files_enabled: bool,
     image_enabled: bool,
     text_enabled: bool,
+    skip_sensitive: bool,
 ) -> Result<Capture, ClipboardError> {
     if access_behavior().as_deref() == Some("deny") {
         return Err(ClipboardError::new("permission_denied"));
@@ -191,7 +199,8 @@ fn read_pasteboard(
     let pasteboard = NSPasteboard::generalPasteboard();
     let source_app = frontmost_bundle();
     let types = pasteboard_types(&pasteboard);
-    if macos_sensitive(&types) {
+    let sensitive = macos_sensitive(&types);
+    if sensitive && skip_sensitive {
         return Ok(Capture {
             payload: None,
             sensitive: true,
@@ -199,20 +208,22 @@ fn read_pasteboard(
             types: types.clone(),
         });
     }
-    if files_enabled {
+    if records_opaque_cache_image(image_enabled) {
         if let Some(image) = image_from_opaque_file(&pasteboard) {
             return Ok(Capture {
                 payload: Some(image),
-                sensitive: false,
+                sensitive,
                 source_app,
                 types: types.clone(),
             });
         }
+    }
+    if files_enabled {
         let files = file_paths(&pasteboard);
         if !files.is_empty() {
             return Ok(Capture {
                 payload: Some(Payload::Files(files)),
-                sensitive: false,
+                sensitive,
                 source_app,
                 types: types.clone(),
             });
@@ -228,7 +239,7 @@ fn read_pasteboard(
     }
     Ok(Capture {
         payload,
-        sensitive: false,
+        sensitive,
         source_app,
         types,
     })

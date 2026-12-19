@@ -367,7 +367,6 @@ pub struct Counters {
 #[serde(rename_all = "camelCase")]
 pub struct CopyOutcome {
     pub missing: Vec<String>,
-    pub pasted: bool,
     pub paste_error: Option<String>,
 }
 
@@ -375,7 +374,6 @@ impl CopyOutcome {
     pub fn copied(missing: Vec<String>) -> Self {
         Self {
             missing,
-            pasted: false,
             paste_error: None,
         }
     }

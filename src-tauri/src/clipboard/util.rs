@@ -46,6 +46,26 @@ pub fn hash_files(paths: &[String]) -> String {
 pub const PRODUCED_IMAGE_LIMIT: u64 = 80 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipOffer {
+    Files,
+    Text,
+    Image,
+}
+
+/// Files stay first. When a copy has both text and a bitmap preview, keep the text.
+pub fn preferred_clip_offer(files: bool, text: bool, image: bool) -> Option<ClipOffer> {
+    if files {
+        Some(ClipOffer::Files)
+    } else if text {
+        Some(ClipOffer::Text)
+    } else if image {
+        Some(ClipOffer::Image)
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProducedHistory {
     Added,
     SkippedDisabled,
@@ -62,14 +82,26 @@ impl ProducedHistory {
     }
 }
 
-pub fn produced_image_history(enabled: bool, record_image: bool, bytes: u64) -> ProducedHistory {
-    if !enabled || !record_image {
+pub fn produced_image_history(
+    enabled: bool,
+    paused: bool,
+    record_image: bool,
+    bytes: u64,
+) -> ProducedHistory {
+    if !enabled || paused || !record_image {
         ProducedHistory::SkippedDisabled
     } else if bytes > PRODUCED_IMAGE_LIMIT {
         ProducedHistory::SkippedTooLarge
     } else {
         ProducedHistory::Added
     }
+}
+
+/// History hashes decoded pixels, so a produced PNG is armed with that hash
+/// before the clipboard write.
+pub fn produced_png_hash(png: &[u8]) -> Result<String, image::ImageError> {
+    let (width, height, rgba) = decode_png(png)?;
+    Ok(hash_image(width, height, &rgba))
 }
 
 pub fn hash_image(width: u32, height: u32, rgba: &[u8]) -> String {
@@ -137,6 +169,11 @@ pub fn partition_existing_paths(paths: &[String]) -> (Vec<String>, Vec<String>) 
     (existing, missing)
 }
 
+/// Cache files that only carry an image follow the image switch, not files.
+pub fn records_opaque_cache_image(image_enabled: bool) -> bool {
+    image_enabled
+}
+
 pub fn opaque_cache_file(path: &str) -> bool {
     let name = file_name(path);
     let stem = match name.rsplit_once('.') {
@@ -186,6 +223,11 @@ pub fn macos_sensitive(types: &[String]) -> bool {
         .any(|ty| MARKERS.iter().any(|marker| ty == marker))
 }
 
+/// Sensitive copies are dropped only while the skip setting is on.
+pub fn drops_sensitive_capture(sensitive: bool, skip_sensitive: bool) -> bool {
+    sensitive && skip_sensitive
+}
+
 #[cfg(any(test, target_os = "linux"))]
 pub fn kde_secret(value: &str) -> bool {
     value.trim() == "secret"
@@ -194,6 +236,36 @@ pub fn kde_secret(value: &str) -> bool {
 #[cfg(any(test, target_os = "windows"))]
 pub fn windows_history_excluded(exclude_format_present: bool, can_include: Option<u32>) -> bool {
     exclude_format_present || can_include == Some(0)
+}
+
+/// Registered Windows formats keep their names. Predefined formats use the
+/// CF_* names, because GetClipboardFormatName does not return those.
+#[cfg(any(test, target_os = "windows"))]
+pub fn windows_clipboard_type_name(format: u32, registered: Option<&str>) -> Option<String> {
+    if let Some(name) = registered.map(str::trim).filter(|name| !name.is_empty()) {
+        return Some(name.to_string());
+    }
+    let name = match format {
+        1 => "CF_TEXT",
+        2 => "CF_BITMAP",
+        3 => "CF_METAFILEPICT",
+        4 => "CF_SYLK",
+        5 => "CF_DIF",
+        6 => "CF_TIFF",
+        7 => "CF_OEMTEXT",
+        8 => "CF_DIB",
+        9 => "CF_PALETTE",
+        10 => "CF_PENDATA",
+        11 => "CF_RIFF",
+        12 => "CF_WAVE",
+        13 => "CF_UNICODETEXT",
+        14 => "CF_ENHMETAFILE",
+        15 => "CF_HDROP",
+        16 => "CF_LOCALE",
+        17 => "CF_DIBV5",
+        _ => return None,
+    };
+    Some(name.to_string())
 }
 
 pub fn app_excluded(source: Option<&str>, excluded: &[String]) -> bool {
@@ -215,6 +287,22 @@ pub fn next_pin_key(used: &HashSet<String>) -> Option<String> {
         .chars()
         .map(|key| key.to_string())
         .find(|key| !used.contains(key))
+}
+
+/// A clipboard change spends ignore-next even when that change is not stored.
+pub fn skip_spends_ignore_next(manual: bool) -> bool {
+    !manual
+}
+
+/// Reading the current clipboard still stores only while history is recording.
+pub fn read_now_block(enabled: bool, paused: bool) -> Option<&'static str> {
+    if !enabled {
+        Some("disabled")
+    } else if paused {
+        Some("paused")
+    } else {
+        None
+    }
 }
 
 pub fn type_ignored(types: &[String], ignored: &[String]) -> bool {
@@ -526,6 +614,8 @@ mod tests {
         assert!(!opaque_cache_file(
             "/tmp/1182d8be4e0d8984fd2f07617e95f00b.pdf"
         ));
+        assert!(records_opaque_cache_image(true));
+        assert!(!records_opaque_cache_image(false));
     }
 
     #[test]
@@ -591,6 +681,10 @@ mod tests {
     fn sensitive_markers_are_exact() {
         assert!(macos_sensitive(&["org.nspasteboard.ConcealedType".into()]));
         assert!(!macos_sensitive(&["public.utf8-plain-text".into()]));
+        assert!(drops_sensitive_capture(true, true));
+        assert!(!drops_sensitive_capture(true, false));
+        assert!(!drops_sensitive_capture(false, true));
+        assert!(!drops_sensitive_capture(false, false));
         assert!(kde_secret(" secret "));
         assert!(windows_history_excluded(true, Some(1)));
         assert!(windows_history_excluded(false, Some(0)));
@@ -610,6 +704,35 @@ mod tests {
             &["public.utf8-plain-text".into()],
             &["com.agilebits.onepassword".into()]
         ));
+        let registered = windows_clipboard_type_name(0xC001, Some("com.agilebits.onepassword"));
+        assert_eq!(registered.as_deref(), Some("com.agilebits.onepassword"));
+        assert!(type_ignored(
+            &[registered.unwrap()],
+            &["com.agilebits.onepassword".into()]
+        ));
+        assert_eq!(
+            windows_clipboard_type_name(13, None).as_deref(),
+            Some("CF_UNICODETEXT")
+        );
+        assert_eq!(windows_clipboard_type_name(0xC002, Some("")), None);
+        assert!(skip_spends_ignore_next(false));
+        assert!(!skip_spends_ignore_next(true));
+        assert_eq!(read_now_block(true, false), None);
+        assert_eq!(read_now_block(true, true), Some("paused"));
+        assert_eq!(read_now_block(false, false), Some("disabled"));
+        assert_eq!(read_now_block(false, true), Some("disabled"));
+        assert_eq!(
+            preferred_clip_offer(false, true, true),
+            Some(ClipOffer::Text)
+        );
+        assert_eq!(
+            preferred_clip_offer(false, false, true),
+            Some(ClipOffer::Image)
+        );
+        assert_eq!(
+            preferred_clip_offer(true, true, true),
+            Some(ClipOffer::Files)
+        );
         let mut used = std::collections::HashSet::new();
         let first = next_pin_key(&used).unwrap();
         used.insert(first.clone());
@@ -675,6 +798,10 @@ mod tests {
         let (width, height, rgba) = decode_png(&png).unwrap();
         assert_eq!((width, height), (1, 1));
         assert_eq!(&rgba[..3], &[10, 20, 30]);
+        assert_eq!(
+            produced_png_hash(&png).unwrap(),
+            hash_image(width, height, &rgba)
+        );
         assert!(gif_still_png(b"GIF89a").is_err());
     }
 
@@ -710,19 +837,23 @@ mod tests {
         assert!(under < PRODUCED_IMAGE_LIMIT);
         assert!(over > PRODUCED_IMAGE_LIMIT);
         assert_eq!(
-            produced_image_history(true, true, under),
+            produced_image_history(true, false, true, under),
             ProducedHistory::Added
         );
         assert_eq!(
-            produced_image_history(true, true, over),
+            produced_image_history(true, false, true, over),
             ProducedHistory::SkippedTooLarge
         );
         assert_eq!(
-            produced_image_history(false, true, under),
+            produced_image_history(false, false, true, under),
             ProducedHistory::SkippedDisabled
         );
         assert_eq!(
-            produced_image_history(true, false, under),
+            produced_image_history(true, false, false, under),
+            ProducedHistory::SkippedDisabled
+        );
+        assert_eq!(
+            produced_image_history(true, true, true, under),
             ProducedHistory::SkippedDisabled
         );
     }

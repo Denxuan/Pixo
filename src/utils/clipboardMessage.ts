@@ -1,10 +1,21 @@
 import type { TFunction } from "i18next";
 import type { ClipboardRequestError } from "@/api/clipboard";
+import type { CopyResult } from "@/types/clipboard";
 
 type Translate = TFunction;
 
 export function clipboardRevealLabel(t: Translate, platform: string | null | undefined) {
   return t(platform === "macos" ? "zdx.label.clipboard.revealFinder" : "zdx.label.clipboard.reveal");
+}
+
+export function clipCopyProblem(t: Translate, result: CopyResult): string | null {
+  if (result.missing.length > 0) {
+    return t("zdx.text.clipboard.fileMissing", { count: result.missing.length });
+  }
+  if (result.pasteError) {
+    return t(result.pasteError === "permission_denied" ? "zdx.text.clipboard.pasteNeedsAccess" : "zdx.text.clipboard.pasteUnsupported");
+  }
+  return null;
 }
 
 export function clipboardErrorText(t: Translate, error: ClipboardRequestError): string {
@@ -39,6 +50,8 @@ export function clipboardErrorText(t: Translate, error: ClipboardRequestError): 
       return t("zdx.text.clipboard.error.saved_limit");
     case "disabled":
       return t("zdx.text.clipboard.error.disabled");
+    case "paused":
+      return t("zdx.text.clipboard.error.paused");
     default:
       return t("zdx.text.clipboard.error.unknown");
   }

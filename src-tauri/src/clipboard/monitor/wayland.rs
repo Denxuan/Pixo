@@ -57,6 +57,10 @@ impl WaylandBackend {
         self.kinds.set(text, image, files);
     }
 
+    pub fn set_skip_sensitive(&self, skip: bool) {
+        self.kinds.set_skip_sensitive(skip);
+    }
+
     pub fn read_now(&self) -> Result<Capture, ClipboardError> {
         let mimes = get_mime_types(ClipboardType::Regular, Seat::Unspecified).map_err(map_paste)?;
         let kinds = Arc::clone(&self.kinds);
@@ -187,30 +191,41 @@ fn read_selected(
     kinds: &KindGate,
     mut read: impl FnMut(&str) -> Result<Vec<u8>, ClipboardError>,
 ) -> Result<Capture, ClipboardError> {
+    let mut sensitive = false;
     if mimes
         .iter()
         .any(|mime| mime.eq_ignore_ascii_case(PASSWORD_MANAGER_HINT_MIME_TYPE))
     {
         let hint = read(PASSWORD_MANAGER_HINT_MIME_TYPE).unwrap_or_default();
         if kde_secret(&String::from_utf8_lossy(&hint)) {
-            return Ok(Capture {
-                payload: None,
-                sensitive: true,
-                source_app: None,
-                types: mimes.to_vec(),
-            });
+            if kinds.skip_sensitive() {
+                return Ok(Capture {
+                    payload: None,
+                    sensitive: true,
+                    source_app: None,
+                    types: mimes.to_vec(),
+                });
+            }
+            sensitive = true;
         }
     }
     let Some(mime) = choose_mime(mimes, kinds) else {
         return Ok(Capture {
             payload: None,
-            sensitive: false,
+            sensitive,
             source_app: None,
             types: mimes.to_vec(),
         });
     };
     let data = read(mime)?;
     let mut payload = payload_for_mime(mime, &data);
+    if payload.is_none() && kinds.image() {
+        if let Some(image_mime) = offered_mime(mimes, &["image/png"]) {
+            if let Ok(bytes) = read(image_mime) {
+                payload = payload_for_mime(image_mime, &bytes);
+            }
+        }
+    }
     if let Some(Payload::Text(text)) = &mut payload {
         if let Some(offered) = offered_mime(mimes, &["text/html"]) {
             if let Ok(bytes) = read(offered) {
@@ -227,7 +242,7 @@ fn read_selected(
     }
     Ok(Capture {
         payload,
-        sensitive: false,
+        sensitive,
         source_app: None,
         types: mimes.to_vec(),
     })
@@ -242,14 +257,24 @@ fn offered_mime<'a>(mimes: &'a [String], names: &[&str]) -> Option<&'a str> {
 
 fn choose_mime(mimes: &[String], kinds: &KindGate) -> Option<&'static str> {
     let mut preferred = Vec::new();
-    if kinds.files() {
-        preferred.extend(["x-special/gnome-copied-files", "text/uri-list"]);
-    }
-    if kinds.image() {
-        preferred.push("image/png");
-    }
-    if kinds.text() {
-        preferred.extend(["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"]);
+    let files = kinds.files()
+        && offered_mime(mimes, &["x-special/gnome-copied-files", "text/uri-list"]).is_some();
+    let text = kinds.text()
+        && offered_mime(
+            mimes,
+            &["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"],
+        )
+        .is_some();
+    let image = kinds.image() && offered_mime(mimes, &["image/png"]).is_some();
+    match crate::clipboard::util::preferred_clip_offer(files, text, image) {
+        Some(crate::clipboard::util::ClipOffer::Files) => {
+            preferred.extend(["x-special/gnome-copied-files", "text/uri-list"]);
+        }
+        Some(crate::clipboard::util::ClipOffer::Text) => {
+            preferred.extend(["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"]);
+        }
+        Some(crate::clipboard::util::ClipOffer::Image) => preferred.push("image/png"),
+        None => {}
     }
     preferred.into_iter().find(|candidate| {
         mimes

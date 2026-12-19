@@ -1,6 +1,7 @@
 import { clipboardGet, clipboardImage, clipboardSourceIcon } from "@/api/clipboard";
 import Kbd from "@/components/Kbd";
 import type { ClipSummary } from "@/types/clipboard";
+import { thumbCacheKey } from "@/utils/clipboardGesture";
 import { formatBytes, formatRelativeTime } from "@/utils/time";
 
 type LoadedSource = { name: string; url: string };
@@ -77,28 +78,71 @@ function kindIcon(kind: string) {
   return <FontSizeOutlined />;
 }
 
-function ClipAvatar({ id }: { id: number }) {
+const thumbCache = new Map<string, string>();
+const thumbWait = new Map<string, Promise<string>>();
+
+function loadThumb(id: number, createdAt: number): Promise<string> {
+  const key = thumbCacheKey(id, createdAt);
+  const cached = thumbCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const pending = thumbWait.get(key);
+  if (pending) return pending;
+  const next = clipboardImage(id, true).then((bytes) => {
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const url = URL.createObjectURL(new Blob([buffer], { type: "image/png" }));
+    thumbCache.set(key, url);
+    thumbWait.delete(key);
+    return url;
+  }).catch(() => {
+    thumbWait.delete(key);
+    return "";
+  });
+  thumbWait.set(key, next);
+  return next;
+}
+
+function ClipAvatar({ id, createdAt }: { id: number; createdAt: number }) {
   const { t } = useTranslation();
-  const [url, setUrl] = useState("");
+  const host = useRef<HTMLSpanElement | null>(null);
+  const cacheKey = thumbCacheKey(id, createdAt);
+  const [url, setUrl] = useState(() => thumbCache.get(cacheKey) ?? "");
+  const [visible, setVisible] = useState(() => thumbCache.has(cacheKey));
 
   useEffect(() => {
+    if (visible) return;
+    const node = host.current;
+    if (!node || typeof IntersectionObserver !== "function") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
+    }, { rootMargin: "120px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  useEffect(() => {
+    setUrl(thumbCache.get(cacheKey) ?? "");
+    setVisible(thumbCache.has(cacheKey));
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (!visible) return;
     let alive = true;
-    let objectUrl = "";
-    void clipboardImage(id, true).then((bytes) => {
-      if (!alive) return;
-      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      objectUrl = URL.createObjectURL(new Blob([buffer], { type: "image/png" }));
-      setUrl(objectUrl);
-    }).catch(() => {
-      if (alive) setUrl("");
+    void loadThumb(id, createdAt).then((next) => {
+      if (alive) setUrl(next);
     });
     return () => {
       alive = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [id]);
+  }, [cacheKey, createdAt, id, visible]);
 
-  return <KindBadge kind="image" src={url} label={t("zdx.label.clipboard.image")} />;
+  return (
+    <span ref={host} className="inline-flex">
+      <KindBadge kind="image" src={url} label={t("zdx.label.clipboard.image")} />
+    </span>
+  );
 }
 
 function KindBadge({ kind, src, label }: { kind: string; src?: string; label?: string }) {
@@ -191,7 +235,119 @@ function ClipTitle({ item }: { item: ClipSummary }) {
   );
 }
 
-export default function HistoryList({
+const ClipRow = memo(function ClipRow({
+  item,
+  active,
+  rowNumber,
+  editor,
+  onActive,
+  onSelect,
+  onCopy,
+  onPlain,
+  onPin,
+  onStick,
+  sticking,
+  onReveal,
+  revealing,
+  revealLabel,
+  onDelete,
+}: {
+  item: ClipSummary;
+  active: boolean;
+  rowNumber?: { copy: string; paste: string };
+  editor: ReactNode;
+  onActive: (id: number, pointer?: { altKey: boolean; shiftKey: boolean }) => void;
+  onSelect?: (id: number) => void;
+  onCopy: (id: number) => void;
+  onPlain?: (id: number) => void;
+  onPin: (id: number, pinned: boolean) => void;
+  onStick?: (id: number) => void;
+  sticking: boolean;
+  onReveal?: (id: number) => void;
+  revealing: boolean;
+  revealLabel?: string;
+  onDelete: (id: number) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const { token } = antdTheme.useToken();
+  const copiedAt = formatRelativeTime(item.lastCopiedAt, i18n.language);
+  const size = formatBytes(item.sizeBytes, i18n.language);
+  const copied = t("zdx.text.clipboard.copiedTimes", { count: item.copyCount });
+  return (
+    <List.Item
+      id={`clip-${item.id}`}
+      aria-selected={active}
+      onMouseDown={(event) => {
+        if (!event.altKey || fromControl(event.target)) return;
+        event.preventDefault();
+        onActive(item.id, event);
+      }}
+      onClick={(event) => {
+        if (event.altKey || fromControl(event.target)) return;
+        onActive(item.id, event);
+      }}
+      onFocus={(event) => {
+        if (!onSelect || fromControl(event.target)) return;
+        onSelect(item.id);
+      }}
+      className={active ? "group pixo-clip-active outline-none" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
+      style={{
+        display: "block",
+        background: active ? token.colorPrimary : undefined,
+        color: active ? token.colorTextLightSolid : undefined,
+        border: "none",
+        borderRadius: token.borderRadius,
+        marginBottom: 2,
+        padding: "7px 10px",
+        cursor: "pointer",
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 64px",
+      }}
+    >
+      <div className="flex items-center gap-3">
+        <div className="shrink-0">
+          {item.kind === "image" ? <ClipAvatar id={item.id} createdAt={item.createdAt} /> : <KindBadge kind={item.kind} />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            {item.pinned ? <PushpinFilled aria-hidden="true" style={{ color: token.colorWarning, fontSize: 12 }} /> : null}
+            <ClipTitle item={item} />
+          </div>
+          <div className="mt-0.5 flex min-w-0 items-center gap-2.5" style={{ color: token.colorTextTertiary, fontSize: token.fontSizeSM }}>
+            <MetaChip shrink icon={<ClockCircleOutlined />} text={copiedAt} label={copiedAt} />
+            <MetaChip text={size} label={size} />
+            <MetaChip icon={<HistoryOutlined />} text={String(item.copyCount)} label={copied} />
+            {item.formatted ? <MetaChip icon={<FontColorsOutlined />} label={t("zdx.label.clipboard.formatted")} /> : null}
+            {item.sourceApp ? <SourceApp source={item.sourceApp} /> : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className={active ? "flex items-center" : "flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"}>
+            <Button type="text" size="small" aria-label={item.pinned ? t("zdx.label.clipboard.unpin") : t("zdx.label.clipboard.pin")} aria-pressed={item.pinned} icon={item.pinned ? <PushpinFilled /> : <PushpinOutlined />} style={item.pinned ? { color: token.colorWarning } : { color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPin(item.id, !item.pinned); }} />
+            {item.kind === "image" && onStick && <Button type="text" size="small" loading={sticking} aria-label={t("zdx.label.clipboard.stick")} icon={<BorderOuterOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onStick(item.id); }} />}
+            {item.kind === "files" && onReveal && <Button type="text" size="small" loading={revealing} aria-label={revealLabel || t("zdx.label.clipboard.reveal")} icon={<FolderOpenOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onReveal(item.id); }} />}
+            {item.kind === "text" && onPlain && <Button type="text" size="small" aria-label={t("zdx.label.clipboard.pastePlain")} icon={<FontSizeOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPlain(item.id); }} />}
+            <Button type="text" size="small" aria-label={t("zdx.label.clipboard.copy")} icon={<CopyOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onCopy(item.id); }} />
+            <Button type="text" size="small" danger aria-label={t("zdx.label.clipboard.delete")} icon={<DeleteOutlined />} onClick={(event) => { event.stopPropagation(); onDelete(item.id); }} />
+          </div>
+          {item.pinKey ? <Kbd label={t("zdx.label.clipboard.pinKey", { key: item.pinKey })}>{item.pinKey.toUpperCase()}</Kbd> : null}
+          {rowNumber ? (
+            <Tooltip title={t("zdx.text.clipboard.hintRow", rowNumber)}>
+              <span className="inline-flex"><Kbd label={t("zdx.text.clipboard.hintRow", rowNumber)}>{rowNumber.copy}</Kbd></span>
+            </Tooltip>
+          ) : null}
+        </div>
+      </div>
+      {editor ? (
+        <div className="mt-2" data-row-control="true" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
+          {editor}
+        </div>
+      ) : null}
+    </List.Item>
+  );
+});
+
+export default memo(function HistoryList({
   items,
   activeId,
   onActive,
@@ -224,93 +380,33 @@ export default function HistoryList({
   numberShortcuts?: Array<{ copy: string; paste: string }>;
   labelFor?: (item: ClipSummary) => ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
-  const { token } = antdTheme.useToken();
+  const { t } = useTranslation();
 
   return (
     <List
       split={false}
       dataSource={items}
-      rowKey="id"
+      rowKey={(item) => thumbCacheKey(item.id, item.createdAt)}
       aria-label={t("zdx.label.clipboard.list")}
-      renderItem={(item) => {
-        const active = item.id === activeId;
-        const rowNumber = numberShortcuts?.[items.findIndex((entry) => entry.id === item.id)];
-        const copiedAt = formatRelativeTime(item.lastCopiedAt, i18n.language);
-        const size = formatBytes(item.sizeBytes, i18n.language);
-        const copied = t("zdx.text.clipboard.copiedTimes", { count: item.copyCount });
-        const editor = active && labelFor ? labelFor(item) : null;
-        return (
-          <List.Item
-            id={`clip-${item.id}`}
-            aria-selected={active}
-            onMouseDown={(event) => {
-              if (!event.altKey || fromControl(event.target)) return;
-              event.preventDefault();
-              onActive(item.id, event);
-            }}
-            onClick={(event) => {
-              if (event.altKey || fromControl(event.target)) return;
-              onActive(item.id, event);
-            }}
-            onFocus={(event) => {
-              if (!onSelect || fromControl(event.target)) return;
-              onSelect(item.id);
-            }}
-            className={active ? "group pixo-clip-active outline-none" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
-            style={{
-              display: "block",
-              background: active ? token.colorPrimary : undefined,
-              color: active ? token.colorTextLightSolid : undefined,
-              border: "none",
-              borderRadius: token.borderRadius,
-              marginBottom: 2,
-              padding: "7px 10px",
-              cursor: "pointer",
-            }}
-          >
-            <div className="flex items-center gap-3">
-              <div className="shrink-0">
-                {item.kind === "image" ? <ClipAvatar id={item.id} /> : <KindBadge kind={item.kind} />}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  {item.pinned ? <PushpinFilled aria-hidden="true" style={{ color: token.colorWarning, fontSize: 12 }} /> : null}
-                  <ClipTitle item={item} />
-                </div>
-                <div className="mt-0.5 flex min-w-0 items-center gap-2.5" style={{ color: token.colorTextTertiary, fontSize: token.fontSizeSM }}>
-                  <MetaChip shrink icon={<ClockCircleOutlined />} text={copiedAt} label={copiedAt} />
-                  <MetaChip text={size} label={size} />
-                  <MetaChip icon={<HistoryOutlined />} text={String(item.copyCount)} label={copied} />
-                  {item.formatted ? <MetaChip icon={<FontColorsOutlined />} label={t("zdx.label.clipboard.formatted")} /> : null}
-                  {item.sourceApp ? <SourceApp source={item.sourceApp} /> : null}
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <div className={active ? "flex items-center" : "flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"}>
-                  <Button type="text" size="small" aria-label={item.pinned ? t("zdx.label.clipboard.unpin") : t("zdx.label.clipboard.pin")} aria-pressed={item.pinned} icon={item.pinned ? <PushpinFilled /> : <PushpinOutlined />} style={item.pinned ? { color: token.colorWarning } : { color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPin(item.id, !item.pinned); }} />
-                  {item.kind === "image" && onStick && <Button type="text" size="small" loading={stickingId === item.id} aria-label={t("zdx.label.clipboard.stick")} icon={<BorderOuterOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onStick(item.id); }} />}
-                  {item.kind === "files" && onReveal && <Button type="text" size="small" loading={revealingId === item.id} aria-label={revealLabel || t("zdx.label.clipboard.reveal")} icon={<FolderOpenOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onReveal(item.id); }} />}
-                  {item.kind === "text" && onPlain && <Button type="text" size="small" aria-label={t("zdx.label.clipboard.pastePlain")} icon={<FontSizeOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPlain(item.id); }} />}
-                  <Button type="text" size="small" aria-label={t("zdx.label.clipboard.copy")} icon={<CopyOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onCopy(item.id); }} />
-                  <Button type="text" size="small" danger aria-label={t("zdx.label.clipboard.delete")} icon={<DeleteOutlined />} onClick={(event) => { event.stopPropagation(); onDelete(item.id); }} />
-                </div>
-                {item.pinKey ? <Kbd label={t("zdx.label.clipboard.pinKey", { key: item.pinKey })}>{item.pinKey.toUpperCase()}</Kbd> : null}
-                {rowNumber ? (
-                  <Tooltip title={t("zdx.text.clipboard.hintRow", rowNumber)}>
-                    <span className="inline-flex"><Kbd label={t("zdx.text.clipboard.hintRow", rowNumber)}>{rowNumber.copy}</Kbd></span>
-                  </Tooltip>
-                ) : null}
-              </div>
-            </div>
-            {editor ? (
-              <div className="mt-2" data-row-control="true" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
-                {editor}
-              </div>
-            ) : null}
-          </List.Item>
-        );
-      }}
+      renderItem={(item, index) => (
+        <ClipRow
+          item={item}
+          active={item.id === activeId}
+          rowNumber={numberShortcuts?.[index]}
+          editor={item.id === activeId && labelFor ? labelFor(item) : null}
+          onActive={onActive}
+          onSelect={onSelect}
+          onCopy={onCopy}
+          onPlain={onPlain}
+          onPin={onPin}
+          onStick={onStick}
+          sticking={stickingId === item.id}
+          onReveal={onReveal}
+          revealing={revealingId === item.id}
+          revealLabel={revealLabel}
+          onDelete={onDelete}
+        />
+      )}
     />
   );
-}
+});

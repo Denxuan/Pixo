@@ -14,6 +14,7 @@ pub struct KindGate {
     text: AtomicBool,
     image: AtomicBool,
     files: AtomicBool,
+    skip_sensitive: AtomicBool,
 }
 
 impl KindGate {
@@ -22,6 +23,7 @@ impl KindGate {
             text: AtomicBool::new(true),
             image: AtomicBool::new(true),
             files: AtomicBool::new(true),
+            skip_sensitive: AtomicBool::new(true),
         }
     }
 
@@ -29,6 +31,10 @@ impl KindGate {
         self.text.store(text, Ordering::SeqCst);
         self.image.store(image, Ordering::SeqCst);
         self.files.store(files, Ordering::SeqCst);
+    }
+
+    pub fn set_skip_sensitive(&self, skip: bool) {
+        self.skip_sensitive.store(skip, Ordering::SeqCst);
     }
 
     pub fn text(&self) -> bool {
@@ -42,6 +48,10 @@ impl KindGate {
     pub fn files(&self) -> bool {
         self.files.load(Ordering::SeqCst)
     }
+
+    pub fn skip_sensitive(&self) -> bool {
+        self.skip_sensitive.load(Ordering::SeqCst)
+    }
 }
 
 pub trait Platform: Send + Sync {
@@ -49,6 +59,9 @@ pub trait Platform: Send + Sync {
     fn set_recording(&self, recording: bool);
     fn set_kinds(&self, text: bool, image: bool, files: bool) {
         let _ = (text, image, files);
+    }
+    fn set_skip_sensitive(&self, skip: bool) {
+        let _ = skip;
     }
     fn read_now(&self) -> Result<Capture, ClipboardError>;
     fn write_text(&self, text: &RichText) -> Result<(), ClipboardError>;

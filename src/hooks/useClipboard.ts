@@ -15,6 +15,7 @@ import {
   type ClipboardRequestError,
 } from "@/api/clipboard";
 import type { ClipFilter, ClipSummary, ClipboardSettings, ClipboardSettingsUpdate, ClipboardStatus, CopyResult } from "@/types/clipboard";
+import { CLIP_LIST_PAGE_SIZE, QUIET_COPY_MS, quietCopySuppressed } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
 
 function promoteClip(items: ClipSummary[], id: number): ClipSummary[] {
@@ -59,7 +60,7 @@ export function useClipboardHistory() {
     setDebouncedQuery("");
   }, []);
   const suppressChangedUntil = useRef(0);
-  const quietCopies = useRef(new Set<number>());
+  const quietCopies = useRef(new Map<number, number>());
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const pendingDeleteRef = useRef<number | null>(null);
   const undoDeleteRef = useRef<{ item: ClipSummary; index: number } | null>(null);
@@ -86,7 +87,7 @@ export function useClipboardHistory() {
         kind: selected.kind,
         pinnedOnly: selected.pinnedOnly,
         cursor,
-        limit: settings?.maxItems && settings.maxItems > 0 ? settings.maxItems : 200,
+        limit: CLIP_LIST_PAGE_SIZE,
       });
       if (token !== request.current) return;
       const hidden = pendingDeleteRef.current;
@@ -101,7 +102,7 @@ export function useClipboardHistory() {
     } finally {
       if (token === request.current) setLoading(false);
     }
-  }, [debouncedQuery, filter, settings?.maxItems]);
+  }, [debouncedQuery, filter]);
 
   loadRef.current = load;
 
@@ -142,7 +143,7 @@ export function useClipboardHistory() {
     void listen<{ id?: number }>("clipboard://changed", (event) => {
       if (Date.now() < suppressChangedUntil.current) return;
       const id = event.payload?.id;
-      if (id != null && quietCopies.current.has(id)) return;
+      if (id != null && quietCopySuppressed(quietCopies.current, id, Date.now())) return;
       if (id != null) setItems((current) => promoteClip(current, id));
       void loadRef.current();
     }).then((stop) => {
@@ -196,7 +197,7 @@ export function useClipboardHistory() {
     }),
     copyItem: (id: number, options?: { plain?: boolean; paste?: boolean; reorder?: boolean }) => run(async () => {
       const result = await clipboardCopy(id, options);
-      if (options?.reorder === false) quietCopies.current.add(id);
+      if (options?.reorder === false) quietCopies.current.set(id, Date.now() + QUIET_COPY_MS);
       else {
         quietCopies.current.delete(id);
         setItems((current) => promoteClip(current, id));

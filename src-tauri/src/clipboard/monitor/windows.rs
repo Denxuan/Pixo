@@ -5,9 +5,9 @@ use std::thread::{self, JoinHandle};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::DataExchange::{
-    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
-    GetClipboardOwner, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
-    RemoveClipboardFormatListener, SetClipboardData,
+    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, EnumClipboardFormats,
+    GetClipboardData, GetClipboardFormatNameW, GetClipboardOwner, IsClipboardFormatAvailable,
+    OpenClipboard, RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
@@ -27,7 +27,10 @@ use crate::clipboard::error::ClipboardError;
 use crate::clipboard::io;
 use crate::clipboard::model::{Capture, InstalledApp, Payload, PlatformCaps, RichText, SourceMark};
 use crate::clipboard::rich::html_from_windows;
-use crate::clipboard::util::{decode_dib, windows_history_excluded};
+use crate::clipboard::util::{
+    ClipOffer, decode_dib, preferred_clip_offer, windows_clipboard_type_name,
+    windows_history_excluded,
+};
 
 const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
@@ -100,6 +103,10 @@ impl Platform for WindowsPlatform {
 
     fn set_kinds(&self, text: bool, image: bool, files: bool) {
         state().kinds.set(text, image, files);
+    }
+
+    fn set_skip_sensitive(&self, skip: bool) {
+        state().kinds.set_skip_sensitive(skip);
     }
 
     fn read_now(&self) -> Result<Capture, ClipboardError> {
@@ -242,12 +249,14 @@ fn read_open_clipboard() -> Result<Capture, ClipboardError> {
             None
         };
         let source_app = clipboard_owner();
-        if windows_history_excluded(exclude_present, include_value) {
+        let sensitive = windows_history_excluded(exclude_present, include_value);
+        let types = clipboard_types();
+        if sensitive && state().kinds.skip_sensitive() {
             return Ok(Capture {
                 payload: None,
                 sensitive: true,
                 source_app,
-                types: Vec::new(),
+                types,
             });
         }
         let allow_files = state().kinds.files();
@@ -258,44 +267,71 @@ fn read_open_clipboard() -> Result<Capture, ClipboardError> {
             if !files.is_empty() {
                 return Ok(Capture {
                     payload: Some(Payload::Files(files)),
-                    sensitive: false,
+                    sensitive,
                     source_app,
-                    types: Vec::new(),
+                    types,
                 });
             }
         }
-        if allow_image {
-            if let Some(image) = read_image()? {
-                return Ok(Capture {
-                    payload: Some(image),
-                    sensitive: false,
-                    source_app,
-                    types: Vec::new(),
-                });
-            }
-        }
-        if allow_text {
+        let text = if allow_text {
             let plain = read_text()?.unwrap_or_default();
             let html =
                 read_registered(w!("HTML Format"))?.and_then(|bytes| html_from_windows(&bytes));
             let rtf = read_registered(w!("Rich Text Format"))?;
             let text = RichText { plain, html, rtf };
-            if !text.plain.is_empty() || text.formatted() {
+            (!text.plain.is_empty() || text.formatted()).then_some(text)
+        } else {
+            None
+        };
+        if preferred_clip_offer(false, text.is_some(), false) == Some(ClipOffer::Text) {
+            return Ok(Capture {
+                payload: text.map(Payload::Text),
+                sensitive,
+                source_app,
+                types,
+            });
+        }
+        if allow_image {
+            if let Some(image) = read_image()? {
                 return Ok(Capture {
-                    payload: Some(Payload::Text(text)),
-                    sensitive: false,
+                    payload: Some(image),
+                    sensitive,
                     source_app,
-                    types: Vec::new(),
+                    types,
                 });
             }
         }
         Ok(Capture {
             payload: None,
-            sensitive: false,
+            sensitive,
             source_app,
-            types: Vec::new(),
+            types,
         })
     }
+}
+
+unsafe fn clipboard_types() -> Vec<String> {
+    let mut types = Vec::new();
+    let mut format = 0u32;
+    loop {
+        format = EnumClipboardFormats(format);
+        if format == 0 {
+            break;
+        }
+        let mut buffer = [0u16; 256];
+        let written = GetClipboardFormatNameW(format, &mut buffer);
+        let registered = (written > 0).then(|| {
+            let end = (written as usize).min(buffer.len());
+            utf16_text(&buffer[..end])
+        });
+        if let Some(name) = windows_clipboard_type_name(format, registered.as_deref()) {
+            types.push(name);
+        }
+        if types.len() >= 100 {
+            break;
+        }
+    }
+    types
 }
 
 unsafe fn read_dword(format: u32) -> Option<u32> {

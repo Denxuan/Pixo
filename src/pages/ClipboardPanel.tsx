@@ -1,16 +1,15 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { ClipboardRequestError, clipboardReveal, clipboardSetLabel, dismissClipboardPanel } from "@/api/clipboard";
-import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
+import { ClipboardRequestError, dismissClipboardPanel } from "@/api/clipboard";
 import { ClearHistoryButton, ClipboardUseHints, confirmClipboardClear } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
 import NoticeBar from "@/components/NoticeBar";
+import { useClipItemActions } from "@/hooks/useClipItemActions";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
-import { clipboardErrorText, clipboardRevealLabel } from "@/utils/clipboardMessage";
-import { clipboardArrowAction, clipGesture, isTextEditingTarget } from "@/utils/clipboardGesture";
+import { clipCopyProblem, clipboardErrorText, clipboardRevealLabel } from "@/utils/clipboardMessage";
+import { clipboardArrowAction, clipGesture, isTextEditingTarget, panelFieldAllowsShortcut, panelHelpKey, pasteAlreadyClosedPanel, takeArrowMove } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
-import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { DEFAULT_DELETE_SHORTCUT, DEFAULT_PIN_SHORTCUT, eventMatchesShortcut, formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
 function focusSearch(force = false) {
@@ -30,13 +29,12 @@ export default function ClipboardPanel() {
   const history = useClipboardHistory();
   const [index, setIndex] = useState(0);
   const [message, setMessage] = useState("");
-  const [stickingId, setStickingId] = useState<number | null>(null);
-  const [revealingId, setRevealingId] = useState<number | null>(null);
   const [messageTone, setMessageTone] = useState<"success" | "warning">("success");
   const [clearOpen, setClearOpen] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
   const copyTimer = useRef(0);
   const copySeq = useRef(0);
+  const panelSession = useRef(0);
   const selectedId = useRef<number | null>(null);
   const pendingClose = useRef<number | null>(null);
   const titleFocus = useRef<(() => void) | null>(null);
@@ -45,14 +43,32 @@ export default function ClipboardPanel() {
   const clearOpenRef = useRef(false);
   const composingRef = useRef(false);
   const moveRef = useRef<(delta: number) => void>(() => {});
-  const lastMove = useRef(0);
-  const sawDomArrow = useRef(0);
+  const arrowDelivery = useRef({ source: null as "dom" | "native" | null, at: 0 });
   const indexRef = useRef(0);
   const itemsRef = useRef(history.items);
+  const copyOnSelectRef = useRef(true);
+  const listScroll = useRef<HTMLDivElement | null>(null);
+  const chooseRef = useRef<(id: number, pointer?: { altKey: boolean; shiftKey: boolean }) => void>(() => {});
+  const selectOnlyRef = useRef<(id: number) => void>(() => {});
+  const copyRowRef = useRef<(id: number) => void>(() => {});
+  const plainRowRef = useRef<(id: number) => void>(() => {});
+  const pinRowRef = useRef<(id: number, pinned: boolean) => void>(() => {});
+  const stickRowRef = useRef<(id: number) => void>(() => {});
+  const revealRowRef = useRef<(id: number) => void>(() => {});
+  const deleteRowRef = useRef<(id: number) => void>(() => {});
+  const onActive = useCallback((id: number, pointer?: { altKey: boolean; shiftKey: boolean }) => chooseRef.current(id, pointer), []);
+  const onSelect = useCallback((id: number) => selectOnlyRef.current(id), []);
+  const onCopy = useCallback((id: number) => copyRowRef.current(id), []);
+  const onPlain = useCallback((id: number) => plainRowRef.current(id), []);
+  const onPin = useCallback((id: number, pinned: boolean) => pinRowRef.current(id, pinned), []);
+  const onStick = useCallback((id: number) => stickRowRef.current(id), []);
+  const onReveal = useCallback((id: number) => revealRowRef.current(id), []);
+  const onDelete = useCallback((id: number) => deleteRowRef.current(id), []);
   indexRef.current = index;
   itemsRef.current = history.items;
   clearOpenRef.current = clearOpen;
   const copyOnSelect = history.settings?.copyOnSelect !== false;
+  copyOnSelectRef.current = copyOnSelect;
   const pasteAutomatically = history.settings?.pasteAutomatically !== false;
   const macos = isApplePlatform();
   const pinShortcut = history.settings?.pinShortcut || DEFAULT_PIN_SHORTCUT;
@@ -64,16 +80,19 @@ export default function ClipboardPanel() {
     command: macos ? "⌘" : "Ctrl",
   };
   const plainShortcut = formatShortcut("Alt+Shift+Enter", macos);
-  const panelHelpKey = pasteAutomatically ? "zdx.text.clipboard.panelHelpPaste" : copyOnSelect ? "zdx.text.clipboard.panelHelpSelect" : "zdx.text.clipboard.panelHelp";
-  const panelHelp = t(panelHelpKey, { ...shortcutHelp, plain: plainShortcut });
-  const numberShortcuts = Array.from({ length: 9 }, (_, position) => {
+  const panelHelp = t(panelHelpKey(pasteAutomatically, copyOnSelect), { ...shortcutHelp, plain: plainShortcut });
+  const numberShortcuts = useMemo(() => Array.from({ length: 9 }, (_, position) => {
     const number = String(position + 1);
     return {
       copy: formatShortcut(`CommandOrControl+${number}`, macos),
       paste: formatShortcut(`Alt+${number}`, macos),
     };
-  });
+  }), [macos]);
   const active = history.items[index];
+  const actions = useClipItemActions((tone, text) => {
+    setMessageTone(tone);
+    setMessage(text);
+  }, history.reload);
 
   useEffect(() => {
     void history.loadSettings();
@@ -94,10 +113,16 @@ export default function ClipboardPanel() {
   useEffect(() => {
     let focusTimer = 0;
     const onShown = () => {
+      panelSession.current += 1;
+      copySeq.current += 1;
+      window.clearTimeout(copyTimer.current);
+      arrowDelivery.current = { source: null, at: 0 };
       history.clearQuery();
       history.setFilter("all");
       selectedId.current = null;
+      indexRef.current = 0;
       setIndex(0);
+      listScroll.current?.scrollTo({ top: 0 });
       setMessage("");
       setMessageTone("success");
       const focus = () => focusSearch(true);
@@ -139,14 +164,14 @@ export default function ClipboardPanel() {
       if (clipboardArrowAction(event.target, { composing: event.isComposing || composingRef.current, dialogOpen: clearOpenRef.current }) === "ignore") return;
       event.preventDefault();
       event.stopPropagation();
-      sawDomArrow.current = performance.now();
+      if (!takeArrowMove("dom", arrowDelivery.current, performance.now())) return;
       moveRef.current(delta);
     };
     const onMove = (event: Event) => {
       const delta = (event as CustomEvent<number>).detail;
       if (delta !== 1 && delta !== -1) return;
-      if (performance.now() - sawDomArrow.current < 100) return;
       if (clipboardArrowAction(document.activeElement, { composing: composingRef.current, dialogOpen: clearOpenRef.current }) === "ignore") return;
+      if (!takeArrowMove("native", arrowDelivery.current, performance.now())) return;
       moveRef.current(delta);
     };
     window.addEventListener("compositionstart", onCompositionStart);
@@ -186,17 +211,27 @@ export default function ClipboardPanel() {
         dismissClipboardPanel();
       }, 200);
     };
+    const onShown = () => {
+      window.clearTimeout(hideTimer);
+      window.clearTimeout(armTimer);
+      armed = false;
+      armTimer = window.setTimeout(() => {
+        armed = document.hasFocus();
+      }, 600);
+    };
     if (!isDesktop()) return;
     const unlisten = getCurrentWindow().onFocusChanged(({ payload }) => {
       if (payload) onFocus();
     });
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("clipboard-panel-shown", onShown);
     if (document.hasFocus()) onFocus();
     return () => {
       void unlisten.then((stop) => stop());
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("clipboard-panel-shown", onShown);
       window.clearTimeout(hideTimer);
       window.clearTimeout(armTimer);
     };
@@ -236,46 +271,24 @@ export default function ClipboardPanel() {
 
   async function useItem(id: number, mode: "copy" | "paste" | "plain", dismiss: boolean) {
     const seq = ++copySeq.current;
+    const session = panelSession.current;
     try {
       history.suppressChanged();
       const result = await history.copyItem(id, { plain: mode === "plain", paste: mode !== "copy", reorder: dismiss });
-      if (seq !== copySeq.current) return;
-      if (result.missing.length > 0) {
+      if (seq !== copySeq.current || session !== panelSession.current) return;
+      const problem = clipCopyProblem(t, result);
+      if (problem) {
         pendingClose.current = null;
         setMessageTone("warning");
-        setMessage(t("zdx.text.clipboard.fileMissing", { count: result.missing.length }));
+        setMessage(problem);
         return;
       }
-      if (result.pasteError) {
-        pendingClose.current = null;
-        setMessageTone("warning");
-        setMessage(t(result.pasteError === "permission_denied" ? "zdx.text.clipboard.pasteNeedsAccess" : "zdx.text.clipboard.pasteUnsupported"));
-        return;
-      }
-      if (dismiss) dismissClipboardPanel();
+      if (dismiss && !pasteAlreadyClosedPanel(mode)) dismissClipboardPanel();
     } catch (error) {
-      if (seq !== copySeq.current) return;
+      if (seq !== copySeq.current || session !== panelSession.current) return;
       pendingClose.current = null;
       setMessageTone("warning");
       if (error instanceof ClipboardRequestError) setMessage(clipboardErrorText(t, error));
-    }
-  }
-
-  async function reveal(id: number) {
-    if (revealingId !== null) return;
-    setRevealingId(id);
-    setMessage("");
-    try {
-      const result = await clipboardReveal(id);
-      if (result.missing.length > 0) {
-        setMessageTone("warning");
-        setMessage(t("zdx.text.clipboard.revealMissing", { count: result.missing.length }));
-      }
-    } catch (error) {
-      setMessageTone("warning");
-      setMessage(error instanceof ClipboardRequestError ? clipboardErrorText(t, error) : t("zdx.text.clipboard.error.unknown"));
-    } finally {
-      setRevealingId(null);
     }
   }
 
@@ -303,20 +316,51 @@ export default function ClipboardPanel() {
     void useItem(id, gesture, true);
   }
 
+  function queueCopy(id: number) {
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => void useItem(id, "copy", false), 120);
+  }
+
   function move(delta: number) {
-    const now = performance.now();
-    if (now - lastMove.current < 8) return;
     const current = indexRef.current;
     const items = itemsRef.current;
+    if (delta > 0 && current >= items.length - 1 && history.nextCursor) {
+      void history.loadMore();
+      return;
+    }
     const next = Math.min(Math.max(current + delta, 0), Math.max(items.length - 1, 0));
     const item = items[next];
     if (!item || next === current) return;
-    lastMove.current = now;
     indexRef.current = next;
     selectedId.current = item.id;
     setIndex(next);
+    if (copyOnSelectRef.current) queueCopy(item.id);
   }
   moveRef.current = move;
+  chooseRef.current = choose;
+  selectOnlyRef.current = selectOnly;
+  copyRowRef.current = (id) => {
+    window.clearTimeout(copyTimer.current);
+    void useItem(id, "copy", true);
+  };
+  plainRowRef.current = (id) => {
+    window.clearTimeout(copyTimer.current);
+    void useItem(id, "plain", true);
+  };
+  pinRowRef.current = (id, pinned) => {
+    if (pinned && active?.id === id) focusTitle.current = true;
+    void history.pinItem(id, pinned);
+  };
+  stickRowRef.current = (id) => {
+    setMessage("");
+    void actions.stick(id);
+  };
+  revealRowRef.current = (id) => {
+    window.clearTimeout(copyTimer.current);
+    setMessage("");
+    void actions.reveal(id);
+  };
+  deleteRowRef.current = (id) => void history.deleteItem(id);
 
   function askClear(all: boolean) {
     window.clearTimeout(copyTimer.current);
@@ -330,18 +374,8 @@ export default function ClipboardPanel() {
   }
 
   async function saveLabel() {
-    if (!active?.pinned) return;
-    const next = labelDraft.trim();
-    if (next === (active.label ?? "")) return;
-    try {
-      await clipboardSetLabel(active.id, next);
-      await history.reload();
-    } catch (error) {
-      if (error instanceof ClipboardRequestError) {
-        setMessageTone("warning");
-        setMessage(clipboardErrorText(t, error));
-      }
-    }
+    if (!active) return;
+    await actions.saveLabel(active.id, active.pinned, active.label, labelDraft);
   }
 
   async function pinActive(pinned: boolean) {
@@ -353,20 +387,23 @@ export default function ClipboardPanel() {
   function onKeyDown(event: React.KeyboardEvent) {
     if (clearOpen || event.nativeEvent.isComposing) return;
     if (isTextEditingTarget(event.target)) {
-      const pinTitle = event.target instanceof Element && event.target.closest("#clipboard-pin-title");
-      if (pinTitle) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          if (pinTitle instanceof HTMLElement) pinTitle.blur();
-        }
+      const pinTitle = Boolean(event.target instanceof Element && event.target.closest("#clipboard-pin-title"));
+      if (pinTitle && event.key === "Escape") {
+        event.preventDefault();
+        const field = event.target instanceof Element ? event.target.closest("#clipboard-pin-title") : null;
+        if (field instanceof HTMLElement) field.blur();
         return;
       }
-      const digit = /^Digit([1-9])$/.exec(event.code) ?? /^Numpad([1-9])$/.exec(event.code);
-      const position = digit ? Number(digit[1]) - 1 : null;
-      const chord = position !== null && (((event.metaKey || event.ctrlKey) && !event.altKey) || (event.altKey && !event.metaKey && !event.ctrlKey));
-      const clearChord = event.key === "Backspace" && event.altKey && (event.metaKey || event.ctrlKey);
-      const navigate = event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === "Escape";
-      if (!navigate && !chord && !clearChord) return;
+      if (!panelFieldAllowsShortcut({
+        pinTitle,
+        query: history.query,
+        key: event.key,
+        code: event.code,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        repeat: event.repeat,
+      })) return;
     }
     if (event.key !== "Escape" && event.target instanceof Element && event.target.closest(".ant-select-open, .ant-select-dropdown")) return;
     const digit = /^Digit([1-9])$/.exec(event.code) ?? /^Numpad([1-9])$/.exec(event.code);
@@ -374,12 +411,8 @@ export default function ClipboardPanel() {
     if (event.key === "Escape") {
       event.preventDefault();
       dismissClipboardPanel();
-    } else if (event.key === "ArrowDown") {
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      move(1);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      move(-1);
     } else if (event.key === "Backspace" && event.altKey && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       askClear(event.shiftKey);
@@ -399,7 +432,8 @@ export default function ClipboardPanel() {
       if (event.target instanceof Element && event.target.closest("button")) return;
       event.preventDefault();
       window.clearTimeout(copyTimer.current);
-      if (active) choose(active.id, { altKey: event.altKey, shiftKey: event.shiftKey });
+      const item = itemsRef.current[indexRef.current];
+      if (item) choose(item.id, { altKey: event.altKey, shiftKey: event.shiftKey });
     } else if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && history.query.length === 0 && event.key.length === 1) {
       const item = history.items.find((entry) => entry.pinKey === event.key.toLowerCase());
       if (!item) return;
@@ -459,45 +493,23 @@ export default function ClipboardPanel() {
         />
       </div>
       <div className="relative min-h-0 flex-1">
-        <div className="absolute inset-0 overflow-auto px-3 py-3">
+        <div ref={listScroll} className="absolute inset-0 overflow-auto px-3 py-3">
           {history.items.length === 0 && <Empty className="py-10" image={Empty.PRESENTED_IMAGE_SIMPLE} description={history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty")} />}
           {history.items.length > 0 && (
             <HistoryList
               items={history.items}
               activeId={active?.id ?? null}
-              onActive={choose}
-              onSelect={selectOnly}
-              onCopy={(id) => {
-                window.clearTimeout(copyTimer.current);
-                void useItem(id, "copy", true);
-              }}
-              onPlain={(id) => {
-                window.clearTimeout(copyTimer.current);
-                void useItem(id, "plain", true);
-              }}
-              onPin={(id, pinned) => {
-                if (pinned && active?.id === id) focusTitle.current = true;
-                void history.pinItem(id, pinned);
-              }}
-              onStick={(id) => {
-                setStickingId(id);
-                setMessage("");
-                void screenshotPinClipboard(id).then(() => {
-                  setMessageTone("success");
-                  setMessage(t("zdx.text.clipboard.stuck"));
-                }).catch((error: unknown) => {
-                  setMessageTone("warning");
-                  setMessage(error instanceof ScreenshotRequestError ? screenshotErrorText(t, error) : t("zdx.text.screenshot.error.unknown"));
-                }).finally(() => setStickingId(null));
-              }}
-              stickingId={stickingId}
-              onReveal={(id) => {
-                window.clearTimeout(copyTimer.current);
-                void reveal(id);
-              }}
-              revealingId={revealingId}
+              onActive={onActive}
+              onSelect={onSelect}
+              onCopy={onCopy}
+              onPlain={onPlain}
+              onPin={onPin}
+              onStick={onStick}
+              stickingId={actions.stickingId}
+              onReveal={onReveal}
+              revealingId={actions.revealingId}
               revealLabel={clipboardRevealLabel(t, history.status?.platform)}
-              onDelete={(id) => void history.deleteItem(id)}
+              onDelete={onDelete}
               numberShortcuts={numberShortcuts}
               labelFor={(item) => item.pinned && item.id === active?.id ? (
                 <Input
@@ -506,6 +518,7 @@ export default function ClipboardPanel() {
                   aria-label={t("zdx.label.clipboard.pinTitle")}
                   placeholder={t("zdx.placeholder.clipboard.pinTitle")}
                   value={labelDraft}
+                  onChange={(event) => setLabelDraft(event.target.value)}
                   ref={(node) => {
                     titleFocus.current = () => node?.focus();
                   }}
@@ -518,6 +531,11 @@ export default function ClipboardPanel() {
                 />
               ) : null}
             />
+          )}
+          {history.nextCursor && (
+            <Flex justify="center" className="py-2">
+              <Button type="text" onClick={() => void history.loadMore()}>{t("zdx.label.clipboard.loadMore")}</Button>
+            </Flex>
           )}
         </div>
         {(message || history.pendingDeleteId != null) && (

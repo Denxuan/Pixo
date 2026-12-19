@@ -3,6 +3,8 @@ pub(crate) mod commands;
 mod desktop;
 mod error;
 mod io;
+#[cfg(target_os = "macos")]
+pub(crate) mod macos_panel;
 mod model;
 mod monitor;
 pub(crate) mod paste;

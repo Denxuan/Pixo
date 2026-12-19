@@ -1,5 +1,4 @@
-import { ClipboardRequestError, clipboardReveal, clipboardSaveText, clipboardSetEnabled, clipboardSetLabel } from "@/api/clipboard";
-import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
+import { ClipboardRequestError, clipboardSaveText, clipboardSetEnabled } from "@/api/clipboard";
 import { confirmClipboardClear, ClipboardUseHints } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
 import NoticeBar from "@/components/NoticeBar";
@@ -7,12 +6,12 @@ import Page from "@/components/Page";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import { StatusDot } from "@/components/ToolState";
 import ClipboardSettingsPage from "@/pages/ClipboardSettings";
+import { useClipItemActions } from "@/hooks/useClipItemActions";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
-import { clipboardErrorText, clipboardReasonText, clipboardRevealLabel, clipboardStatusText } from "@/utils/clipboardMessage";
-import { clipGesture, isTextEditingTarget, type ClipGesture } from "@/utils/clipboardGesture";
+import { clipCopyProblem, clipboardErrorText, clipboardReasonText, clipboardRevealLabel, clipboardStatusText } from "@/utils/clipboardMessage";
+import { isTextEditingTarget, pageClipGesture, pageFieldAllowsShortcut, type ClipGesture } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
-import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { DEFAULT_DELETE_SHORTCUT, DEFAULT_PIN_SHORTCUT, eventMatchesShortcut } from "@/utils/shortcut";
 import { confirmToolChange } from "@/utils/toolToggle";
 
@@ -24,8 +23,6 @@ export default function ClipboardPage() {
   const [activeId, setActiveId] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState<"success" | "warning">("success");
-  const [stickingId, setStickingId] = useState<number | null>(null);
-  const [revealingId, setRevealingId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const askedEnable = useRef(false);
   const [labelDraft, setLabelDraft] = useState("");
@@ -36,6 +33,10 @@ export default function ClipboardPage() {
   const [saving, setSaving] = useState(false);
   const desktop = isDesktop();
   const active = history.items.find((item) => item.id === activeId) ?? null;
+  const actions = useClipItemActions((tone, text) => {
+    setNoticeTone(tone);
+    setNotice(text);
+  }, history.reload);
 
   useEffect(() => {
     const state = location.state as { enable?: boolean; openSettings?: boolean } | null;
@@ -67,35 +68,21 @@ export default function ClipboardPage() {
   }, [history.items, activeId]);
 
   async function saveLabel() {
-    if (!active?.pinned) return;
-    const next = labelDraft.trim();
-    if (next === (active.label ?? "")) return;
-    try {
-      await clipboardSetLabel(active.id, next);
-      await history.reload();
-    } catch (error) {
-      if (error instanceof ClipboardRequestError) {
-        setNoticeTone("warning");
-        setNotice(clipboardErrorText(t, error));
-      }
-    }
+    if (!active) return;
+    await actions.saveLabel(active.id, active.pinned, active.label, labelDraft);
   }
 
   async function applyClip(id: number, gesture: ClipGesture) {
     try {
-      const result = await history.copyItem(id, { plain: gesture === "plain", paste: gesture !== "copy" });
-      if (result.missing.length > 0) {
+      const result = await history.copyItem(id, { plain: gesture === "plain", paste: false });
+      const problem = clipCopyProblem(t, result);
+      if (problem) {
         setNoticeTone("warning");
-        setNotice(t("zdx.text.clipboard.fileMissing", { count: result.missing.length }));
-        return;
-      }
-      if (result.pasteError) {
-        setNoticeTone("warning");
-        setNotice(t(result.pasteError === "permission_denied" ? "zdx.text.clipboard.pasteNeedsAccess" : "zdx.text.clipboard.pasteUnsupported"));
+        setNotice(problem);
         return;
       }
       setNoticeTone("success");
-      setNotice(t(gesture === "copy" ? "zdx.text.clipboard.copied" : "zdx.text.clipboard.pasted"));
+      setNotice(t("zdx.text.clipboard.copied"));
     } catch (error) {
       if (error instanceof ClipboardRequestError) {
         setNoticeTone("warning");
@@ -106,55 +93,27 @@ export default function ClipboardPage() {
 
   function choose(id: number, pointer?: { altKey: boolean; shiftKey: boolean }) {
     setActiveId(id);
-    void applyClip(id, clipGesture(pasteAutomatically, pointer));
-  }
-
-  async function reveal(id: number) {
-    if (revealingId !== null) return;
-    setRevealingId(id);
-    setNotice("");
-    try {
-      const result = await clipboardReveal(id);
-      if (result.missing.length > 0) {
-        setNoticeTone("warning");
-        setNotice(t("zdx.text.clipboard.revealMissing", { count: result.missing.length }));
-      }
-    } catch (error) {
-      setNoticeTone("warning");
-      setNotice(error instanceof ClipboardRequestError ? clipboardErrorText(t, error) : t("zdx.text.clipboard.error.unknown"));
-    } finally {
-      setRevealingId(null);
-    }
-  }
-
-  async function stick(id: number) {
-    if (stickingId !== null) return;
-    setStickingId(id);
-    setNotice("");
-    try {
-      await screenshotPinClipboard(id);
-      setNoticeTone("success");
-      setNotice(t("zdx.text.clipboard.stuck"));
-    } catch (error) {
-      setNoticeTone("warning");
-      setNotice(error instanceof ScreenshotRequestError ? screenshotErrorText(t, error) : t("zdx.text.screenshot.error.unknown"));
-    } finally {
-      setStickingId(null);
-    }
+    void applyClip(id, pageClipGesture(pointer));
   }
 
   const pinShortcut = history.settings?.pinShortcut || DEFAULT_PIN_SHORTCUT;
   const deleteShortcut = history.settings?.deleteShortcut || DEFAULT_DELETE_SHORTCUT;
-  const pasteAutomatically = history.settings?.pasteAutomatically !== false;
-
   function onKeyDown(event: React.KeyboardEvent) {
-    if (event.nativeEvent.isComposing || isTextEditingTarget(event.target)) return;
+    if (event.nativeEvent.isComposing) return;
+    if (isTextEditingTarget(event.target)) {
+      const pinTitle = Boolean(event.target instanceof Element && event.target.closest("#clipboard-pin-title"));
+      if (!pageFieldAllowsShortcut({
+        pinTitle,
+        pin: eventMatchesShortcut(event, pinShortcut),
+        remove: eventMatchesShortcut(event, deleteShortcut),
+      })) return;
+    }
     if (event.target instanceof Element && event.target.closest("button, a, .ant-dropdown, .ant-select")) return;
     const item = history.items.find((entry) => entry.id === activeId);
     if (!item) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      void applyClip(item.id, clipGesture(pasteAutomatically, { altKey: event.altKey, shiftKey: event.shiftKey }));
+      void applyClip(item.id, pageClipGesture({ altKey: event.altKey, shiftKey: event.shiftKey }));
     } else if (eventMatchesShortcut(event, pinShortcut)) {
       event.preventDefault();
       void history.pinItem(item.id, !item.pinned);
@@ -227,7 +186,7 @@ export default function ClipboardPage() {
                 trigger={["click"]}
                 menu={{
                   items: [
-                    { key: "read", icon: <ImportOutlined />, label: t("zdx.label.clipboard.readNow") },
+                    { key: "read", icon: <ImportOutlined />, label: t("zdx.label.clipboard.readNow"), disabled: status.paused },
                     { key: "settings", icon: <SettingOutlined />, label: t("zdx.label.clipboard.settings") },
                     { type: "divider" },
                     { key: "clear", label: t("zdx.label.clipboard.clearUnpinned") },
@@ -307,10 +266,10 @@ export default function ClipboardPage() {
                         onCopy={(id) => { setActiveId(id); void applyClip(id, "copy"); }}
                         onPlain={(id) => { setActiveId(id); void applyClip(id, "plain"); }}
                         onPin={(id, pinned) => void history.pinItem(id, pinned)}
-                        onStick={(id) => void stick(id)}
-                        stickingId={stickingId}
-                        onReveal={(id) => { setActiveId(id); void reveal(id); }}
-                        revealingId={revealingId}
+                        onStick={(id) => { setNotice(""); void actions.stick(id); }}
+                        stickingId={actions.stickingId}
+                        onReveal={(id) => { setActiveId(id); setNotice(""); void actions.reveal(id); }}
+                        revealingId={actions.revealingId}
                         revealLabel={clipboardRevealLabel(t, status?.platform)}
                         onDelete={(id) => void history.deleteItem(id)}
                         labelFor={(item) => item.pinned ? (
@@ -343,7 +302,7 @@ export default function ClipboardPage() {
             </>
           )}
           <div className="mt-auto flex shrink-0 flex-col gap-3">
-            {desktop && <ClipboardUseHints pasteAutomatically={pasteAutomatically} />}
+            {desktop && <ClipboardUseHints pasteAutomatically={false} paste={false} />}
             {desktop && history.error && history.error.code !== "desktop_only" && <Alert type="error" showIcon message={clipboardErrorText(t, history.error)} />}
             <Typography.Text type="secondary" className="text-xs">{t("zdx.text.clipboard.privacy")}</Typography.Text>
           </div>

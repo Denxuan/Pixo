@@ -4,6 +4,7 @@ use arboard::{Clipboard, ImageData};
 
 use super::error::ClipboardError;
 use super::model::Payload;
+use super::util::{ClipOffer, preferred_clip_offer};
 
 pub fn map_arboard(error: arboard::Error) -> ClipboardError {
     match error {
@@ -22,29 +23,31 @@ pub fn read_text_or_image_filtered(
     text: bool,
 ) -> Result<Option<Payload>, ClipboardError> {
     let mut clipboard = Clipboard::new().map_err(map_arboard)?;
-    if image {
-        match clipboard.get_image() {
-            Ok(image) => {
-                let width = u32::try_from(image.width).unwrap_or(u32::MAX);
-                let height = u32::try_from(image.height).unwrap_or(u32::MAX);
-                return Ok(Some(Payload::Image {
-                    width,
-                    height,
-                    rgba: image.bytes.into_owned(),
-                }));
-            }
-            Err(arboard::Error::ContentNotAvailable) => {}
+    let mut plain = None;
+    if text {
+        match clipboard.get_text() {
+            Ok(value) if !value.is_empty() => plain = Some(value),
+            Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
             Err(error) => return Err(map_arboard(error)),
         }
     }
-    if !text {
+    if preferred_clip_offer(false, plain.is_some(), false) == Some(ClipOffer::Text) {
+        return Ok(plain.map(|value| Payload::Text(super::model::RichText::plain(value))));
+    }
+    if !image {
         return Ok(None);
     }
-    match clipboard.get_text() {
-        Ok(text) if !text.is_empty() => {
-            Ok(Some(Payload::Text(super::model::RichText::plain(text))))
+    match clipboard.get_image() {
+        Ok(image) => {
+            let width = u32::try_from(image.width).unwrap_or(u32::MAX);
+            let height = u32::try_from(image.height).unwrap_or(u32::MAX);
+            Ok(Some(Payload::Image {
+                width,
+                height,
+                rgba: image.bytes.into_owned(),
+            }))
         }
-        Ok(_) | Err(arboard::Error::ContentNotAvailable) => Ok(None),
+        Err(arboard::Error::ContentNotAvailable) => Ok(None),
         Err(error) => Err(map_arboard(error)),
     }
 }

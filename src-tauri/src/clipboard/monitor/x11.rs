@@ -21,7 +21,8 @@ use super::{KindGate, MonitorEvent};
 use crate::clipboard::error::ClipboardError;
 use crate::clipboard::model::{Capture, Payload, PlatformCaps, RichText};
 use crate::clipboard::util::{
-    decode_png, encode_png, kde_secret, parse_gnome_copied, parse_uri_list, uri_list,
+    ClipOffer, decode_png, encode_png, kde_secret, parse_gnome_copied, parse_uri_list,
+    preferred_clip_offer, uri_list,
 };
 
 enum Command {
@@ -78,6 +79,7 @@ struct Pending {
     rtf: Option<Vec<u8>>,
     tried_html: bool,
     tried_rtf: bool,
+    tried_png: bool,
 }
 
 pub struct X11Backend {
@@ -125,6 +127,10 @@ impl X11Backend {
 
     pub fn set_kinds(&self, text: bool, image: bool, files: bool) {
         self.kinds.set(text, image, files);
+    }
+
+    pub fn set_skip_sensitive(&self, skip: bool) {
+        self.kinds.set_skip_sensitive(skip);
     }
 
     pub fn read_now(&self) -> Result<Capture, ClipboardError> {
@@ -353,6 +359,7 @@ impl Context {
             plain: None,
             html: None,
             rtf: None,
+            tried_png: false,
             tried_html: false,
             tried_rtf: false,
         });
@@ -474,7 +481,7 @@ impl Context {
                 Stage::Secret => {
                     let owner = pending.owner;
                     let targets = pending.targets.clone();
-                    if kde_secret(&String::from_utf8_lossy(&value)) {
+                    if kde_secret(&String::from_utf8_lossy(&value)) && self.kinds.skip_sensitive() {
                         Step::Secret { owner }
                     } else {
                         Step::Body { targets, owner }
@@ -490,15 +497,18 @@ impl Context {
         match step {
             Step::Convert(target) => self.convert(target),
             Step::Body { targets, owner } => self.request_body(events, targets, owner),
-            Step::Secret { owner } => self.finish_pending(
-                events,
-                Ok(Capture {
-                    payload: None,
-                    sensitive: true,
-                    source_app: self.source_app(owner),
-                    types: Vec::new(),
-                }),
-            ),
+            Step::Secret { owner } => {
+                let types = self.target_types();
+                self.finish_pending(
+                    events,
+                    Ok(Capture {
+                        payload: None,
+                        sensitive: true,
+                        source_app: self.source_app(owner),
+                        types,
+                    }),
+                )
+            }
             Step::Ready {
                 target,
                 owner,
@@ -509,13 +519,14 @@ impl Context {
 
     fn request_body(&mut self, events: &Sender<MonitorEvent>, targets: Vec<Atom>, owner: Window) {
         let Some(target) = preferred_target(&self.atoms, &targets, &self.kinds) else {
+            let types = self.target_types();
             self.finish_pending(
                 events,
                 Ok(Capture {
                     payload: None,
                     sensitive: false,
                     source_app: self.source_app(owner),
-                    types: Vec::new(),
+                    types,
                 }),
             );
             return;
@@ -734,20 +745,30 @@ fn atoms_from(value: &[u8]) -> Vec<Atom> {
 
 fn preferred_target(atoms: &Atoms, targets: &[Atom], kinds: &KindGate) -> Option<Atom> {
     let mut preferred = Vec::new();
-    if kinds.files() {
-        preferred.extend([atoms.gnome, atoms.uri_list]);
-    }
-    if kinds.image() {
-        preferred.push(atoms.png);
-    }
-    if kinds.text() {
-        preferred.extend([
+    let files =
+        kinds.files() && (targets.contains(&atoms.gnome) || targets.contains(&atoms.uri_list));
+    let text = kinds.text()
+        && [
             atoms.utf8,
             atoms.plain,
             AtomEnum::STRING.into(),
             atoms.html,
             atoms.rtf,
-        ]);
+        ]
+        .into_iter()
+        .any(|target| targets.contains(&target));
+    let image = kinds.image() && targets.contains(&atoms.png);
+    match preferred_clip_offer(files, text, image) {
+        Some(ClipOffer::Files) => preferred.extend([atoms.gnome, atoms.uri_list]),
+        Some(ClipOffer::Text) => preferred.extend([
+            atoms.utf8,
+            atoms.plain,
+            AtomEnum::STRING.into(),
+            atoms.html,
+            atoms.rtf,
+        ]),
+        Some(ClipOffer::Image) => preferred.push(atoms.png),
+        None => {}
     }
     preferred
         .into_iter()
@@ -792,13 +813,14 @@ impl Context {
         let html_target = target == self.atoms.html;
         let rtf_target = target == self.atoms.rtf;
         if !(plain_target || html_target || rtf_target) {
+            let types = self.target_types();
             self.finish_pending(
                 events,
                 Ok(Capture {
                     payload: payload_from_target(&self.atoms, target, &value),
                     sensitive: false,
                     source_app: self.source_app(owner),
-                    types: Vec::new(),
+                    types,
                 }),
             );
             return;
@@ -852,14 +874,48 @@ impl Context {
             .unwrap_or_default();
         let payload = (!plain.is_empty() || html.is_some() || rtf.is_some())
             .then_some(Payload::Text(RichText { plain, html, rtf }));
+        if payload.is_none() && self.kinds.image() {
+            let png = self.atoms.png;
+            let should_read_png = self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| !pending.tried_png && pending.targets.contains(&png));
+            if should_read_png {
+                if let Some(pending) = &mut self.pending {
+                    pending.tried_png = true;
+                    pending.stage = Stage::Body(png);
+                    pending.deadline = Instant::now() + Duration::from_millis(800);
+                }
+                self.convert(png);
+                return;
+            }
+        }
+        let types = self.target_types();
         self.finish_pending(
             events,
             Ok(Capture {
                 payload,
                 sensitive: false,
                 source_app: self.source_app(owner),
-                types: Vec::new(),
+                types,
             }),
         );
+    }
+
+    fn target_types(&self) -> Vec<String> {
+        let Some(pending) = &self.pending else {
+            return Vec::new();
+        };
+        pending
+            .targets
+            .iter()
+            .filter_map(|atom| self.atom_name(*atom))
+            .collect()
+    }
+
+    fn atom_name(&self, atom: Atom) -> Option<String> {
+        let reply = self.conn.get_atom_name(atom).ok()?.reply().ok()?;
+        let name = String::from_utf8_lossy(&reply.name).trim().to_string();
+        (!name.is_empty()).then_some(name)
     }
 }

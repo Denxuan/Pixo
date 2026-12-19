@@ -1,3 +1,9 @@
+/// Only a successful write counts as saved. A prune that still needs
+/// confirmation leaves the previous settings in place.
+export function autosaveCommitted(errorCode: string | null): boolean {
+  return errorCode == null;
+}
+
 export function autosaveAction(input: {
   ready: boolean;
   inflight: boolean;

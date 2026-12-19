@@ -10,7 +10,10 @@ pub fn system_window_material(app: AppHandle) -> &'static str {
 }
 
 #[tauri::command]
-pub fn system_set_reduced_transparency(app: AppHandle, enabled: bool) -> Result<&'static str, String> {
+pub fn system_set_reduced_transparency(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<&'static str, String> {
     crate::window_material::set_reduced_transparency(&app, enabled)
 }
 

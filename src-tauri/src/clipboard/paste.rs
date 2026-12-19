@@ -1,16 +1,43 @@
-use std::thread;
-use std::time::Duration;
-
 use tauri::AppHandle;
 
 #[cfg(target_os = "windows")]
 use std::sync::Mutex;
+#[cfg(target_os = "windows")]
+use std::thread;
+#[cfg(target_os = "windows")]
+use std::time::Duration;
 
 #[cfg(target_os = "windows")]
 static PREVIOUS_WINDOW: Mutex<isize> = Mutex::new(0);
 
+/// Combined session state, matching Maccy and Clipy.
+#[cfg(target_os = "macos")]
+const EVENT_SOURCE_COMBINED_SESSION: u32 = 0;
+/// Session tap, so the keystroke follows the current key window.
+#[cfg(target_os = "macos")]
+const SESSION_EVENT_TAP: u32 = 1;
+#[cfg(target_os = "macos")]
+const COMMAND_FLAG: u64 = 0x0010_0000;
+/// Left-command device bit used by Flycut, Clipy, and Maccy.
+#[cfg(target_os = "macos")]
+const LEFT_COMMAND_DEVICE: u64 = 0x0000_0008;
+#[cfg(target_os = "macos")]
+const PERMIT_LOCAL_MOUSE_AND_SYSTEM: u32 = 0x1 | 0x4;
+#[cfg(target_os = "macos")]
+const SUPPRESSION_INTERVAL: u32 = 0;
+#[cfg(target_os = "macos")]
+const KEY_V: u16 = 9;
+#[cfg(target_os = "macos")]
+const KEY_SHIFT: u16 = 56;
+#[cfg(target_os = "macos")]
+const KEY_RIGHT_SHIFT: u16 = 60;
+#[cfg(target_os = "macos")]
+const KEY_COMMAND: u16 = 55;
+#[cfg(target_os = "macos")]
+const KEY_RIGHT_COMMAND: u16 = 54;
+
+#[cfg(target_os = "windows")]
 pub fn remember_target() {
-    #[cfg(target_os = "windows")]
     remember_windows(&PREVIOUS_WINDOW);
 }
 
@@ -26,24 +53,56 @@ fn remember_windows(slot: &Mutex<isize>) {
     }
 }
 
-pub fn schedule(app: &AppHandle) -> Result<(), &'static str> {
+/// Close the panel, then paste into the app that stayed in front.
+/// Permission is checked before the panel closes, so a denied paste can stay open.
+pub fn paste_now(app: &AppHandle) -> Result<(), &'static str> {
     available()?;
-    let app = app.clone();
-    thread::Builder::new()
-        .name("pixo-paste".into())
-        .spawn(move || {
-            let (sender, receiver) = std::sync::mpsc::channel();
-            let dismissed = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                crate::shortcut::dismiss_panel(&dismissed);
-                let _ = sender.send(());
-            });
-            let _ = receiver.recv_timeout(Duration::from_millis(500));
-            thread::sleep(Duration::from_millis(80));
-            send_paste();
-        })
-        .map_err(|_| "unsupported")?;
+    let dismissed = app.clone();
+    run_on_main(app, move || {
+        #[cfg(target_os = "macos")]
+        {
+            // Maccy closes first, then posts Command-V. The previous app never
+            // lost the front, so there is no restore or wait.
+            crate::shortcut::prepare_paste_handoff();
+            crate::shortcut::hide_panel_window(&dismissed);
+            send_command_v();
+            crate::shortcut::resign_panel_activation();
+        }
+        #[cfg(not(target_os = "macos"))]
+        crate::shortcut::dismiss_panel(&dismissed);
+    })?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        send_paste();
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
     Ok(())
+}
+
+fn run_on_main(app: &AppHandle, work: impl FnOnce() + Send + 'static) -> Result<(), &'static str> {
+    if on_main_thread() {
+        work();
+        return Ok(());
+    }
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        work();
+        let _ = sender.send(());
+    })
+    .map_err(|_| "unsupported")?;
+    receiver.recv().map_err(|_| "unsupported")
+}
+
+fn on_main_thread() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2::MainThreadMarker::new().is_some()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 fn available() -> Result<(), &'static str> {
@@ -69,9 +128,8 @@ fn available() -> Result<(), &'static str> {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn send_paste() {
-    #[cfg(target_os = "macos")]
-    send_command_v();
     #[cfg(target_os = "windows")]
     send_ctrl_v();
     #[cfg(target_os = "linux")]
@@ -79,22 +137,41 @@ fn send_paste() {
 }
 
 #[cfg(target_os = "macos")]
+fn paste_flags() -> u64 {
+    COMMAND_FLAG | LEFT_COMMAND_DEVICE
+}
+
+#[cfg(target_os = "macos")]
 fn send_command_v() {
+    // Release the shortcut keys, then press and release Command-V.
+    post_key(KEY_V, false, 0);
+    post_key(KEY_SHIFT, false, 0);
+    post_key(KEY_RIGHT_SHIFT, false, 0);
+    post_key(KEY_COMMAND, false, 0);
+    post_key(KEY_RIGHT_COMMAND, false, 0);
+    let flags = paste_flags();
+    post_key(KEY_COMMAND, true, flags);
+    post_key(KEY_V, true, flags);
+    post_key(KEY_V, false, flags);
+    post_key(KEY_COMMAND, false, 0);
+}
+
+#[cfg(target_os = "macos")]
+fn post_key(keycode: u16, down: bool, flags: u64) {
     unsafe {
-        let source = CGEventSourceCreate(0);
-        let down = CGEventCreateKeyboardEvent(source, 9, true);
-        let up = CGEventCreateKeyboardEvent(source, 9, false);
-        if !down.is_null() && !up.is_null() {
-            CGEventSetFlags(down, 0x0010_0000);
-            CGEventSetFlags(up, 0x0010_0000);
-            CGEventPost(0, down);
-            CGEventPost(0, up);
+        let source = CGEventSourceCreate(EVENT_SOURCE_COMBINED_SESSION);
+        if !source.is_null() {
+            CGEventSourceSetLocalEventsFilterDuringSuppressionState(
+                source,
+                PERMIT_LOCAL_MOUSE_AND_SYSTEM,
+                SUPPRESSION_INTERVAL,
+            );
         }
-        if !down.is_null() {
-            CFRelease(down);
-        }
-        if !up.is_null() {
-            CFRelease(up);
+        let event = CGEventCreateKeyboardEvent(source, keycode, down);
+        if !event.is_null() {
+            CGEventSetFlags(event, flags);
+            CGEventPost(SESSION_EVENT_TAP, event);
+            CFRelease(event);
         }
         if !source.is_null() {
             CFRelease(source);
@@ -112,6 +189,11 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceCreate(state: u32) -> *mut std::ffi::c_void;
+    fn CGEventSourceSetLocalEventsFilterDuringSuppressionState(
+        source: *mut std::ffi::c_void,
+        filter: u32,
+        state: u32,
+    );
     fn CGEventCreateKeyboardEvent(
         source: *mut std::ffi::c_void,
         keycode: u16,
@@ -249,4 +331,18 @@ fn tool_exists(name: &str) -> bool {
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok()
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn paste_uses_combined_session_source_and_session_tap() {
+        assert_eq!(super::EVENT_SOURCE_COMBINED_SESSION, 0);
+        assert_eq!(super::SESSION_EVENT_TAP, 1);
+        assert_eq!(super::KEY_COMMAND, 55);
+        assert_eq!(super::KEY_SHIFT, 56);
+        assert_eq!(super::paste_flags(), 0x0010_0000 | 0x0000_0008);
+        assert_eq!(super::PERMIT_LOCAL_MOUSE_AND_SYSTEM, 0x5);
+        assert_eq!(super::KEY_V, 9);
+    }
 }
