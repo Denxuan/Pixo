@@ -279,11 +279,6 @@ export default function ClipboardPanel() {
     }
   }
 
-  function queueCopy(id: number) {
-    window.clearTimeout(copyTimer.current);
-    copyTimer.current = window.setTimeout(() => void useItem(id, "copy", false), 120);
-  }
-
   function selectOnly(id: number) {
     const next = history.items.findIndex((item) => item.id === id);
     if (next < 0) return;
@@ -297,9 +292,15 @@ export default function ClipboardPanel() {
       selectedId.current = id;
       setIndex(next);
     }
+    const gesture = clipGesture(pasteAutomatically, pointer);
+    const explicit = Boolean(pointer?.altKey);
+    if (!explicit && !pasteAutomatically && !copyOnSelect) {
+      selectOnly(id);
+      return;
+    }
     pendingClose.current = id;
     window.clearTimeout(copyTimer.current);
-    void useItem(id, clipGesture(pasteAutomatically, pointer), true);
+    void useItem(id, gesture, true);
   }
 
   function move(delta: number) {
@@ -314,7 +315,6 @@ export default function ClipboardPanel() {
     indexRef.current = next;
     selectedId.current = item.id;
     setIndex(next);
-    if (copyOnSelect) queueCopy(item.id);
   }
   moveRef.current = move;
 
@@ -399,7 +399,7 @@ export default function ClipboardPanel() {
       if (event.target instanceof Element && event.target.closest("button")) return;
       event.preventDefault();
       window.clearTimeout(copyTimer.current);
-      if (active) void useItem(active.id, clipGesture(pasteAutomatically, { altKey: event.altKey, shiftKey: event.shiftKey }), true);
+      if (active) choose(active.id, { altKey: event.altKey, shiftKey: event.shiftKey });
     } else if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && history.query.length === 0 && event.key.length === 1) {
       const item = history.items.find((entry) => entry.pinKey === event.key.toLowerCase());
       if (!item) return;
