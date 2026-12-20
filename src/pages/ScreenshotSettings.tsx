@@ -22,7 +22,8 @@ function screenshotReady(draft: ShotSettings): boolean {
     && scrollMaxHeight <= 60000
     && shortcut.length > 0
     && recordShortcut.length > 0
-    && shortcut !== recordShortcut;
+    && shortcut !== recordShortcut
+    && (draft.captureDelay === 0 || draft.captureDelay === 3 || draft.captureDelay === 5);
 }
 
 export default function ScreenshotSettingsPage() {
@@ -44,7 +45,12 @@ export default function ScreenshotSettingsPage() {
     }).catch(() => undefined);
     void screenshotGetSettings().then((current) => {
       if (!alive) return;
-      setDraft({ ...current, format: current.format === "jpeg" ? "jpeg" : "png", scrollAuto: Boolean(current.scrollAuto) });
+      setDraft({
+        ...current,
+        format: current.format === "jpeg" ? "jpeg" : "png",
+        scrollAuto: Boolean(current.scrollAuto),
+        captureDelay: current.captureDelay === 3 || current.captureDelay === 5 ? current.captureDelay : 0,
+      });
     }).catch((caught) => {
       if (alive) setError(screenshotErrorText(translate.current, toScreenshotError(caught)));
     }).finally(() => {
@@ -171,6 +177,20 @@ export default function ScreenshotSettingsPage() {
             <SettingGroup title={t("zdx.label.screenshot.groupCapture")}>
               <SettingRow label={t("zdx.label.screenshot.hideSelf")} description={t("zdx.text.screenshot.hideSelf")}>
                 <Switch aria-label={t("zdx.label.screenshot.hideSelf")} checked={draft.hideSelf} onChange={(hideSelf) => setDraft({ ...draft, hideSelf })} />
+              </SettingRow>
+              <SettingRow label={t("zdx.label.screenshot.captureDelay")} description={t("zdx.text.screenshot.captureDelay")}>
+                <Segmented
+                  aria-label={t("zdx.label.screenshot.captureDelay")}
+                  value={draft.captureDelay}
+                  onChange={(captureDelay) => {
+                    if (captureDelay === 0 || captureDelay === 3 || captureDelay === 5) setDraft({ ...draft, captureDelay });
+                  }}
+                  options={[
+                    { value: 0, label: t("zdx.label.screenshot.delayOff") },
+                    { value: 3, label: t("zdx.label.screenshot.delaySeconds", { seconds: 3 }) },
+                    { value: 5, label: t("zdx.label.screenshot.delaySeconds", { seconds: 5 }) },
+                  ]}
+                />
               </SettingRow>
               <SettingRow label={t("zdx.label.screenshot.scrollAuto")} description={t("zdx.text.screenshot.scrollAuto")}>
                 <Switch aria-label={t("zdx.label.screenshot.scrollAuto")} checked={draft.scrollAuto} onChange={(scrollAuto) => setDraft({ ...draft, scrollAuto })} />

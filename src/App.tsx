@@ -14,6 +14,7 @@ const ScreenshotOverlay = lazy(() => import("@/pages/ScreenshotOverlay"));
 const ScreenshotPin = lazy(() => import("@/pages/ScreenshotPin"));
 const ScreenshotCamera = lazy(() => import("@/pages/ScreenshotCamera"));
 const ScreenshotRecorder = lazy(() => import("@/pages/ScreenshotRecorder"));
+const ScreenshotDelay = lazy(() => import("@/pages/ScreenshotDelay"));
 const ScreenshotScrollHud = lazy(() => import("@/pages/ScreenshotScrollHud"));
 const AppRouter = lazy(() => import("@/router"));
 
@@ -23,7 +24,7 @@ const subscribe = (onChange: () => void) => {
   return () => colorScheme.removeEventListener("change", onChange);
 };
 
-function useSurface(): "app" | "panel" | "overlay" | "pin" | "recorder" | "camera" | "scroll" {
+function useSurface(): "app" | "panel" | "overlay" | "pin" | "recorder" | "camera" | "scroll" | "delay" {
   if (!isDesktop()) {
     const view = new URLSearchParams(window.location.search).get("view");
     if (view === "panel") return "panel";
@@ -33,6 +34,7 @@ function useSurface(): "app" | "panel" | "overlay" | "pin" | "recorder" | "camer
     const label = getCurrentWindow().label;
     if (label === "clipboard-panel") return "panel";
     if (label === "screenshot-recorder") return "recorder";
+    if (label === "screenshot-delay") return "delay";
     if (label === "screenshot-camera") return "camera";
     if (label === "screenshot-scroll") return "scroll";
     if (label.startsWith("screenshot-overlay-")) return "overlay";
@@ -105,7 +107,7 @@ export default function App() {
   const appWindow = surface === "app";
   const hydrated = useSettingsHydrated();
   useSharedSettings(appWindow);
-  const dark = surface === "overlay" || surface === "pin" || isDarkTheme(mode, systemDark);
+  const dark = surface === "overlay" || surface === "pin" || surface === "delay" || isDarkTheme(mode, systemDark);
   const material = useWindowMaterial(appWindow);
   const translucent = appWindow && materialIsTranslucent(material);
 
@@ -162,9 +164,9 @@ export default function App() {
     <ConfigProvider {...provider}>
       <IllustrationVars active={illustrated} canvas={appWindow} dark={dark} translucent={translucent} />
       <ScrollbarTone />
-      <div className={dark ? "dark h-full overflow-hidden" : "h-full overflow-hidden"} style={{ colorScheme: dark ? "dark" : "light", background: surface === "panel" || surface === "recorder" || surface === "camera" || surface === "overlay" ? "transparent" : surface === "scroll" ? "#1c1c1c" : appWindow ? (translucent ? "transparent" : undefined) : "#000" }}>
+        <div className={dark ? "dark h-full overflow-hidden" : "h-full overflow-hidden"} style={{ colorScheme: dark ? "dark" : "light", background: surface === "panel" || surface === "recorder" || surface === "camera" || surface === "overlay" || surface === "pin" || surface === "delay" ? "transparent" : surface === "scroll" ? "#1c1c1c" : appWindow ? (translucent ? "transparent" : undefined) : "#000" }}>
         <Suspense fallback={appWindow ? <BootScreen /> : null}>
-          {surface === "recorder" ? <ScreenshotRecorder /> : surface === "camera" ? <ScreenshotCamera /> : surface === "scroll" ? <ScreenshotScrollHud /> : surface === "overlay" ? <ScreenshotOverlay /> : surface === "pin" ? <ScreenshotPin /> : surface === "panel" ? <ClipboardPanel /> : <AppRouter />}
+          {surface === "recorder" ? <ScreenshotRecorder /> : surface === "delay" ? <ScreenshotDelay /> : surface === "camera" ? <ScreenshotCamera /> : surface === "scroll" ? <ScreenshotScrollHud /> : surface === "overlay" ? <ScreenshotOverlay /> : surface === "pin" ? <ScreenshotPin /> : surface === "panel" ? <ClipboardPanel /> : <AppRouter />}
         </Suspense>
       </div>
     </ConfigProvider>

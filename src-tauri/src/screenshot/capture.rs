@@ -71,6 +71,13 @@ pub fn monitor_layout() -> Vec<MonitorLayout> {
         .collect()
 }
 
+/// Desktop pointer in the same space as [`monitor_under_cursor`].
+/// Returns nothing when the pointer cannot be read, including Wayland.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn desktop_cursor() -> Option<(f64, f64)> {
+    cursor_desktop()
+}
+
 /// The display under the pointer, in the same physical space as [`monitor_layout`].
 /// Returns nothing when the pointer cannot be read, including Wayland.
 pub fn monitor_under_cursor() -> Option<MonitorLayout> {

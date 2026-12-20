@@ -16,6 +16,8 @@ pub struct ShotSettings {
     pub scroll_max_height: u32,
     #[serde(default)]
     pub scroll_auto: bool,
+    #[serde(default)]
+    pub capture_delay: u8,
     #[serde(default = "default_shot_enabled")]
     pub enabled: bool,
 }
@@ -31,6 +33,7 @@ impl ShotSettings {
             hide_self: true,
             scroll_max_height: 30_000,
             scroll_auto: false,
+            capture_delay: 0,
             enabled: false,
         }
     }
@@ -46,6 +49,7 @@ impl ShotSettings {
             || !matches!(self.format.as_str(), "png" | "jpeg")
             || !(60..=100).contains(&self.jpeg_quality)
             || !(2_000..=60_000).contains(&self.scroll_max_height)
+            || !matches!(self.capture_delay, 0 | 3 | 5)
         {
             return Err(ScreenshotError::new("invalid_input"));
         }
@@ -526,12 +530,18 @@ mod tests {
         let mut value: serde_json::Value = serde_json::from_str(&stored).unwrap();
         value.as_object_mut().unwrap().remove("enabled");
         value.as_object_mut().unwrap().remove("scrollAuto");
+        value.as_object_mut().unwrap().remove("captureDelay");
         let restored: ShotSettings = serde_json::from_value(value).unwrap();
         assert!(!restored.enabled);
         assert!(!restored.scroll_auto);
+        assert_eq!(restored.capture_delay, 0);
         settings.jpeg_quality = 10;
         assert!(settings.validate().is_err());
         settings.jpeg_quality = 90;
+        settings.capture_delay = 4;
+        assert!(settings.validate().is_err());
+        settings.capture_delay = 3;
+        assert!(settings.validate().is_ok());
         settings.record_shortcut = settings.shortcut.clone();
         assert!(settings.validate().is_err());
     }

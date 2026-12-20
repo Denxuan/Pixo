@@ -1,5 +1,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::Duration;
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -15,6 +17,9 @@ static PENDING_FRAMES: Mutex<Vec<(String, f64, f64, f64, f64)>> = Mutex::new(Vec
 /// Where a capture overlay belongs on the desktop.
 #[cfg(target_os = "macos")]
 static HOME_FRAMES: Mutex<Vec<(String, f64, f64, f64, f64)>> = Mutex::new(Vec::new());
+/// Pins that currently ignore the mouse. Option or Alt over the pin restores it.
+static PIN_CLICK_THROUGH: Mutex<[bool; 8]> = Mutex::new([false; 8]);
+static PIN_CLICK_POLL: AtomicBool = AtomicBool::new(false);
 
 /// Far enough left that a full-size overlay is not on any display.
 #[cfg(target_os = "macos")]
@@ -621,6 +626,8 @@ pub fn reveal_capture_overlays(app: &AppHandle) {
 const RECORDER_LABEL: &str = "screenshot-recorder";
 const CAMERA_LABEL: &str = "screenshot-camera";
 const SCROLL_LABEL: &str = "screenshot-scroll";
+const DELAY_LABEL: &str = "screenshot-delay";
+const DELAY_SIZE: f64 = 148.0;
 const SCROLL_FRAME_LABELS: [&str; 4] = [
     "screenshot-scroll-frame-top",
     "screenshot-scroll-frame-right",
@@ -646,12 +653,17 @@ fn recorder_window(
     .title("Pixo")
     .decorations(false)
     .transparent(true)
-    .shadow(true)
+    // The recording bar draws its own rounded shadow. A native window shadow
+    // stays rectangular and makes the bottom of the bar look square.
+    .shadow(false)
     .always_on_top(true)
     .skip_taskbar(true)
     .resizable(false)
     .visible(false)
     .focused(false)
+    // The recording clock stays above a fullscreen app without taking focus.
+    // The stop button still has to receive that first click.
+    .accept_first_mouse(true)
     .position(left, top)
     .inner_size(width, height)
     .background_color(tauri::window::Color(0, 0, 0, 0))
@@ -669,23 +681,128 @@ pub fn open_recorder(
     width: f64,
     height: f64,
 ) -> Result<(), ScreenshotError> {
-    let window = recorder_window(app, left, top, width, height)?;
-    raise_overlay(&window, left, top, width, height);
+    let _window = recorder_window(app, left, top, width, height)?;
+    #[cfg(target_os = "macos")]
+    {
+        let app_for_work = app.clone();
+        // Record start runs off the main thread. AppKit level, Space membership,
+        // and the frame have to be set there, and tao's show() makes the window
+        // key. That pulls a fullscreen app off its Space, and the clock only
+        // appears after that app leaves fullscreen.
+        let shown = on_main(app, move || {
+            let Some(window) = app_for_work.get_webview_window(RECORDER_LABEL) else {
+                return false;
+            };
+            super::macos_chrome::promote(&window);
+            raise_overlay(&window, left, top, width, height);
+            exclude_from_capture(&window);
+            restore_page(&window);
+            show_content(&window);
+            set_recorder_shadow(&window, false);
+            order_front(&window);
+            raise_overlay(&window, left, top, width, height);
+            true
+        });
+        if shown != Some(true) {
+            return Err(ScreenshotError::new("capture_failed"));
+        }
+        return Ok(());
+    }
     #[cfg(not(target_os = "macos"))]
     {
+        let Some(window) = app.get_webview_window(RECORDER_LABEL) else {
+            return Err(ScreenshotError::new("capture_failed"));
+        };
+        raise_overlay(&window, left, top, width, height);
         use tauri::{LogicalPosition, LogicalSize};
         let _ = window.set_position(LogicalPosition::new(left, top));
         let _ = window.set_size(LogicalSize::new(width, height));
+        set_recorder_shadow(&window, false);
+        show_content(&window);
+        let _ = window.show();
+        order_front(&window);
+        let _ = window.set_focus();
+        Ok(())
     }
-    show_content(&window);
-    let _ = window.show();
-    order_front(&window);
-    let _ = window.set_focus();
-    Ok(())
 }
 
 pub fn close_recorder(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(RECORDER_LABEL) {
+        conceal(&window);
+    }
+}
+
+pub fn show_delay(app: &AppHandle) -> Result<(), ScreenshotError> {
+    let monitor = super::capture::monitor_under_cursor()
+        .or_else(|| super::capture::monitor_layout().into_iter().next())
+        .ok_or_else(|| ScreenshotError::new("capture_failed"))?;
+    let scale = monitor.scale_factor.max(1.0);
+    let width = logical_span(monitor.width, scale);
+    let height = logical_span(monitor.height, scale);
+    let left = logical_x(monitor.origin_x, scale) + (width - DELAY_SIZE) / 2.0;
+    let top = logical_y(monitor.origin_y, scale) + (height - DELAY_SIZE) / 2.0;
+    if app.get_webview_window(DELAY_LABEL).is_none() {
+        WebviewWindowBuilder::new(
+            app,
+            DELAY_LABEL,
+            WebviewUrl::App("index.html?view=delay".into()),
+        )
+        .title("Pixo")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .visible(false)
+        .focused(false)
+        .accept_first_mouse(true)
+        .position(left, top)
+        .inner_size(DELAY_SIZE, DELAY_SIZE)
+        .background_color(tauri::window::Color(0, 0, 0, 0))
+        .build()
+        .map_err(|error| {
+            eprintln!("screenshot delay: {error}");
+            ScreenshotError::new("capture_failed")
+        })?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app_for_work = app.clone();
+        let shown = on_main(app, move || {
+            let Some(window) = app_for_work.get_webview_window(DELAY_LABEL) else {
+                return false;
+            };
+            raise_overlay(&window, left, top, DELAY_SIZE, DELAY_SIZE);
+            restore_page(&window);
+            show_content(&window);
+            focus_overlay(&window);
+            true
+        });
+        if shown != Some(true) {
+            return Err(ScreenshotError::new("capture_failed"));
+        }
+        return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use tauri::{LogicalPosition, LogicalSize};
+        let Some(window) = app.get_webview_window(DELAY_LABEL) else {
+            return Err(ScreenshotError::new("capture_failed"));
+        };
+        raise_overlay(&window, left, top, DELAY_SIZE, DELAY_SIZE);
+        let _ = window.set_position(LogicalPosition::new(left, top));
+        let _ = window.set_size(LogicalSize::new(DELAY_SIZE, DELAY_SIZE));
+        show_content(&window);
+        let _ = window.show();
+        let _ = window.set_focus();
+        order_front(&window);
+        Ok(())
+    }
+}
+
+pub fn close_delay(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(DELAY_LABEL) {
         conceal(&window);
     }
 }
@@ -762,23 +879,44 @@ pub fn open_camera(
     size: f64,
     device_id: &str,
 ) -> Result<(), ScreenshotError> {
-    let window = camera_window(app, left, top, size, device_id)?;
-    raise_camera(&window, left, top, size);
+    let _window = camera_window(app, left, top, size, device_id)?;
+    #[cfg(target_os = "macos")]
+    {
+        let app_for_work = app.clone();
+        let shown = on_main(app, move || {
+            let Some(window) = app_for_work.get_webview_window(CAMERA_LABEL) else {
+                return false;
+            };
+            super::macos_chrome::promote(&window);
+            raise_camera(&window, left, top, size);
+            show_content(&window);
+            if let Some(ns_window) = retained(&window) {
+                ns_window.setIgnoresMouseEvents(true);
+            }
+            order_front(&window);
+            raise_camera(&window, left, top, size);
+            true
+        });
+        if shown != Some(true) {
+            return Err(ScreenshotError::new("capture_failed"));
+        }
+        return Ok(());
+    }
     #[cfg(not(target_os = "macos"))]
     {
+        let Some(window) = app.get_webview_window(CAMERA_LABEL) else {
+            return Err(ScreenshotError::new("capture_failed"));
+        };
+        raise_camera(&window, left, top, size);
         use tauri::{LogicalPosition, LogicalSize};
         let _ = window.set_position(LogicalPosition::new(left, top));
         let _ = window.set_size(LogicalSize::new(size, size));
         let _ = window.set_ignore_cursor_events(true);
+        show_content(&window);
+        let _ = window.show();
+        order_front(&window);
+        Ok(())
     }
-    show_content(&window);
-    let _ = window.show();
-    order_front(&window);
-    #[cfg(target_os = "macos")]
-    if let Some(ns_window) = retained(&window) {
-        ns_window.setIgnoresMouseEvents(true);
-    }
-    Ok(())
 }
 
 pub fn close_camera(app: &AppHandle) {
@@ -792,16 +930,12 @@ pub fn close_camera(app: &AppHandle) {
 
 #[cfg(target_os = "macos")]
 fn raise_camera(window: &tauri::WebviewWindow, x: f64, y: f64, size: f64) {
-    use objc2_app_kit::{NSScreenSaverWindowLevel, NSWindowCollectionBehavior};
+    use objc2_app_kit::NSScreenSaverWindowLevel;
     let Some(ns_window) = retained(window) else {
         return;
     };
     ns_window.setLevel(NSScreenSaverWindowLevel + 1);
-    ns_window.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::FullScreenAuxiliary
-            | NSWindowCollectionBehavior::Stationary,
-    );
+    ns_window.setCollectionBehavior(fullscreen_overlay_behavior());
     ns_window.setHidesOnDeactivate(false);
     ns_window.setMovable(false);
     place_frame(&ns_window, x, y, size, size);
@@ -1087,10 +1221,14 @@ pub fn show_record_preview(
             let Some(window) = app_for_work.get_webview_window(RECORDER_LABEL) else {
                 return false;
             };
+            super::macos_chrome::promote(&window);
             raise_overlay(&window, left, top, width, height);
+            include_in_capture(&window);
             restore_page(&window);
             show_content(&window);
+            set_recorder_shadow(&window, true);
             order_front(&window);
+            raise_overlay(&window, left, top, width, height);
             true
         });
         if placed != Some(true) {
@@ -1107,12 +1245,22 @@ pub fn show_record_preview(
         use tauri::{LogicalPosition, LogicalSize};
         let _ = window.set_position(LogicalPosition::new(left, top));
         let _ = window.set_size(LogicalSize::new(width, height));
+        set_recorder_shadow(&window, true);
         show_content(&window);
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.show();
         order_front(&window);
         Ok(())
     }
+}
+
+fn set_recorder_shadow(window: &tauri::WebviewWindow, shadow: bool) {
+    #[cfg(target_os = "macos")]
+    if let Some(ns_window) = retained(window) {
+        ns_window.setHasShadow(shadow);
+        return;
+    }
+    let _ = window.set_shadow(shadow);
 }
 
 const FRAME_LABELS: [&str; 4] = [
@@ -1157,9 +1305,7 @@ fn show_frame_edge(
     width: f64,
     height: f64,
 ) -> Result<(), ScreenshotError> {
-    let window = if let Some(window) = app.get_webview_window(label) {
-        window
-    } else {
+    if app.get_webview_window(label).is_none() {
         WebviewWindowBuilder::new(app, label, WebviewUrl::App("record-frame.html".into()))
             .title("Pixo")
             .decorations(false)
@@ -1178,20 +1324,44 @@ fn show_frame_edge(
             .map_err(|error| {
                 eprintln!("screenshot record frame: {error}");
                 ScreenshotError::new("capture_failed")
-            })?
-    };
-    raise_overlay(&window, left, top, width, height);
+            })?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app_for_work = app.clone();
+        let label = label.to_string();
+        let shown = on_main(app, move || {
+            let Some(window) = app_for_work.get_webview_window(&label) else {
+                return false;
+            };
+            super::macos_chrome::promote(&window);
+            raise_overlay(&window, left, top, width, height);
+            exclude_from_capture(&window);
+            show_passthrough(&window);
+            order_front(&window);
+            raise_overlay(&window, left, top, width, height);
+            true
+        });
+        if shown != Some(true) {
+            return Err(ScreenshotError::new("capture_failed"));
+        }
+        return Ok(());
+    }
     #[cfg(not(target_os = "macos"))]
     {
+        let Some(window) = app.get_webview_window(label) else {
+            return Err(ScreenshotError::new("capture_failed"));
+        };
+        raise_overlay(&window, left, top, width, height);
         use tauri::{LogicalPosition, LogicalSize};
         let _ = window.set_position(LogicalPosition::new(left, top));
         let _ = window.set_size(LogicalSize::new(width, height));
+        show_content(&window);
+        let _ = window.set_ignore_cursor_events(true);
+        let _ = window.show();
+        order_front(&window);
+        Ok(())
     }
-    show_content(&window);
-    let _ = window.set_ignore_cursor_events(true);
-    let _ = window.show();
-    order_front(&window);
-    Ok(())
 }
 
 /// The bundle id of the app in front, when it is not Pixo.
@@ -1730,6 +1900,7 @@ pub fn show_pin(
     if app.get_webview_window(&label).is_none() {
         create_pin_window(app, &label, left, top, frame_width, frame_height)?;
     }
+    clear_pin_click_through(slot);
     #[cfg(target_os = "macos")]
     {
         let app_for_work = app.clone();
@@ -1761,6 +1932,7 @@ pub fn show_pin(
         raise_pin(&window, left, top, frame_width, frame_height);
         let _ = window.set_position(LogicalPosition::new(left, top));
         let _ = window.set_size(LogicalSize::new(frame_width, frame_height));
+        let _ = window.set_ignore_cursor_events(false);
         let _ = window.show();
         order_front(&window);
         Ok(())
@@ -1768,9 +1940,104 @@ pub fn show_pin(
 }
 
 pub fn conceal_pin(app: &AppHandle, slot: u8) {
+    clear_pin_click_through(slot);
+    apply_pin_mouse_ignore(app, slot, false);
     if let Some(window) = app.get_webview_window(&format!("screenshot-pin-{slot}")) {
         conceal(&window);
     }
+}
+
+/// Swap the pin's width and height and keep its center. A quarter turn uses this
+/// so the picture still fills the window.
+pub fn rotate_pin(app: &AppHandle, slot: u8) -> Result<(), ScreenshotError> {
+    let label = format!("screenshot-pin-{slot}");
+    if app.get_webview_window(&label).is_none() {
+        return Err(ScreenshotError::new("not_found"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app_for_work = app.clone();
+        let rotated = on_main(app, move || {
+            let Some(window) = app_for_work.get_webview_window(&label) else {
+                return false;
+            };
+            let Some(ns_window) = retained(&window) else {
+                return false;
+            };
+            let frame = ns_window.frame();
+            let (x, y, width, height) = rotated_pin_frame(
+                frame.origin.x,
+                frame.origin.y,
+                frame.size.width,
+                frame.size.height,
+            );
+            apply_frame(&ns_window, x, y, width, height, true);
+            restore_page(&window);
+            true
+        });
+        if rotated != Some(true) {
+            return Err(ScreenshotError::new("not_found"));
+        }
+        return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use tauri::{LogicalPosition, LogicalSize};
+        let Some(window) = app.get_webview_window(&label) else {
+            return Err(ScreenshotError::new("not_found"));
+        };
+        let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+        let position = window
+            .outer_position()
+            .map_err(|_| ScreenshotError::new("capture_failed"))?;
+        let size = window
+            .inner_size()
+            .map_err(|_| ScreenshotError::new("capture_failed"))?;
+        let (x, y, width, height) = rotated_pin_frame(
+            f64::from(position.x) / scale,
+            f64::from(position.y) / scale,
+            f64::from(size.width) / scale,
+            f64::from(size.height) / scale,
+        );
+        window
+            .set_size(LogicalSize::new(width, height))
+            .map_err(|_| ScreenshotError::new("capture_failed"))?;
+        window
+            .set_position(LogicalPosition::new(x, y))
+            .map_err(|_| ScreenshotError::new("capture_failed"))?;
+        Ok(())
+    }
+}
+
+pub fn set_pin_click_through(
+    app: &AppHandle,
+    slot: u8,
+    enabled: bool,
+) -> Result<(), ScreenshotError> {
+    let index = pin_index(slot).ok_or_else(|| ScreenshotError::new("not_found"))?;
+    if app
+        .get_webview_window(&format!("screenshot-pin-{slot}"))
+        .is_none()
+    {
+        return Err(ScreenshotError::new("not_found"));
+    }
+    if enabled && !pin_click_through_recoverable() {
+        return Err(ScreenshotError::with_params(
+            "unsupported",
+            serde_json::json!({ "reason": "pin_click_through" }),
+        ));
+    }
+    {
+        let mut flags = PIN_CLICK_THROUGH
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        flags[index] = enabled;
+    }
+    apply_pin_mouse_ignore(app, slot, enabled);
+    if enabled {
+        start_pin_click_poll(app.clone());
+    }
+    Ok(())
 }
 
 fn create_pin_window(
@@ -1781,23 +2048,208 @@ fn create_pin_window(
     frame_width: f64,
     frame_height: f64,
 ) -> Result<tauri::WebviewWindow, ScreenshotError> {
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html?view=shot".into()))
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html?view=pin".into()))
         .title("Pixo")
         .decorations(false)
+        .transparent(true)
         .shadow(true)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
         .visible(false)
         .focused(false)
+        .accept_first_mouse(true)
         .position(left, top)
         .inner_size(frame_width, frame_height)
-        .background_color(tauri::window::Color(0, 0, 0, 255))
+        .background_color(tauri::window::Color(0, 0, 0, 0))
         .build()
         .map_err(|error| {
             eprintln!("screenshot pin: {error}");
             ScreenshotError::new("capture_failed")
         })
+}
+
+fn pin_index(slot: u8) -> Option<usize> {
+    let index = slot.checked_sub(1)? as usize;
+    (index < 8).then_some(index)
+}
+
+fn rotated_pin_frame(x: f64, y: f64, width: f64, height: f64) -> (f64, f64, f64, f64) {
+    let next_width = height.max(1.0);
+    let next_height = width.max(1.0);
+    (
+        x + (width - next_width) / 2.0,
+        y + (height - next_height) / 2.0,
+        next_width,
+        next_height,
+    )
+}
+
+fn pin_click_through_recoverable() -> bool {
+    if super::capture::is_wayland() {
+        return false;
+    }
+    true
+}
+
+fn clear_pin_click_through(slot: u8) {
+    let Some(index) = pin_index(slot) else {
+        return;
+    };
+    let mut flags = PIN_CLICK_THROUGH
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    flags[index] = false;
+}
+
+fn any_pin_click_through() -> bool {
+    PIN_CLICK_THROUGH
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .iter()
+        .any(|enabled| *enabled)
+}
+
+fn pin_click_through_enabled(slot: u8) -> bool {
+    pin_index(slot).is_some_and(|index| {
+        PIN_CLICK_THROUGH
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())[index]
+    })
+}
+
+fn apply_pin_mouse_ignore(app: &AppHandle, slot: u8, ignore: bool) {
+    let label = format!("screenshot-pin-{slot}");
+    let app_for_work = app.clone();
+    let _ = on_main(app, move || {
+        let Some(window) = app_for_work.get_webview_window(&label) else {
+            return;
+        };
+        #[cfg(target_os = "macos")]
+        if let Some(ns_window) = retained(&window) {
+            ns_window.setIgnoresMouseEvents(ignore);
+            return;
+        }
+        let _ = window.set_ignore_cursor_events(ignore);
+    });
+}
+
+fn start_pin_click_poll(app: AppHandle) {
+    if PIN_CLICK_POLL.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_millis(40));
+            if !any_pin_click_through() {
+                PIN_CLICK_POLL.store(false, Ordering::SeqCst);
+                if any_pin_click_through() && !PIN_CLICK_POLL.swap(true, Ordering::SeqCst) {
+                    continue;
+                }
+                break;
+            }
+            let app_for_work = app.clone();
+            let _ = on_main(&app, move || refresh_pin_click_through(&app_for_work));
+        }
+    });
+}
+
+fn refresh_pin_click_through(app: &AppHandle) {
+    let restore = pin_restore_held();
+    for slot in 1..=8 {
+        if !pin_click_through_enabled(slot) {
+            continue;
+        }
+        let over = pin_contains_pointer(app, slot);
+        apply_pin_mouse_ignore_now(app, slot, !(restore && over));
+    }
+}
+
+fn apply_pin_mouse_ignore_now(app: &AppHandle, slot: u8, ignore: bool) {
+    let Some(window) = app.get_webview_window(&format!("screenshot-pin-{slot}")) else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    if let Some(ns_window) = retained(&window) {
+        ns_window.setIgnoresMouseEvents(ignore);
+        return;
+    }
+    let _ = window.set_ignore_cursor_events(ignore);
+}
+
+#[cfg(target_os = "macos")]
+fn pin_restore_held() -> bool {
+    use objc2_app_kit::NSEvent;
+    NSEvent::modifierFlags_class().contains(objc2_app_kit::NSEventModifierFlags::Option)
+}
+
+#[cfg(target_os = "windows")]
+fn pin_restore_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU};
+    unsafe { GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000 != 0 }
+}
+
+#[cfg(target_os = "linux")]
+fn pin_restore_held() -> bool {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConnectionExt, KeyButMask};
+
+    if super::capture::is_wayland() {
+        return false;
+    }
+    let Ok((connection, screen_index)) = x11rb::connect(None) else {
+        return false;
+    };
+    let Some(root) = connection.setup().roots.get(screen_index).map(|screen| screen.root) else {
+        return false;
+    };
+    connection
+        .query_pointer(root)
+        .ok()
+        .and_then(|cookie| cookie.reply().ok())
+        .is_some_and(|reply| reply.mask.contains(KeyButMask::MOD1))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn pin_restore_held() -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn pin_contains_pointer(app: &AppHandle, slot: u8) -> bool {
+    use objc2_app_kit::NSEvent;
+    let Some(window) = app.get_webview_window(&format!("screenshot-pin-{slot}")) else {
+        return false;
+    };
+    let Some(ns_window) = retained(&window) else {
+        return false;
+    };
+    let frame = ns_window.frame();
+    let point = NSEvent::mouseLocation();
+    point.x >= frame.origin.x
+        && point.x <= frame.origin.x + frame.size.width
+        && point.y >= frame.origin.y
+        && point.y <= frame.origin.y + frame.size.height
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pin_contains_pointer(app: &AppHandle, slot: u8) -> bool {
+    let Some((x, y)) = super::capture::desktop_cursor() else {
+        return false;
+    };
+    let Some(window) = app.get_webview_window(&format!("screenshot-pin-{slot}")) else {
+        return false;
+    };
+    let Ok(position) = window.outer_position() else {
+        return false;
+    };
+    let Ok(size) = window.outer_size() else {
+        return false;
+    };
+    x >= f64::from(position.x)
+        && y >= f64::from(position.y)
+        && x <= f64::from(position.x) + f64::from(size.width)
+        && y <= f64::from(position.y) + f64::from(size.height)
 }
 
 #[cfg(target_os = "macos")]
@@ -1830,19 +2282,96 @@ fn raise_overlay(window: &tauri::WebviewWindow, x: f64, y: f64, width: f64, heig
 }
 
 #[cfg(target_os = "macos")]
+fn fullscreen_overlay_behavior() -> objc2_app_kit::NSWindowCollectionBehavior {
+    use objc2_app_kit::NSWindowCollectionBehavior;
+    // CanJoinAllSpaces alone leaves a new window on the desktop Space.
+    // The fullscreen Space of the app in front, including on an extended
+    // display, only admits a window that can join that app.
+    NSWindowCollectionBehavior::CanJoinAllSpaces
+        | NSWindowCollectionBehavior::FullScreenAuxiliary
+        | NSWindowCollectionBehavior::Stationary
+        | NSWindowCollectionBehavior::CanJoinAllApplications
+}
+
+#[cfg(target_os = "macos")]
 fn prepare_capture_window(window: &tauri::WebviewWindow) {
-    use objc2_app_kit::{NSScreenSaverWindowLevel, NSWindowCollectionBehavior};
+    use objc2_app_kit::NSScreenSaverWindowLevel;
     let Some(ns_window) = retained(window) else {
         return;
     };
     ns_window.setLevel(NSScreenSaverWindowLevel);
-    ns_window.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::FullScreenAuxiliary
-            | NSWindowCollectionBehavior::Stationary,
-    );
+    ns_window.setCollectionBehavior(fullscreen_overlay_behavior());
     ns_window.setHidesOnDeactivate(false);
     ns_window.setMovable(false);
+}
+
+/// Put the recording clock and selection frame back onto the Space that is
+/// in front after the capture overlay leaves. A window ordered in while the
+/// overlay was key can stay on the desktop Space and only show up after the
+/// fullscreen app exits.
+pub fn restick_record_chrome(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let app_for_work = app.clone();
+        on_main(app, move || restick_record_chrome_now(&app_for_work));
+        let delayed = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            let app_for_work = delayed.clone();
+            on_main(&delayed, move || restick_record_chrome_now(&app_for_work));
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn restick_record_chrome_now(app: &AppHandle) {
+    for label in FRAME_LABELS {
+        if let Some(window) = app.get_webview_window(label) {
+            stick_visible_capture_window(&window);
+        }
+    }
+    // The bar sits just outside the selection. Raise it after the frame so the
+    // stop button and its hover tip stay above the outline.
+    if let Some(window) = app.get_webview_window(RECORDER_LABEL) {
+        stick_visible_capture_window(&window);
+    }
+    if let Some(window) = app.get_webview_window(CAMERA_LABEL) {
+        if retained(&window).is_some_and(|ns_window| ns_window.isVisible()) {
+            super::macos_chrome::promote(&window);
+            raise_camera_level(&window);
+            order_front(&window);
+            raise_camera_level(&window);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn stick_visible_capture_window(window: &tauri::WebviewWindow) {
+    let Some(ns_window) = retained(window) else {
+        return;
+    };
+    if !ns_window.isVisible() {
+        return;
+    }
+    super::macos_chrome::promote(window);
+    prepare_capture_window(window);
+    order_front(window);
+    prepare_capture_window(window);
+}
+
+#[cfg(target_os = "macos")]
+fn raise_camera_level(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::NSScreenSaverWindowLevel;
+    let Some(ns_window) = retained(window) else {
+        return;
+    };
+    ns_window.setLevel(NSScreenSaverWindowLevel + 1);
+    ns_window.setCollectionBehavior(fullscreen_overlay_behavior());
+    ns_window.setHidesOnDeactivate(false);
 }
 
 /// Remember the desktop rect and move the window off to the left at that size.
@@ -2565,5 +3094,14 @@ mod tests {
             Some(0)
         );
         assert_eq!(super::monitor_slot("screenshot-pin-1"), None);
+    }
+
+    #[test]
+    fn quarter_turn_swaps_the_pin_and_keeps_its_center() {
+        let (x, y, width, height) = super::rotated_pin_frame(10.0, 20.0, 80.0, 40.0);
+        assert_eq!((width, height), (40.0, 80.0));
+        assert_eq!((x + width / 2.0, y + height / 2.0), (50.0, 40.0));
+        let (x, y, width, height) = super::rotated_pin_frame(x, y, width, height);
+        assert_eq!((x, y, width, height), (10.0, 20.0, 80.0, 40.0));
     }
 }

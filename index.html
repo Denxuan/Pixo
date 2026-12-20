@@ -26,7 +26,10 @@
       html[data-surface="panel"] #root,
       html[data-surface="recorder"],
       html[data-surface="recorder"] body,
-      html[data-surface="recorder"] #root {
+      html[data-surface="recorder"] #root,
+      html[data-surface="delay"],
+      html[data-surface="delay"] body,
+      html[data-surface="delay"] #root {
         background: transparent;
       }
 
@@ -54,6 +57,14 @@
         overflow: hidden;
       }
 
+      html[data-surface="pin"],
+      html[data-surface="pin"] body,
+      html[data-surface="pin"] #root {
+        background: transparent;
+        color-scheme: dark;
+        overflow: hidden;
+      }
+
       html[data-surface="shot"] input,
       html[data-surface="shot"] textarea {
         -webkit-user-select: text;
@@ -66,8 +77,16 @@
           document.documentElement.setAttribute("data-surface", "recorder");
           return;
         }
+        if (location.search.indexOf("view=delay") !== -1) {
+          document.documentElement.setAttribute("data-surface", "delay");
+          return;
+        }
         if (location.search.indexOf("view=scroll") !== -1) {
           document.documentElement.setAttribute("data-surface", "scroll");
+          return;
+        }
+        if (location.search.indexOf("view=pin") !== -1) {
+          document.documentElement.setAttribute("data-surface", "pin");
           return;
         }
         if (location.search.indexOf("view=shot") !== -1) {

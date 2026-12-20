@@ -258,7 +258,8 @@ export default function ScreenshotOverlay() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const magnifierRef = useRef<HTMLCanvasElement>(null);
   const magnifierBoxRef = useRef<HTMLDivElement>(null);
-  const colorRef = useRef<HTMLDivElement>(null);
+  const colorRef = useRef<HTMLButtonElement>(null);
+  const colorHexRef = useRef("");
   const toolbarRef = useRef<HTMLDivElement>(null);
   const recordBarRef = useRef<HTMLDivElement>(null);
   const recordFormatRef = useRef(recordFormat);
@@ -861,6 +862,7 @@ export default function ScreenshotOverlay() {
     if (pointerJob.current) cancelAnimationFrame(pointerJob.current);
     pointerJob.current = 0;
     if (magnifierBoxRef.current) magnifierBoxRef.current.style.display = "none";
+    colorHexRef.current = "";
   }
 
   function showMagnifier(point: Point) {
@@ -885,7 +887,9 @@ export default function ScreenshotOverlay() {
       box.style.display = "block";
       box.style.left = `${place.x}px`;
       box.style.top = `${place.y}px`;
-      if (colorRef.current) colorRef.current.textContent = pixelHex(currentImage.data, currentImage.width, currentImage.height, next.x, next.y);
+      const hex = pixelHex(currentImage.data, currentImage.width, currentImage.height, next.x, next.y);
+      colorHexRef.current = hex;
+      if (colorRef.current) colorRef.current.textContent = hex;
     });
   }
 
@@ -1193,6 +1197,17 @@ export default function ScreenshotOverlay() {
     } finally {
       scrollingRef.current = false;
       setScrolling(false);
+    }
+  }
+
+  async function copyMagnifierColor() {
+    const hex = colorHexRef.current || colorRef.current?.textContent?.trim() || "";
+    if (!/^#[0-9A-F]{6}$/.test(hex)) return;
+    try {
+      await screenshotCopyText(hex);
+      setNotice(t("zdx.text.screenshot.colorCopied", { color: hex }));
+    } catch (caught) {
+      setNotice(screenshotErrorText(t, toScreenshotError(caught)));
     }
   }
 
@@ -1550,6 +1565,11 @@ export default function ScreenshotOverlay() {
     if (event.key === "Enter" && !editing && !gestureRef.current && shown && shotModeRef.current === "capture") {
       event.preventDefault();
       void copyImage();
+      return;
+    }
+    if ((event.key === "c" || event.key === "C") && !editing && !event.metaKey && !event.ctrlKey && !event.altKey && colorHexRef.current) {
+      event.preventDefault();
+      void copyMagnifierColor();
     }
   }
 
@@ -1791,7 +1811,21 @@ export default function ScreenshotOverlay() {
       {!pinned && labelBox && <span className="pointer-events-none absolute rounded bg-black/70 px-1.5 py-0.5 text-xs text-white" style={{ left: labelBox.x, top: labelBox.y }}>{label}</span>}
       <div ref={magnifierBoxRef} className="pointer-events-none absolute overflow-hidden rounded-lg bg-black" style={{ display: "none", width: 128 }}>
         <canvas ref={magnifierRef} width={32} height={32} className="block h-32 w-32" style={{ imageRendering: "pixelated" }} />
-        <div ref={colorRef} className="px-2 py-1 text-center text-xs" />
+        <button
+          ref={colorRef}
+          type="button"
+          aria-label={t("zdx.label.screenshot.copyColor")}
+          className="pointer-events-auto w-full border-0 bg-transparent px-2 py-1 text-center text-xs text-white"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void copyMagnifierColor();
+          }}
+        />
       </div>
       {!pinned && textFrame && (
         <div className="pointer-events-none absolute z-10 outline outline-2 outline-dashed outline-[#3B82F6]" style={{ left: textFrame.x / scale, top: textFrame.y / scale, width: textFrame.w / scale, height: textFrame.h / scale }} />

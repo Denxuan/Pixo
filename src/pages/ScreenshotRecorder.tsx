@@ -1,12 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
-import { screenshotRecordClose, screenshotRecordCopy, screenshotRecordDownload, screenshotRecordPreview, screenshotRecordStop, toScreenshotError } from "@/api/screenshot";
+import { screenshotRecordClose, screenshotRecordCopy, screenshotRecordDownload, screenshotRecordPause, screenshotRecordPreview, screenshotRecordResume, screenshotRecordStop, toScreenshotError } from "@/api/screenshot";
 import { PreviewViewport, ZoomButtons, usePreviewZoom } from "@/components/PreviewZoom";
 import { draggedOrigin } from "@/utils/screenshotGeometry";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 
-type RecordPhase = "recording" | "exporting" | "saved" | "error";
+type RecordPhase = "recording" | "paused" | "exporting" | "saved" | "error";
 type RecordFormat = "gif" | "mp4";
 
 type RecordPayload = {
@@ -51,7 +51,11 @@ export default function ScreenshotRecorder() {
   const [mediaUrl, setMediaUrl] = useState("");
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
+  const phaseRef = useRef<RecordPhase>("recording");
+  const elapsedBaseRef = useRef(0);
+  const runStartedRef = useRef(Date.now());
   const zoom = usePreviewZoom();
+  phaseRef.current = phase;
 
   useEffect(() => {
     rootRef.current?.focus();
@@ -95,13 +99,29 @@ export default function ScreenshotRecorder() {
     };
     void listen<RecordPayload>("screenshot://record", (event) => {
       const payload = event.payload;
+      if (payload.phase === "paused") {
+        if (phaseRef.current === "recording") {
+          const next = elapsedBaseRef.current + (Date.now() - runStartedRef.current);
+          elapsedBaseRef.current = next;
+          setElapsed(next);
+        }
+        setPhase("paused");
+        return;
+      }
       if (payload.phase === "recording") {
+        rememberFormat(payload.format);
+        if (phaseRef.current === "paused") {
+          runStartedRef.current = Date.now();
+          setPhase("recording");
+          return;
+        }
         generation += 1;
         dropMedia();
-        rememberFormat(payload.format);
         setPhase("recording");
         setMessage("");
         setNotice("");
+        elapsedBaseRef.current = 0;
+        runStartedRef.current = Date.now();
         setElapsed(0);
         return;
       }
@@ -147,16 +167,25 @@ export default function ScreenshotRecorder() {
 
   useEffect(() => {
     if (phase !== "recording") return;
-    const started = Date.now();
     const timer = window.setInterval(() => {
-      setElapsed(Date.now() - started);
+      setElapsed(elapsedBaseRef.current + (Date.now() - runStartedRef.current));
     }, 200);
     return () => window.clearInterval(timer);
   }, [phase]);
 
+  function togglePause() {
+    if (phase === "recording") void screenshotRecordPause().catch((error) => setNotice(screenshotErrorText(t, toScreenshotError(error))));
+    if (phase === "paused") void screenshotRecordResume().catch((error) => setNotice(screenshotErrorText(t, toScreenshotError(error))));
+  }
+
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (zoom.onKeyDown(event)) return;
-    if (event.key === "Escape" && phase === "recording") {
+    if ((event.key === " " || event.key === "Spacebar") && (phase === "recording" || phase === "paused")) {
+      event.preventDefault();
+      togglePause();
+      return;
+    }
+    if (event.key === "Escape" && (phase === "recording" || phase === "paused")) {
       event.preventDefault();
       void screenshotRecordStop();
       return;
@@ -168,7 +197,9 @@ export default function ScreenshotRecorder() {
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    const target = event.target as HTMLElement;
+    if (event.button !== 0) return;
+    if (target.closest("button") && !target.closest("[data-drag-handle]")) return;
     event.preventDefault();
     const surface = event.currentTarget;
     surface.setPointerCapture(event.pointerId);
@@ -289,34 +320,69 @@ export default function ScreenshotRecorder() {
     ? t("zdx.text.screenshot.recordExporting", { format: formatLabel(format) })
     : phase === "error"
       ? message
-      : t("zdx.text.screenshot.recordClock", { time: formatClock(elapsed) });
+      : phase === "paused"
+        ? t("zdx.text.screenshot.recordPaused", { time: formatClock(elapsed) })
+        : t("zdx.text.screenshot.recordClock", { time: formatClock(elapsed) });
 
   return (
-    <div className="flex h-full w-full p-2">
+    <div className="box-border flex h-full w-full items-center justify-center" style={{ padding: "64px 20px" }}>
       <div
         ref={rootRef}
         tabIndex={0}
-        role="dialog"
+        role="toolbar"
         aria-label={t("zdx.label.screenshot.modeRecord")}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-[20px] px-3 text-white outline-none"
-        style={{ background: "rgba(28, 28, 28, 0.92)" }}
+        className={dragging
+          ? "box-border flex h-11 min-w-0 flex-1 cursor-grabbing items-center gap-0.5 px-1.5 text-white outline-none"
+          : "box-border flex h-11 min-w-0 flex-1 cursor-grab items-center gap-0.5 px-1.5 text-white outline-none"}
+        style={{ borderRadius: 12, background: "rgba(28, 24, 20, 0.96)", border: "1px solid rgba(237, 230, 218, 0.14)", boxShadow: "0 6px 12px rgba(20, 16, 12, 0.35)" }}
         onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
       >
-        {phase === "recording" ? <span className="h-2 w-2 shrink-0 rounded-full bg-[#E5484D]" /> : null}
-        <span className="min-w-0 flex-1 truncate text-sm tabular-nums">{status}</span>
-        {phase === "recording" ? (
-          <button
-            type="button"
-            aria-label={t("zdx.label.screenshot.recordStop")}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              void screenshotRecordStop();
-            }}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-0 bg-[#E5484D] p-0 text-white hover:bg-[#F2555A]"
-          >
-            <span className="block h-2.5 w-2.5 rounded-sm bg-white" />
-          </button>
+        <button
+          type="button"
+          data-drag-handle="true"
+          aria-label={t("zdx.label.screenshot.dragToolbar")}
+          className={dragging
+            ? "flex h-8 w-6 shrink-0 cursor-grabbing items-center justify-center border-0 bg-transparent p-0 text-white/80"
+            : "flex h-8 w-6 shrink-0 cursor-grab items-center justify-center border-0 bg-transparent p-0 text-white/70 hover:text-white"}
+        >
+          <GripGlyph />
+        </button>
+        <span className="mx-0.5 h-5 w-px shrink-0 bg-white/15" />
+        {phase === "recording" ? <span className="ml-1 h-2 w-2 shrink-0 rounded-full bg-[#E5484D]" /> : null}
+        {phase === "paused" ? <span className="ml-1 h-2 w-2 shrink-0 rounded-full bg-[#F5A524]" /> : null}
+        <span className="min-w-0 flex-1 truncate px-1 text-sm tabular-nums">{status}</span>
+        {phase === "recording" || phase === "paused" ? (
+          <>
+            <Tooltip title={phase === "paused" ? t("zdx.label.screenshot.recordResume") : t("zdx.label.screenshot.recordPause")} placement="top" mouseEnterDelay={0.2}>
+              <button
+                type="button"
+                aria-label={phase === "paused" ? t("zdx.label.screenshot.recordResume") : t("zdx.label.screenshot.recordPause")}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  togglePause();
+                }}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent p-0 text-white hover:bg-white/15"
+              >
+                {phase === "paused" ? <RecordGlyph name="resume" /> : <RecordGlyph name="pause" />}
+              </button>
+            </Tooltip>
+            <Tooltip title={t("zdx.label.screenshot.recordStop")} placement="top" mouseEnterDelay={0.2}>
+              <button
+                type="button"
+                aria-label={t("zdx.label.screenshot.recordStop")}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void screenshotRecordStop();
+                }}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent p-0 text-[#FF453A] hover:bg-white/15"
+              >
+                <span className="block h-2.5 w-2.5 rounded-sm bg-[#FF453A]" />
+              </button>
+            </Tooltip>
+          </>
         ) : null}
       </div>
     </div>
@@ -347,6 +413,33 @@ function PreviewButton({
         </button>
       </span>
     </Tooltip>
+  );
+}
+
+function GripGlyph() {
+  return (
+    <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
+      {[2, 8, 14].map((y) => (
+        <g key={y}>
+          <circle cx="2" cy={y} r="1.15" fill="currentColor" />
+          <circle cx="8" cy={y} r="1.15" fill="currentColor" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function RecordGlyph({ name }: { name: "pause" | "resume" }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      {name === "pause" && (
+        <>
+          <rect x="6" y="5" width="4" height="14" rx="1" />
+          <rect x="14" y="5" width="4" height="14" rx="1" />
+        </>
+      )}
+      {name === "resume" && <path d="M8 5.5 v13 l11 -6.5 z" />}
+    </svg>
   );
 }
 

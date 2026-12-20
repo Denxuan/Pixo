@@ -5,6 +5,7 @@
 
 :root[data-boot="dark"],
 :root[data-surface="shot"],
+:root[data-surface="pin"],
 :root[data-surface="scroll"] {
   --pixo-scrollbar: rgba(255, 255, 255, 0.45);
   --pixo-scrollbar-hover: rgba(255, 255, 255, 0.65);

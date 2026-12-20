@@ -10,6 +10,8 @@ mod error;
 mod frame;
 mod hotkey;
 mod library;
+#[cfg(target_os = "macos")]
+mod macos_chrome;
 mod model;
 mod mp4;
 mod ocr;

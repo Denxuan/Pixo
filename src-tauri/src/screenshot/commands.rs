@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use super::error::ScreenshotError;
 use super::model::{EditorDocument, ShotSettings};
@@ -121,6 +121,11 @@ pub fn screenshot_editor_redo(
 #[tauri::command]
 pub fn screenshot_cancel(state: State<'_, ScreenshotState>) -> Result<(), ScreenshotError> {
     state.cancel()
+}
+
+#[tauri::command]
+pub fn screenshot_delay_cancel() {
+    super::session::cancel_capture_delay();
 }
 
 #[tauri::command]
@@ -450,6 +455,23 @@ pub fn screenshot_pin_close(
 }
 
 #[tauri::command]
+pub fn screenshot_pin_rotate(
+    state: State<'_, ScreenshotState>,
+    slot: u8,
+) -> Result<(), ScreenshotError> {
+    state.pin_rotate(slot)
+}
+
+#[tauri::command]
+pub fn screenshot_pin_click_through(
+    state: State<'_, ScreenshotState>,
+    slot: u8,
+    enabled: bool,
+) -> Result<(), ScreenshotError> {
+    state.pin_click_through(slot, enabled)
+}
+
+#[tauri::command]
 pub fn screenshot_open_capture(app: AppHandle) {
     capture_from_app(&app);
 }
@@ -560,6 +582,26 @@ pub fn screenshot_camera_close(app: AppHandle) {
 #[tauri::command]
 pub fn screenshot_record_stop() {
     super::record::stop();
+}
+
+#[tauri::command]
+pub fn screenshot_record_pause(app: AppHandle) -> Result<(), ScreenshotError> {
+    super::record::set_paused(true)?;
+    let _ = app.emit(
+        "screenshot://record",
+        serde_json::json!({ "phase": "paused" }),
+    );
+    Ok(())
+}
+
+#[tauri::command]
+pub fn screenshot_record_resume(app: AppHandle) -> Result<(), ScreenshotError> {
+    super::record::set_paused(false)?;
+    let _ = app.emit(
+        "screenshot://record",
+        serde_json::json!({ "phase": "recording" }),
+    );
+    Ok(())
 }
 
 #[tauri::command]

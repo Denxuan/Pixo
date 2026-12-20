@@ -148,6 +148,10 @@ export function screenshotCancel() {
   return call<void>("screenshot_cancel");
 }
 
+export function screenshotDelayCancel() {
+  return call<void>("screenshot_delay_cancel");
+}
+
 export function screenshotFinish() {
   return call<void>("screenshot_finish");
 }
@@ -175,6 +179,14 @@ export function screenshotCameraClose() {
 
 export function screenshotRecordStop() {
   return call<void>("screenshot_record_stop");
+}
+
+export function screenshotRecordPause() {
+  return call<void>("screenshot_record_pause");
+}
+
+export function screenshotRecordResume() {
+  return call<void>("screenshot_record_resume");
 }
 
 export async function screenshotRecordPreview() {
@@ -255,6 +267,14 @@ export function screenshotPinCopy(slot: number) {
 
 export function screenshotPinClose(slot: number) {
   return call<void>("screenshot_pin_close", { slot });
+}
+
+export function screenshotPinRotate(slot: number) {
+  return call<void>("screenshot_pin_rotate", { slot });
+}
+
+export function screenshotPinClickThrough(slot: number, enabled: boolean) {
+  return call<void>("screenshot_pin_click_through", { slot, enabled });
 }
 
 export function openScreenRecordingSettings() {

@@ -105,7 +105,7 @@ export default function ScreenshotPage() {
     try {
       await screenshotStartMode(mode);
     } catch (error) {
-      if (error instanceof ScreenshotRequestError) {
+      if (error instanceof ScreenshotRequestError && error.code !== "cancelled") {
         setNotice(screenshotErrorText(t, error));
         setRelaunch(error.params.reason === "relaunch_required");
       }

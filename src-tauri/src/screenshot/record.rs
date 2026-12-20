@@ -19,15 +19,18 @@ use super::windows;
 
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const MAX_EDGE: u32 = 1080;
-const HUD_WIDTH: f64 = 168.0;
-const HUD_HEIGHT: f64 = 40.0;
-const HUD_PAD: f64 = 8.0;
+const HUD_WIDTH: f64 = 244.0;
+const HUD_HEIGHT: f64 = 44.0;
+const HUD_PAD: f64 = 20.0;
+// Room above and below the bar so the hover tip is not clipped by the window.
+const HUD_TIP: f64 = 44.0;
 const FRAME_BORDER: f64 = 2.0;
 const PREVIEW_MIN_WIDTH: f64 = 96.0;
 const PREVIEW_MIN_HEIGHT: f64 = 64.0;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
+static PAUSED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RecordFormat {
@@ -91,6 +94,17 @@ pub fn is_active() -> bool {
 
 pub fn stop() {
     STOP.store(true, Ordering::SeqCst);
+    PAUSED.store(false, Ordering::SeqCst);
+    super::audio::set_paused(false);
+}
+
+pub fn set_paused(paused: bool) -> Result<(), ScreenshotError> {
+    if !ACTIVE.load(Ordering::SeqCst) || STOP.load(Ordering::SeqCst) {
+        return Err(ScreenshotError::new("not_found"));
+    }
+    PAUSED.store(paused, Ordering::SeqCst);
+    super::audio::set_paused(paused);
+    Ok(())
 }
 
 pub struct RecordPlan {
@@ -119,6 +133,8 @@ pub fn start(app: AppHandle, plan: RecordPlan) -> Result<(), ScreenshotError> {
     }
     discard_held();
     STOP.store(false, Ordering::SeqCst);
+    PAUSED.store(false, Ordering::SeqCst);
+    super::audio::set_paused(false);
     let (left, top) = recorder_origin(
         plan.monitor_x,
         plan.monitor_y,
@@ -147,18 +163,22 @@ pub fn start(app: AppHandle, plan: RecordPlan) -> Result<(), ScreenshotError> {
         ACTIVE.store(false, Ordering::SeqCst);
         return Err(error);
     }
+    let (window_left, window_top, window_width, window_height) = recorder_window_frame(left, top);
     if let Err(error) = windows::open_recorder(
         &app,
-        left - HUD_PAD,
-        top - HUD_PAD,
-        HUD_WIDTH + HUD_PAD * 2.0,
-        HUD_HEIGHT + HUD_PAD * 2.0,
+        window_left,
+        window_top,
+        window_width,
+        window_height,
     ) {
         windows::close_record_frame(&app);
         ACTIVE.store(false, Ordering::SeqCst);
         return Err(error);
     }
     windows::conceal_overlays(&app);
+    // The overlay was the key window on the fullscreen Space. Order the clock
+    // again now that Space is in front, including on an extended display.
+    windows::restick_record_chrome(&app);
     let _ = app.emit(
         "screenshot://record",
         serde_json::json!({ "phase": "recording", "format": plan.format.as_str() }),
@@ -193,6 +213,7 @@ pub fn start(app: AppHandle, plan: RecordPlan) -> Result<(), ScreenshotError> {
                 }
                 // Leaving the screenshot session deactivates the app. Put the preview back.
                 let _ = windows::show_record_preview(&app, frame.0, frame.1, frame.2, frame.3);
+                windows::restick_record_chrome(&app);
             }
             failed => {
                 emit_outcome(&app, &failed);
@@ -520,6 +541,12 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
     let mut previous_tick = Instant::now();
     let mut stream: Option<RecordStream> = None;
     while !STOP.load(Ordering::SeqCst) {
+        if PAUSED.load(Ordering::SeqCst) {
+            // Leave the pause gap out of the next frame's duration.
+            previous_tick = Instant::now();
+            thread::sleep(Duration::from_millis(30));
+            continue;
+        }
         let started = Instant::now();
         match capture_region(plan.monitor_index, x, y, width, height) {
             Ok(image) => {
@@ -820,6 +847,17 @@ pub fn recorder_origin(
         (sel_y + sel_h - hud_height).clamp(monitor_top, max_y)
     };
     (x, y)
+}
+
+/// Window around the recording bar: shadow padding, plus room for the hover tip.
+fn recorder_window_frame(left: f64, top: f64) -> (f64, f64, f64, f64) {
+    let inset = HUD_PAD + HUD_TIP;
+    (
+        left - HUD_PAD,
+        top - inset,
+        HUD_WIDTH + HUD_PAD * 2.0,
+        HUD_HEIGHT + inset * 2.0,
+    )
 }
 
 /// Four edges around the selection, in logical points: top, right, bottom, left.
@@ -1902,6 +1940,12 @@ fn open_linux_pointer() -> Option<(x11rb::rust_connection::RustConnection, u32)>
     Some((connection, root))
 }
 
+/// Pause time is left out of the recording clock and of each frame's duration.
+#[cfg(test)]
+fn kept_recording_time(elapsed: Duration, paused: Duration) -> Duration {
+    elapsed.saturating_sub(paused)
+}
+
 fn delay_cs(carry_us: &mut i32, elapsed: Duration) -> u16 {
     let micros = elapsed.as_micros().min(i32::MAX as u128);
     *carry_us = carry_us.saturating_add(i32::try_from(micros).unwrap_or(i32::MAX));
@@ -2096,6 +2140,11 @@ mod tests {
     }
 
     #[test]
+    fn recorder_window_leaves_room_for_the_hover_tip() {
+        assert_eq!(recorder_window_frame(100.0, 200.0), (80.0, 136.0, 284.0, 172.0));
+    }
+
+    #[test]
     fn two_frames_encode_as_a_gif() {
         let frame = RgbaImage::from_pixel(2, 2, image::Rgba([220, 40, 40, 255]));
         let bytes = encode_gif(vec![
@@ -2173,6 +2222,18 @@ mod tests {
         assert!(!source.exists());
         assert_eq!(fs::read(&saved).unwrap(), b"mp4-bytes");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pause_time_is_left_out_of_the_recording() {
+        assert_eq!(
+            kept_recording_time(Duration::from_millis(5_000), Duration::from_millis(1_200)),
+            Duration::from_millis(3_800)
+        );
+        assert_eq!(
+            kept_recording_time(Duration::from_millis(800), Duration::from_millis(800)),
+            Duration::ZERO
+        );
     }
 
     #[test]

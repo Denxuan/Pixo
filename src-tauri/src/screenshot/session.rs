@@ -346,7 +346,9 @@ impl ScreenshotState {
             .lock()
             .ok()
             .is_some_and(|slot| slot.is_some());
-        let result = self.start_live(hide_self, mode);
+        let result = self
+            .wait_capture_delay(mode)
+            .and_then(|()| self.start_live(hide_self, mode));
         self.inner.starting.store(false, Ordering::SeqCst);
         if result.is_ok() && !replacing {
             super::ocr::clear_pending_cancel();
@@ -707,8 +709,51 @@ impl ScreenshotState {
     pub fn cancel(&self) -> Result<(), ScreenshotError> {
         super::scroll::request_stop();
         super::ocr::cancel_recognition();
+        cancel_capture_delay();
         self.finish_session(false)?;
         self.emit_session("cancelled", None);
+        Ok(())
+    }
+
+    fn wait_capture_delay(&self, mode: &str) -> Result<(), ScreenshotError> {
+        let seconds = self.lock_settings().capture_delay;
+        if mode == "record" || seconds == 0 {
+            return Ok(());
+        }
+        DELAY_CANCEL.store(false, Ordering::SeqCst);
+        DELAY_ACTIVE.store(true, Ordering::SeqCst);
+        let waited = self.run_capture_delay(seconds);
+        windows::close_delay(&self.inner.app);
+        DELAY_ACTIVE.store(false, Ordering::SeqCst);
+        waited
+    }
+
+    fn run_capture_delay(&self, seconds: u8) -> Result<(), ScreenshotError> {
+        windows::show_delay(&self.inner.app)?;
+        // The delay page may still be loading when the window first appears.
+        std::thread::sleep(Duration::from_millis(180));
+        for left in (1..=seconds).rev() {
+            if DELAY_CANCEL.load(Ordering::SeqCst) {
+                return Err(ScreenshotError::new("cancelled"));
+            }
+            let _ = self.inner.app.emit(
+                "screenshot://delay",
+                serde_json::json!({ "seconds": left }),
+            );
+            for _ in 0..5 {
+                if DELAY_CANCEL.load(Ordering::SeqCst) {
+                    return Err(ScreenshotError::new("cancelled"));
+                }
+                std::thread::sleep(Duration::from_millis(200));
+                let _ = self.inner.app.emit(
+                    "screenshot://delay",
+                    serde_json::json!({ "seconds": left }),
+                );
+            }
+        }
+        if DELAY_CANCEL.load(Ordering::SeqCst) {
+            return Err(ScreenshotError::new("cancelled"));
+        }
         Ok(())
     }
 
@@ -1096,6 +1141,20 @@ impl ScreenshotState {
         let png = self.pin_png(slot)?;
         let history = self.store_png(&png)?;
         Ok(CopyResult { history })
+    }
+
+    pub fn pin_rotate(&self, slot: u8) -> Result<(), ScreenshotError> {
+        if self.pin_png(slot).is_err() {
+            return Err(ScreenshotError::new("not_found"));
+        }
+        windows::rotate_pin(&self.inner.app, slot)
+    }
+
+    pub fn pin_click_through(&self, slot: u8, enabled: bool) -> Result<(), ScreenshotError> {
+        if self.pin_png(slot).is_err() {
+            return Err(ScreenshotError::new("not_found"));
+        }
+        windows::set_pin_click_through(&self.inner.app, slot, enabled)
     }
 
     pub fn pin_close(&self, slot: u8) -> Result<(), ScreenshotError> {
@@ -1552,6 +1611,10 @@ fn hide_own_windows(app: &AppHandle, hide: bool) -> Vec<HiddenWindow> {
             !label.starts_with("screenshot-overlay-")
                 && !label.starts_with("screenshot-pin-")
                 && !label.starts_with("screenshot-scroll")
+                && label != "screenshot-recorder"
+                && label != "screenshot-delay"
+                && label != "screenshot-camera"
+                && !label.starts_with("screenshot-record-frame-")
         })
         .collect();
     windows::hide_app_windows(app, &labels, hide)
@@ -1787,6 +1850,15 @@ fn conflicts_with_clipboard(app: &AppHandle, shortcut: &str) -> bool {
                 .iter()
                 .any(|binding| binding == shortcut)
         })
+}
+
+static DELAY_CANCEL: AtomicBool = AtomicBool::new(false);
+static DELAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn cancel_capture_delay() {
+    if DELAY_ACTIVE.load(Ordering::SeqCst) {
+        DELAY_CANCEL.store(true, Ordering::SeqCst);
+    }
 }
 
 pub fn conflicts_with(app: &AppHandle, shortcuts: &[&str]) -> bool {

@@ -1,6 +1,7 @@
 //! Microphone and speaker capture for MP4 recordings.
 //! Both sources are mixed to 48 kHz stereo PCM.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cpal::SizedSample;
@@ -12,6 +13,15 @@ use screencapturekit::cm::AudioBufferList;
 use screencapturekit::prelude::*;
 
 const RATE: u32 = 48_000;
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_paused(paused: bool) {
+    PAUSED.store(paused, Ordering::SeqCst);
+}
+
+fn paused() -> bool {
+    PAUSED.load(Ordering::SeqCst)
+}
 
 pub(crate) struct AudioCapture {
     microphone_stream: Option<cpal::Stream>,
@@ -218,7 +228,7 @@ fn open_speaker_screen(target: Arc<Mutex<Vec<f32>>>) -> Result<SCStream, String>
                     return;
                 };
                 let stereo = stereo_from_buffers(&list);
-                if stereo.is_empty() {
+                if stereo.is_empty() || paused() {
                     return;
                 }
                 let mut buffered = target.lock().unwrap_or_else(|error| error.into_inner());
@@ -414,7 +424,7 @@ where
                 decoded.extend(data.iter().copied().map(convert));
                 stereo.clear();
                 resampler.push(&decoded, &mut stereo);
-                if stereo.is_empty() {
+                if stereo.is_empty() || paused() {
                     return;
                 }
                 let mut buffered = target.lock().unwrap_or_else(|error| error.into_inner());

@@ -13,6 +13,7 @@ export function screenshotErrorText(t: Translate, error: ScreenshotRequestError)
   if (error.code === "capture_failed" && reason === "empty") return t("zdx.text.screenshot.recordEmpty");
   if (error.code === "capture_failed" && reason === "audio") return t("zdx.text.screenshot.audioUnavailable");
   if (error.code === "unsupported" && reason === "ocr") return t("zdx.text.screenshot.ocrUnsupported");
+  if (error.code === "unsupported" && reason === "pin_click_through") return t("zdx.text.screenshot.pinClickThroughUnavailable");
   if (error.code === "not_found" && reason === "ocr") return t("zdx.text.screenshot.ocrEmpty");
   switch (error.code) {
     case "unsupported":

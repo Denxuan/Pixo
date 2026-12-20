@@ -71,6 +71,7 @@ export type ShotSettings = {
   hideSelf: boolean;
   scrollMaxHeight: number;
   scrollAuto: boolean;
+  captureDelay: 0 | 3 | 5;
   enabled: boolean;
 };
 
