@@ -3,8 +3,9 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use pixo_plugin_abi::HostFns;
@@ -21,6 +22,10 @@ pub const DOWNLOAD_PREFIX: &str = "https://github.com/Denxuan/Pixo/releases/down
 const MAX_BYTES: usize = 80 * 1024 * 1024;
 const RUNTIME_DIR: &str = ".runtime";
 static LIBRARY_SEQ: AtomicU64 = AtomicU64::new(1);
+static ACTIVE_INSTALLS: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+static RECORD_LOCK: Mutex<()> = Mutex::new(());
+static COMMIT_LOCK: Mutex<()> = Mutex::new(());
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(8);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const CATALOG_OK: Duration = Duration::from_secs(180);
@@ -39,6 +44,49 @@ pub struct PluginUpdate {
     pub id: String,
     pub current: String,
     pub latest: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginDownload {
+    id: String,
+    received: u64,
+    total: Option<u64>,
+}
+
+struct InstallClaim {
+    id: String,
+}
+
+impl Drop for InstallClaim {
+    fn drop(&mut self) {
+        ACTIVE_INSTALLS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&self.id);
+    }
+}
+
+fn claim_install(id: &str) -> Result<InstallClaim, String> {
+    let mut active = ACTIVE_INSTALLS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if !active.insert(id.to_string()) {
+        return Err("busy".into());
+    }
+    Ok(InstallClaim { id: id.to_string() })
+}
+
+fn record_guard() -> MutexGuard<'static, ()> {
+    RECORD_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+fn commit_guard() -> MutexGuard<'static, ()> {
+    COMMIT_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
 }
 
 pub fn select_plugin_updates(
@@ -437,6 +485,7 @@ pub async fn plugin_install(
     if !valid_id(&id) {
         return Err("invalid_input".into());
     }
+    let _claim = claim_install(&id)?;
     let catalog = catalog_for(language.clone()).await?;
     let Some(entry) = catalog.into_iter().find(|item| item.id == id) else {
         return Err("not_found".into());
@@ -459,6 +508,7 @@ pub async fn plugin_install(
         Err(_) => return Err("storage".into()),
     };
     if replacing {
+        let _commit = commit_guard();
         ensure_host(&app);
         unload(&app, &entry.id);
         if let Err(error) = park_installed(&dest, &backup) {
@@ -468,12 +518,25 @@ pub async fn plugin_install(
             return Err(error);
         }
     }
-    let downloaded =
-        tauri::async_runtime::spawn_blocking(move || fetch(&url, DOWNLOAD_TIMEOUT)).await;
+    let progress_app = app.clone();
+    let progress_id = entry.id.clone();
+    let downloaded = tauri::async_runtime::spawn_blocking(move || {
+        fetch_with_progress(&url, DOWNLOAD_TIMEOUT, |received, total| {
+            let _ = progress_app.emit(
+                "plugin://download",
+                PluginDownload {
+                    id: progress_id.clone(),
+                    received,
+                    total,
+                },
+            );
+        })
+    })
+    .await;
     let raw = match downloaded {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(error)) => {
-            revert_install(
+            revert_install_locked(
                 &app,
                 &root,
                 &dest,
@@ -485,7 +548,7 @@ pub async fn plugin_install(
             return Err(error);
         }
         Err(_) => {
-            revert_install(
+            revert_install_locked(
                 &app,
                 &root,
                 &dest,
@@ -498,7 +561,7 @@ pub async fn plugin_install(
         }
     };
     if let Err(error) = accept_archive(&entry.url, &raw, &expected) {
-        revert_install(
+        revert_install_locked(
             &app,
             &root,
             &dest,
@@ -511,7 +574,7 @@ pub async fn plugin_install(
     }
     discard_tree(&staging);
     if fs::create_dir_all(&staging).is_err() {
-        revert_install(
+        revert_install_locked(
             &app,
             &root,
             &dest,
@@ -526,7 +589,7 @@ pub async fn plugin_install(
     let mut record = match staged {
         Ok(record) => record,
         Err(error) => {
-            revert_install(
+            revert_install_locked(
                 &app,
                 &root,
                 &dest,
@@ -538,6 +601,7 @@ pub async fn plugin_install(
             return Err(error);
         }
     };
+    let _commit = commit_guard();
     ensure_host(&app);
     unload(&app, &entry.id);
     if let Err(error) = commit_staged(&dest, &staging) {
@@ -710,6 +774,19 @@ fn commit_staged(dest: &Path, staging: &Path) -> Result<(), String> {
     fs::rename(staging, dest).map_err(|_| "storage".to_string())
 }
 
+fn revert_install_locked(
+    app: &AppHandle,
+    root: &Path,
+    dest: &Path,
+    staging: &Path,
+    backup: &Path,
+    replacing: bool,
+    previous: Option<&InstalledRecord>,
+) {
+    let _commit = commit_guard();
+    revert_install(app, root, dest, staging, backup, replacing, previous);
+}
+
 fn revert_install(
     app: &AppHandle,
     root: &Path,
@@ -772,6 +849,8 @@ pub async fn plugin_remove(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 fn remove_plugin(app: &AppHandle, id: &str) -> Result<(), String> {
+    let _claim = claim_install(id)?;
+    let _commit = commit_guard();
     unload(app, id);
     let root = plugins_root(app)?;
     remove_direct_child(&root, id)?;
@@ -781,9 +860,11 @@ fn remove_plugin(app: &AppHandle, id: &str) -> Result<(), String> {
         .app_data_dir()
         .map_err(|_| "storage".to_string())?;
     remove_plugin_data(&data, id)?;
-    let mut records = read_records(&root)?;
+    let _records = record_guard();
+    let mut records = read_records_file(&root)?;
     records.retain(|record| record.id != id);
-    write_records(&root, &records)?;
+    write_records_file(&root, &records)?;
+    drop(_records);
     let _ = app.emit("plugin://changed", ());
     Ok(())
 }
@@ -950,7 +1031,8 @@ pub fn load_installed(app: &AppHandle) {
         next.push(record);
     }
     if changed {
-        let _ = write_records(&root, &next);
+        let _records = record_guard();
+        let _ = write_records_file(&root, &next);
     }
 }
 
@@ -2571,13 +2653,19 @@ fn save_record(root: &Path, record: &InstalledRecord) -> Result<(), String> {
     let package = root.join(&record.id).join("package.tar.gz");
     // The archive hash is checked on the bytes already accepted. The caller stores them.
     let _ = package;
-    let mut records = read_records(root)?;
+    let _records = record_guard();
+    let mut records = read_records_file(root)?;
     records.retain(|item| item.id != record.id);
     records.push(record.clone());
-    write_records(root, &records)
+    write_records_file(root, &records)
 }
 
 fn read_records(root: &Path) -> Result<Vec<InstalledRecord>, String> {
+    let _records = record_guard();
+    read_records_file(root)
+}
+
+fn read_records_file(root: &Path) -> Result<Vec<InstalledRecord>, String> {
     let path = root.join("installed.json");
     if !path.exists() {
         return Ok(Vec::new());
@@ -2586,7 +2674,7 @@ fn read_records(root: &Path) -> Result<Vec<InstalledRecord>, String> {
     serde_json::from_str(&body).map_err(|_| "storage".to_string())
 }
 
-fn write_records(root: &Path, records: &[InstalledRecord]) -> Result<(), String> {
+fn write_records_file(root: &Path, records: &[InstalledRecord]) -> Result<(), String> {
     let body = serde_json::to_string_pretty(records).map_err(|_| "storage".to_string())?;
     fs::write(root.join("installed.json"), body).map_err(|_| "storage".to_string())
 }
@@ -2702,6 +2790,14 @@ fn allowed_final_url(url: &str) -> bool {
 }
 
 fn fetch(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
+    fetch_with_progress(url, timeout, |_, _| {})
+}
+
+fn fetch_with_progress(
+    url: &str,
+    timeout: Duration,
+    progress: impl FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, String> {
     if url != CATALOG_URL && !url.starts_with(DOWNLOAD_PREFIX) {
         return Err("invalid_url".into());
     }
@@ -2718,14 +2814,47 @@ fn fetch(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     if !allowed_final_url(&final_url) {
         return Err("invalid_url".into());
     }
+    let total = response
+        .header("Content-Length")
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value > 0 && *value <= MAX_BYTES as u64);
+    read_download(
+        response.into_reader().take(MAX_BYTES as u64 + 1),
+        total,
+        progress,
+    )
+}
+
+fn read_download(
+    mut reader: impl Read,
+    total: Option<u64>,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, String> {
+    progress(0, total);
     let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(MAX_BYTES as u64 + 1)
-        .read_to_end(&mut body)
-        .map_err(|_| "download".to_string())?;
-    if body.len() > MAX_BYTES {
-        return Err("invalid_archive".into());
+    let mut buf = [0u8; 64 * 1024];
+    let mut last_emit = 0u64;
+    loop {
+        let read = reader
+            .read(&mut buf)
+            .map_err(|_| "download".to_string())?;
+        if read == 0 {
+            break;
+        }
+        body.extend_from_slice(&buf[..read]);
+        if body.len() > MAX_BYTES {
+            return Err("invalid_archive".into());
+        }
+        let received = body.len() as u64;
+        let finished = total.is_some_and(|size| received >= size);
+        if received - last_emit >= 64 * 1024 || finished {
+            progress(received, total);
+            last_emit = received;
+        }
+    }
+    let received = body.len() as u64;
+    if received != last_emit {
+        progress(received, total);
     }
     Ok(body)
 }
@@ -3541,4 +3670,80 @@ fn fixture_dylib() -> std::path::PathBuf {
         .expect("rustc");
     assert!(status.success());
     out
+}
+
+#[cfg(test)]
+mod download_tests {
+    use super::{claim_install, read_download, save_record};
+    use std::io::Cursor;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn download_progress_reports_the_start_and_the_finished_size() {
+        let bytes = vec![7u8; 70 * 1024];
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let body = read_download(Cursor::new(bytes.clone()), Some(bytes.len() as u64), move |received, total| {
+            log.lock().unwrap().push((received, total));
+        })
+        .unwrap();
+        assert_eq!(body, bytes);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.first(), Some(&(0, Some(bytes.len() as u64))));
+        assert_eq!(seen.last(), Some(&(bytes.len() as u64, Some(bytes.len() as u64))));
+        assert!(seen.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+    }
+
+    #[test]
+    fn the_same_plugin_cannot_be_claimed_twice() {
+        let first = claim_install("claim-test").unwrap();
+        assert!(matches!(claim_install("claim-test"), Err(error) if error == "busy"));
+        drop(first);
+        let second = claim_install("claim-test").unwrap();
+        drop(second);
+    }
+
+    #[test]
+    fn parallel_record_writes_keep_both_plugins() {
+        let root = std::env::temp_dir().join(format!("pixo-records-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let left = record("ssh", "aa");
+        let right = record("docker", "bb");
+        std::thread::scope(|scope| {
+            scope.spawn(|| save_record(&root, &left).unwrap());
+            scope.spawn(|| save_record(&root, &right).unwrap());
+        });
+        let mut ids: Vec<_> = super::read_records(&root)
+            .unwrap()
+            .into_iter()
+            .map(|record| record.id)
+            .collect();
+        ids.sort();
+        assert_eq!(ids, vec!["docker".to_string(), "ssh".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn record(id: &str, sha: &str) -> super::InstalledRecord {
+        super::InstalledRecord {
+            id: id.to_string(),
+            version: "1.0.0".into(),
+            order: 1,
+            name_zh: String::new(),
+            name_en: String::new(),
+            description_zh: String::new(),
+            description_en: String::new(),
+            permissions: Vec::new(),
+            process: Vec::new(),
+            sha256: sha.to_string(),
+            ready: true,
+            route: format!("/{id}"),
+            nav_group: "more".into(),
+            icon: String::new(),
+            category_id: String::new(),
+            category_zh: String::new(),
+            category_en: String::new(),
+            browser: "ui.js".into(),
+        }
+    }
 }

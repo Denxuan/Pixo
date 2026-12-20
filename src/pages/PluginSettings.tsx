@@ -6,7 +6,9 @@ import Page from "@/components/Page";
 import PluginNavIcon from "@/plugins/navIcon";
 import { isDesktop } from "@/utils/desktop";
 import { groupPluginCards } from "@/utils/pluginCards";
+import { downloadPercent, type PluginDownloadProgress } from "@/utils/pluginDownload";
 import { membersChanged } from "@/utils/pluginUpdate";
+import { formatBytes } from "@/utils/time";
 
 const PERMISSION_KEYS: Record<string, string> = {
   "dialog:allow-open": "zdx.text.system.plugin.permission.dialog",
@@ -38,10 +40,12 @@ export default function PluginSettings() {
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
   const [updates, setUpdates] = useState<PluginUpdate[]>([]);
   const [errorCode, setErrorCode] = useState("");
-  const [busy, setBusy] = useState("");
+  const [downloads, setDownloads] = useState<Record<string, PluginDownloadProgress>>({});
+  const [removing, setRemoving] = useState("");
   const [catalogPhase, setCatalogPhase] = useState<"loading" | "ready">(desktop ? "loading" : "ready");
   const [refreshing, setRefreshing] = useState(false);
   const request = useRef(0);
+  const activeDownloads = useRef(new Set<string>());
 
   const load = useCallback(async () => {
     const ticket = ++request.current;
@@ -73,8 +77,14 @@ export default function PluginSettings() {
       invalidatePluginInstalled();
       void load();
     });
+    const progress = listen<PluginDownloadProgress>("plugin://download", (event) => {
+      const next = event.payload;
+      if (!next?.id || !activeDownloads.current.has(next.id)) return;
+      setDownloads((current) => ({ ...current, [next.id]: next }));
+    });
     return () => {
       void unlisten.then((stop) => stop());
+      void progress.then((stop) => stop());
     };
   }, [desktop, load]);
 
@@ -104,18 +114,8 @@ export default function PluginSettings() {
       content: [versionText, granted].filter(Boolean).join(" "),
       okText: t("zdx.label.plugin.update"),
       cancelText: t("zdx.label.plugin.cancel"),
-      onOk: async () => {
-        setBusy(item.id);
-        setErrorCode("");
-        try {
-          await pluginInstall(item.id, i18n.language || "zh-CN");
-          invalidatePluginInstalled();
-          await load();
-        } catch {
-          setErrorCode("update");
-        } finally {
-          setBusy("");
-        }
+      onOk: () => {
+        void startDownload(item.id, "update");
       },
     });
   }
@@ -126,19 +126,8 @@ export default function PluginSettings() {
       content: describe(t, entry.description, entry.permissions, entry.process),
       okText: t("zdx.label.plugin.install"),
       cancelText: t("zdx.label.plugin.cancel"),
-      onOk: async () => {
-        setBusy(entry.id);
-        setErrorCode("");
-        try {
-          const installedPlugin = await pluginInstall(entry.id, i18n.language || "zh-CN");
-          invalidatePluginInstalled();
-          await load();
-          if (installedPlugin.ready && installedPlugin.route) navigate(installedPlugin.route);
-        } catch {
-          setErrorCode("install");
-        } finally {
-          setBusy("");
-        }
+      onOk: () => {
+        void startDownload(entry.id, "install");
       },
     });
   }
@@ -154,8 +143,33 @@ export default function PluginSettings() {
     });
   }
 
+  async function startDownload(id: string, kind: "install" | "update") {
+    if (activeDownloads.current.has(id) || removing === id) return;
+    activeDownloads.current.add(id);
+    setDownloads((current) => ({ ...current, [id]: { id, received: 0, total: null } }));
+    setErrorCode("");
+    try {
+      const installedPlugin = await pluginInstall(id, i18n.language || "zh-CN");
+      invalidatePluginInstalled();
+      await load();
+      if (kind === "install" && installedPlugin.ready && installedPlugin.route && activeDownloads.current.size === 1) {
+        navigate(installedPlugin.route);
+      }
+    } catch {
+      setErrorCode(kind);
+    } finally {
+      activeDownloads.current.delete(id);
+      setDownloads((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    }
+  }
+
   async function remove(id: string) {
-    setBusy(id);
+    if (activeDownloads.current.has(id) || removing) return;
+    setRemoving(id);
     setErrorCode("");
     try {
       await pluginRemove(id);
@@ -164,7 +178,7 @@ export default function PluginSettings() {
     } catch {
       setErrorCode("remove");
     } finally {
-      setBusy("");
+      setRemoving("");
     }
   }
 
@@ -217,7 +231,8 @@ export default function PluginSettings() {
             title={availableRows.length > 0 ? t("zdx.label.plugin.installed") : ""}
             items={installedRows}
             updates={updates}
-            busy={busy}
+            downloads={downloads}
+            removing={removing}
             desktop={desktop}
             onOpen={(route) => navigate(route)}
             onUpdate={updatePlugin}
@@ -229,7 +244,8 @@ export default function PluginSettings() {
             title={installedRows.length > 0 ? t("zdx.label.plugin.available") : ""}
             items={availableRows}
             updates={updates}
-            busy={busy}
+            downloads={downloads}
+            removing={removing}
             desktop={desktop}
             onUpdate={updatePlugin}
             onRemove={confirmRemove}
@@ -248,7 +264,8 @@ function PluginCatalogSection({
   title,
   items,
   updates,
-  busy,
+  downloads,
+  removing,
   desktop,
   onOpen,
   onUpdate,
@@ -258,7 +275,8 @@ function PluginCatalogSection({
   title: string;
   items: Array<PluginRow & { category: string }>;
   updates: PluginUpdate[];
-  busy: string;
+  downloads: Record<string, PluginDownloadProgress>;
+  removing: string;
   desktop: boolean;
   onOpen?: (route: string) => void;
   onUpdate: (item: { id: string; name: string; permissions: string[]; process: string[] }) => void;
@@ -274,7 +292,8 @@ function PluginCatalogSection({
             key={item.id}
             item={item}
             update={item.installed ? updates.find((candidate) => candidate.id === item.id) : undefined}
-            busy={busy === item.id}
+            download={downloads[item.id]}
+            removing={removing === item.id}
             desktop={desktop}
             onOpen={onOpen}
             onUpdate={onUpdate}
@@ -290,7 +309,8 @@ function PluginCatalogSection({
 function PluginCatalogCard({
   item,
   update,
-  busy,
+  download,
+  removing,
   desktop,
   onOpen,
   onUpdate,
@@ -299,16 +319,18 @@ function PluginCatalogCard({
 }: {
   item: PluginRow & { category: string };
   update?: PluginUpdate;
-  busy: boolean;
+  download?: PluginDownloadProgress;
+  removing: boolean;
   desktop: boolean;
   onOpen?: (route: string) => void;
   onUpdate: (item: { id: string; name: string; permissions: string[]; process: string[] }) => void;
   onRemove: (id: string, name: string) => void;
   onInstall?: (id: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
-  const canOpen = Boolean(item.installed && item.ready && item.route && onOpen);
+  const canOpen = Boolean(item.installed && item.ready && item.route && onOpen && !download);
+  const percent = download ? downloadPercent(download.received, download.total) : null;
   return (
     <article
       className={canOpen ? "flex min-h-[168px] cursor-pointer flex-col gap-3 p-4" : "flex min-h-[168px] flex-col gap-3 p-4"}
@@ -344,18 +366,28 @@ function PluginCatalogCard({
       {item.installed && !item.ready && (
         <Typography.Text type="warning" style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.unavailable")}</Typography.Text>
       )}
-      {update && (
+      {update && !download && (
         <Typography.Text style={{ fontSize: token.fontSizeSM }}>{t("zdx.text.system.plugin.updateVersion", { current: update.current, latest: update.latest })}</Typography.Text>
+      )}
+      {download && (
+        <div className="flex flex-col gap-1">
+          <Progress percent={percent ?? 0} status="active" showInfo={false} aria-label={t("zdx.label.plugin.downloading", { name: item.name })} />
+          <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            {percent == null
+              ? t("zdx.text.system.plugin.downloadingBytes", { size: formatBytes(download.received, i18n.language) })
+              : t("zdx.text.system.plugin.downloading", { percent })}
+          </Typography.Text>
+        </div>
       )}
       <div className="mt-auto flex flex-wrap items-center justify-end gap-2" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
         {item.installed ? (
           <>
             {canOpen && <Button onClick={() => onOpen?.(item.route)}>{t("zdx.label.plugin.open")}</Button>}
-            {update && <Button type="primary" disabled={busy} loading={busy} onClick={() => onUpdate(item)}>{t("zdx.label.plugin.update")}</Button>}
-            <Button type="text" danger disabled={busy} loading={busy} onClick={() => onRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
+            {update && <Button type="primary" disabled={Boolean(download) || removing} onClick={() => onUpdate(item)}>{t("zdx.label.plugin.update")}</Button>}
+            <Button type="text" danger disabled={Boolean(download)} loading={removing} onClick={() => onRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
           </>
         ) : (
-          <Button type="primary" loading={busy} disabled={!desktop} onClick={() => onInstall?.(item.id)}>{t("zdx.label.plugin.install")}</Button>
+          <Button type="primary" disabled={!desktop || Boolean(download)} onClick={() => onInstall?.(item.id)}>{t("zdx.label.plugin.install")}</Button>
         )}
       </div>
     </article>

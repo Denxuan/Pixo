@@ -46,6 +46,7 @@
         "other": "其他",
         "open": "打开",
         "openNamed": "打开 {{name}}",
+        "downloading": "正在下载 {{name}}",
         "installed": "已安装",
         "available": "可安装"
       },
@@ -455,6 +456,8 @@
           "unavailable": "已安装，但这次没有加载成功。",
           "uiFailed": "这个工具的界面没有打开。",
           "installFailed": "安装没有完成。包的地址或校验不正确。",
+          "downloading": "已下载 {{percent}}%",
+          "downloadingBytes": "已下载 {{size}}",
           "removeFailed": "移除没有完成。",
           "updateFailed": "更新没有完成。",
           "updateVersion": "{{current}} → {{latest}}",

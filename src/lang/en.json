@@ -46,6 +46,7 @@
         "other": "Other",
         "open": "Open",
         "openNamed": "Open {{name}}",
+        "downloading": "Downloading {{name}}",
         "installed": "Installed",
         "available": "Available"
       },
@@ -455,6 +456,8 @@
           "unavailable": "Installed, but it did not load.",
           "uiFailed": "This tool's interface did not open.",
           "installFailed": "Install did not finish. The package address or checksum was rejected.",
+          "downloading": "Downloaded {{percent}}%",
+          "downloadingBytes": "Downloaded {{size}}",
           "removeFailed": "Remove did not finish.",
           "updateFailed": "The update did not finish.",
           "updateVersion": "{{current}} → {{latest}}",
