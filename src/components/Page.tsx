@@ -33,7 +33,7 @@ export default function Page({
     <div className={padded
       ? (fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-8 pb-5 pt-5" : "flex min-h-0 flex-1 flex-col overflow-auto px-8 pb-6 pt-5")
       : (fill ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "flex min-h-0 flex-1 flex-col overflow-auto")}>
-      <div className={fill || wide ? "flex min-h-0 w-full flex-1 flex-col gap-3" : "flex w-full max-w-[800px] flex-col gap-4"}>
+      <div className={fill || wide ? "flex min-h-0 w-full flex-1 flex-col gap-3" : "mx-auto flex w-full max-w-[800px] flex-col gap-4"}>
         {!framed && (
           <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0 flex-[1_1_280px]">

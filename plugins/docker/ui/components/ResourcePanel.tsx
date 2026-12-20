@@ -1234,11 +1234,11 @@ function Overview({ summary }: { summary: EngineSummary }) {
     ...(summary.socket ? [[t("zdx.label.docker.socket"), summary.socket]] : []),
   ];
   return (
-    <dl className="m-0 grid grid-cols-1 gap-3 min-[640px]:grid-cols-2 min-[960px]:grid-cols-3">
+    <dl className="m-0 grid grid-cols-2 gap-4 xl:grid-cols-3">
       {items.map(([label, value]) => (
-        <div key={label} className="rounded-lg px-4 py-3" style={{ background: token.colorFillQuaternary }}>
+        <div key={label} className="rounded-lg px-4 py-4" style={{ background: token.colorFillQuaternary }}>
           <dt className="text-xs" style={{ color: token.colorTextSecondary }}>{label}</dt>
-          <dd className="m-0 mt-1 break-all" style={{ color: token.colorText }}>{value}</dd>
+          <dd className="m-0 mt-2 break-all" style={{ color: token.colorText }}>{value}</dd>
         </div>
       ))}
     </dl>

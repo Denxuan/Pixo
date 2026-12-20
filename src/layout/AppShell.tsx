@@ -120,7 +120,7 @@ export default function AppShell() {
     <Layout className="h-full overflow-hidden" style={{ height: "100%", background: "transparent" }}>
       <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: token.colorBgLayout }}>
         {chrome && (
-          <header aria-label={t("zdx.label.nav.toolbar")} className="pixo-toolbar relative flex h-[52px] shrink-0 items-center gap-2 px-6" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}`, paddingLeft: macos ? 78 : 24, paddingRight: 24 }}>
+          <header aria-label={t("zdx.label.nav.toolbar")} className="pixo-toolbar relative flex h-[52px] shrink-0 items-center gap-2 px-6" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}`, paddingLeft: macos ? 90 : 24, paddingRight: 24 }}>
             {!home && (
               <Button
                 type="text"
@@ -131,9 +131,8 @@ export default function AppShell() {
                 {t("zdx.label.nav.back")}
               </Button>
             )}
-            {home && <img src="/pixo-icon.png" alt="" className="h-4 w-4 shrink-0 rounded" data-tauri-drag-region />}
             <div className="flex min-w-0 flex-1 items-center gap-2" data-tauri-drag-region>
-              <Typography.Title level={5} title={toolbarHint} data-tauri-drag-region style={{ margin: 0, fontSize: 13, lineHeight: "20px" }} ellipsis>{toolbarTitle}</Typography.Title>
+              <Typography.Title level={5} title={toolbarHint} data-tauri-drag-region style={{ margin: 0, fontSize: 13, lineHeight: "20px", fontWeight: home ? 500 : 600 }} ellipsis>{toolbarTitle}</Typography.Title>
             </div>
             <div ref={setExtraHost} className="relative z-1 flex shrink-0 items-center gap-2" />
           </header>
