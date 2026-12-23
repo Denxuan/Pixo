@@ -23,6 +23,7 @@ import type { BrewFilter, BrewPackage, BrewSearchHit, BrewView } from "@plugins/
 import { allowsKind, installedMatches } from "@plugins/brew/ui/list";
 import { ancestorKeys, branchKeys, dependencyTree, toTableRows, type BrewTableRow } from "@plugins/brew/ui/tree";
 import { brewErrorText } from "@plugins/brew/ui/message";
+import { packageBusy, packageKey, upgradingAll } from "@plugins/brew/ui/jobs";
 import { isDesktop } from "@/utils/desktop";
 import { confirmToolChange } from "@/utils/toolToggle";
 import { brewToggle } from "@plugins/brew/ui/toggle";
@@ -39,7 +40,9 @@ export default function BrewPage() {
   const [hits, setHits] = useState<BrewSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
-  const [acting, setActing] = useState(false);
+  const [pending, setPending] = useState<string[]>([]);
+  const [checkingNow, setCheckingNow] = useState(false);
+  const [updatingAllNow, setUpdatingAllNow] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [reveal, setReveal] = useState("");
   const filterRef = useRef(filter);
@@ -166,8 +169,7 @@ export default function BrewPage() {
     setExpandedKeys(branchKeys(toTableRows(dependencyTree(view.packages, filter, query))));
   }, [filter, query, view]);
 
-  async function run(action: () => Promise<BrewView>) {
-    setActing(true);
+  async function settle(action: () => Promise<BrewView>) {
     setError("");
     try {
       setView(await action());
@@ -175,8 +177,34 @@ export default function BrewPage() {
       setError(caught instanceof BrewRequestError ? brewErrorText(t, caught) : t("zdx.text.brew.error.unknown"));
       const cached = await brewCached().catch(() => null);
       if (cached) setView(cached);
+    }
+  }
+
+  async function runCheck() {
+    setCheckingNow(true);
+    try {
+      await settle(brewCheckUpdates);
     } finally {
-      setActing(false);
+      setCheckingNow(false);
+    }
+  }
+
+  async function runAll() {
+    setUpdatingAllNow(true);
+    try {
+      await settle(() => brewUpgradeAll(prompt));
+    } finally {
+      setUpdatingAllNow(false);
+    }
+  }
+
+  async function runItem(kind: string, name: string, action: () => Promise<BrewView>) {
+    const key = packageKey(kind, name);
+    setPending((current) => current.includes(key) ? current : [...current, key]);
+    try {
+      await settle(action);
+    } finally {
+      setPending((current) => current.filter((item) => item !== key));
     }
   }
 
@@ -204,7 +232,10 @@ export default function BrewPage() {
     );
   }
 
-  const busy = acting || view.status.busy;
+  const jobs = view.status.jobs ?? [];
+  const itemBusy = (kind: string, name: string) => packageBusy(jobs, pending, kind, name);
+  const checking = checkingNow || view.status.phase === "checking" || jobs.some((job) => job.phase === "checking");
+  const updatingAll = updatingAllNow || upgradingAll(jobs);
   const updatable = view.packages.filter((item) => item.updatable);
   const selfUpdating = view.packages.filter((item) => item.selfUpdating);
   const tree = dependencyTree(view.packages, filter, query);
@@ -225,7 +256,7 @@ export default function BrewPage() {
       extra={view.status.missing ? undefined : (
         <>
           {phaseText !== phaseKey && <StatusDot tone="busy" label={phaseText} />}
-          <Button onClick={() => void run(brewCheckUpdates)} loading={view.status.phase === "checking"} disabled={busy}>{t("zdx.label.brew.check")}</Button>
+          <Button onClick={() => void runCheck()} loading={checking} disabled={checking}>{t("zdx.label.brew.check")}</Button>
           <Dropdown
             trigger={["click"]}
             menu={{
@@ -258,15 +289,16 @@ export default function BrewPage() {
                   <Typography.Title level={5} style={{ margin: 0 }}>{t("zdx.label.brew.updatable")}</Typography.Title>
                   <Typography.Text type="secondary">{updatable.length}</Typography.Text>
                 </Flex>
-                <Button type="primary" loading={view.status.phase === "upgrading"} disabled={busy || updatable.length === 0} onClick={() => confirmAll(t, () => run(() => brewUpgradeAll(prompt)))}>{t("zdx.label.brew.updateAll")}</Button>
+                <Button type="primary" loading={updatingAll} disabled={updatingAll || updatable.length === 0} onClick={() => confirmAll(t, () => runAll())}>{t("zdx.label.brew.updateAll")}</Button>
               </Flex>
               {updatable.length === 0 && <Typography.Text type="secondary">{t("zdx.text.brew.emptyUpdatable")}</Typography.Text>}
               {updatable.length > 0 && (
                 <UpdatableTable
                   items={updatable}
-                  busy={busy}
+                  updatingAll={updatingAll}
+                  itemBusy={itemBusy}
                   target={target}
-                  onUpdate={(item) => void run(() => brewUpgrade(item.kind, item.name, prompt))}
+                  onUpdate={(item) => void runItem(item.kind, item.name, () => brewUpgrade(item.kind, item.name, prompt))}
                 />
               )}
             </section>
@@ -316,21 +348,21 @@ export default function BrewPage() {
               <InstalledTable
                 rows={rows}
                 expandedRowKeys={expandedKeys}
-                busy={busy}
+                itemBusy={itemBusy}
                 target={target}
                 emptyText={query.trim() ? t("zdx.text.brew.noMatch") : t("zdx.text.brew.emptyInstalled")}
                 onExpandedRowsChange={setExpandedKeys}
                 onOpen={(item) => void brewOpen(item.kind, item.name).catch((caught: unknown) => setError(caught instanceof BrewRequestError ? brewErrorText(t, caught) : t("zdx.text.brew.error.unknown")))}
-                onPin={(item) => void run(() => brewPin(item.kind, item.name, !item.pinned))}
-                onUninstall={(item) => confirmRemove(t, item.displayName, () => run(() => brewUninstall(item.kind, item.name, prompt)))}
+                onPin={(item) => void runItem(item.kind, item.name, () => brewPin(item.kind, item.name, !item.pinned))}
+                onUninstall={(item) => confirmRemove(t, item.displayName, () => runItem(item.kind, item.name, () => brewUninstall(item.kind, item.name, prompt)))}
               />
               {query.trim() && (
                 <AvailableTable
                   hits={visibleHits}
-                  busy={busy}
+                  itemBusy={itemBusy}
                   searching={searching}
                   error={searchError}
-                  onInstall={(item) => void run(() => brewInstall(item.kind, item.name, prompt))}
+                  onInstall={(item) => void runItem(item.kind, item.name, () => brewInstall(item.kind, item.name, prompt))}
                 />
               )}
             </section>
@@ -379,7 +411,7 @@ function versionText(item: BrewPackage) {
 function InstalledTable({
   rows,
   expandedRowKeys,
-  busy,
+  itemBusy,
   target,
   emptyText,
   onExpandedRowsChange,
@@ -389,7 +421,7 @@ function InstalledTable({
 }: {
   rows: BrewTableRow[];
   expandedRowKeys: string[];
-  busy: boolean;
+  itemBusy: (kind: string, name: string) => boolean;
   target: string;
   emptyText: string;
   onExpandedRowsChange: (keys: string[]) => void;
@@ -474,13 +506,16 @@ function InstalledTable({
             width: 236,
             align: "right",
             onCell: () => ({ style: { whiteSpace: "nowrap" } }),
-            render: (_, row) => (
-              <div className="inline-flex items-center justify-end gap-2">
-                {row.item.appName && <Button size="small" disabled={busy} onClick={() => onOpen(row.item)}>{t("zdx.label.brew.open")}</Button>}
-                <Button size="small" disabled={busy} onClick={() => onPin(row.item)}>{t(row.item.pinned ? "zdx.label.brew.unpin" : "zdx.label.brew.pin")}</Button>
-                <Button size="small" danger disabled={busy} onClick={() => onUninstall(row.item)}>{t("zdx.label.brew.uninstall")}</Button>
-              </div>
-            ),
+            render: (_, row) => {
+              const busy = itemBusy(row.item.kind, row.item.name);
+              return (
+                <div className="inline-flex items-center justify-end gap-2">
+                  {row.item.appName && <Button size="small" onClick={() => onOpen(row.item)}>{t("zdx.label.brew.open")}</Button>}
+                  <Button size="small" disabled={busy} onClick={() => onPin(row.item)}>{t(row.item.pinned ? "zdx.label.brew.unpin" : "zdx.label.brew.pin")}</Button>
+                  <Button size="small" danger disabled={busy} onClick={() => onUninstall(row.item)}>{t("zdx.label.brew.uninstall")}</Button>
+                </div>
+              );
+            },
           },
         ]}
       />
@@ -490,12 +525,14 @@ function InstalledTable({
 
 function UpdatableTable({
   items,
-  busy,
+  updatingAll,
+  itemBusy,
   target,
   onUpdate,
 }: {
   items: BrewPackage[];
-  busy: boolean;
+  updatingAll: boolean;
+  itemBusy: (kind: string, name: string) => boolean;
   target: string;
   onUpdate: (item: BrewPackage) => void;
 }) {
@@ -534,7 +571,10 @@ function UpdatableTable({
             title: t("zdx.label.brew.actions"),
             width: 100,
             align: "right",
-            render: (_, item) => <Button size="small" disabled={busy} onClick={() => onUpdate(item)}>{t("zdx.label.brew.update")}</Button>,
+            render: (_, item) => {
+              const busy = updatingAll || itemBusy(item.kind, item.name);
+              return <Button size="small" loading={itemBusy(item.kind, item.name)} disabled={busy} onClick={() => onUpdate(item)}>{t("zdx.label.brew.update")}</Button>;
+            },
           },
         ]}
       />
@@ -544,13 +584,13 @@ function UpdatableTable({
 
 function AvailableTable({
   hits,
-  busy,
+  itemBusy,
   searching,
   error,
   onInstall,
 }: {
   hits: BrewSearchHit[];
-  busy: boolean;
+  itemBusy: (kind: string, name: string) => boolean;
   searching: boolean;
   error: string;
   onInstall: (item: BrewSearchHit) => void;
@@ -589,7 +629,10 @@ function AvailableTable({
                 title: t("zdx.label.brew.actions"),
                 width: 100,
                 align: "right",
-                render: (_, row) => <Button size="small" disabled={busy} onClick={() => onInstall(row)}>{t("zdx.label.brew.install")}</Button>,
+                render: (_, row) => {
+                  const busy = itemBusy(row.kind, row.name);
+                  return <Button size="small" loading={busy} disabled={busy} onClick={() => onInstall(row)}>{t("zdx.label.brew.install")}</Button>;
+                },
               },
             ]}
           />

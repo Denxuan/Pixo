@@ -1,11 +1,18 @@
 export type BrewKind = "formula" | "cask";
 
+export type BrewJob = {
+  kind: string;
+  name: string;
+  phase: string;
+};
+
 export type BrewStatus = {
   enabled: boolean;
   present: boolean;
   missing: boolean;
   busy: boolean;
   phase: string;
+  jobs: BrewJob[];
   checkedAt: number | null;
 };
 

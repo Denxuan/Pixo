@@ -11,6 +11,7 @@ use super::host;
 use super::model::{Kind, Package, classify, valid_prompt, valid_token};
 use super::parse::{parse_installed, parse_outdated, parse_search, search_is_empty};
 use super::process::{self, RunOptions};
+use super::queue::{Gate, JobView, Ticket};
 use super::store::Store;
 
 #[derive(Clone, Serialize)]
@@ -38,6 +39,7 @@ pub struct BrewStatus {
     pub missing: bool,
     pub busy: bool,
     pub phase: String,
+    pub jobs: Vec<JobView>,
     pub checked_at: Option<i64>,
 }
 
@@ -58,8 +60,6 @@ pub struct SearchHit {
 struct Cache {
     present: bool,
     looked: bool,
-    busy: bool,
-    phase: String,
     checked_at: Option<i64>,
     packages: Vec<PackageView>,
 }
@@ -69,8 +69,6 @@ impl Default for Cache {
         Self {
             present: false,
             looked: false,
-            busy: false,
-            phase: "idle".into(),
             checked_at: None,
             packages: Vec::new(),
         }
@@ -81,6 +79,7 @@ pub struct BrewState {
     dir: PathBuf,
     store: Mutex<Store>,
     cache: Arc<Mutex<Cache>>,
+    gate: Arc<Gate>,
 }
 
 static STATE: OnceLock<BrewState> = OnceLock::new();
@@ -94,16 +93,12 @@ pub fn state() -> Option<&'static BrewState> {
 }
 
 struct BusyGuard {
-    cache: Arc<Mutex<Cache>>,
+    ticket: Option<Ticket>,
 }
 
 impl Drop for BusyGuard {
     fn drop(&mut self) {
-        {
-            let mut cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
-            cache.busy = false;
-            cache.phase = "idle".into();
-        }
+        self.ticket.take();
         host::emit("snapshot", &());
     }
 }
@@ -114,6 +109,7 @@ impl BrewState {
             dir,
             store: Mutex::new(store),
             cache: Arc::new(Mutex::new(Cache::default())),
+            gate: Arc::new(Gate::new()),
         }
     }
 
@@ -157,7 +153,7 @@ impl BrewState {
 
     pub fn check_updates(&self) -> Result<BrewView, BrewError> {
         self.ensure_enabled()?;
-        let _guard = self.begin("checking")?;
+        let _guard = self.begin("checking");
         let brew = self.require_brew()?;
         let finished = process::run(
             &brew,
@@ -184,7 +180,7 @@ impl BrewState {
         if !valid_token(query) {
             return Err(BrewError::new("invalid_input"));
         }
-        let _guard = self.begin("searching")?;
+        let _guard = self.begin("searching");
         let brew = self.require_brew()?;
         let formulae = self.search_kind(&brew, Kind::Formula, query.trim())?;
         let casks = self.search_kind(&brew, Kind::Cask, query.trim())?;
@@ -234,7 +230,7 @@ impl BrewState {
         if !valid_prompt(prompt) {
             return Err(BrewError::new("invalid_input"));
         }
-        let _guard = self.begin("upgrading")?;
+        let _guard = self.begin("upgrading");
         let brew = self.require_brew()?;
         let askpass = process::write_askpass(&self.dir, prompt)?;
         let finished = process::run(
@@ -306,7 +302,7 @@ impl BrewState {
         if self.is_busy() {
             return Ok(());
         }
-        let _guard = self.begin("reading")?;
+        let _guard = self.try_begin("reading")?;
         match process::locate_brew() {
             Some(brew) => self.load_into_cache(&brew),
             None => {
@@ -333,7 +329,7 @@ impl BrewState {
         if askpass && !valid_prompt(prompt) {
             return Err(BrewError::new("invalid_input"));
         }
-        let _guard = self.begin(phase)?;
+        let _guard = self.begin_job(phase, kind.as_str(), name.trim());
         let brew = self.require_brew()?;
         let askpass_path = if askpass {
             Some(process::write_askpass(&self.dir, prompt)?)
@@ -486,22 +482,25 @@ impl BrewState {
     }
 
     fn is_busy(&self) -> bool {
-        self.cache
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .busy
+        self.gate.busy()
     }
 
-    fn begin(&self, phase: &str) -> Result<BusyGuard, BrewError> {
-        let mut cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
-        if cache.busy {
-            return Err(BrewError::new("busy"));
-        }
-        cache.busy = true;
-        cache.phase = phase.to_string();
-        drop(cache);
+    fn begin(&self, phase: &str) -> BusyGuard {
+        self.begin_job(phase, "", "")
+    }
+
+    fn begin_job(&self, phase: &str, kind: &str, name: &str) -> BusyGuard {
+        let id = self.gate.enqueue(phase, kind, name);
         host::emit("snapshot", &());
-        Ok(BusyGuard { cache: Arc::clone(&self.cache) })
+        let ticket = self.gate.wait(id);
+        host::emit("snapshot", &());
+        BusyGuard { ticket: Some(ticket) }
+    }
+
+    fn try_begin(&self, phase: &str) -> Result<BusyGuard, BrewError> {
+        let ticket = self.gate.try_enter(phase).ok_or_else(|| BrewError::new("busy"))?;
+        host::emit("snapshot", &());
+        Ok(BusyGuard { ticket: Some(ticket) })
     }
 
     fn view(&self) -> Result<BrewView, BrewError> {
@@ -517,8 +516,9 @@ impl BrewState {
                 enabled,
                 present: cache.present,
                 missing,
-                busy: cache.busy,
-                phase: cache.phase.clone(),
+                busy: self.gate.busy(),
+                phase: self.gate.phase(),
+                jobs: self.gate.jobs(),
                 checked_at: cache.checked_at,
             },
             packages: if enabled {

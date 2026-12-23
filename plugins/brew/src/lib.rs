@@ -8,6 +8,7 @@ mod host;
 mod model;
 mod parse;
 mod process;
+mod queue;
 mod service;
 mod store;
 mod tray;
