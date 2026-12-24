@@ -43,6 +43,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > website/public/latest.json
+      - name: Write plugin catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download plugins -R "${GITHUB_REPOSITORY}" -p plugins.json -O website/public/plugins.json
       - name: Build website
         working-directory: website
         env:

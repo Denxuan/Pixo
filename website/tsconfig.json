@@ -10,5 +10,5 @@
     "types": ["vite/client"]
   },
   "include": ["src"],
-  "exclude": ["src/release.test.ts"]
+  "exclude": ["src/release.test.ts", "src/plugins.test.ts"]
 }

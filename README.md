@@ -4,7 +4,7 @@ Pixo 是留在本机的桌面工具箱，面向 macOS、Windows 和 Linux。剪�
 
 数据放在本机应用目录，不上传。密码和口令进系统钥匙串。产品边界、数据位置和退出后还留下什么，写在 [docs/product.md](docs/product.md)。Docker 如何借用 SSH 主机，写在 [docs/docker-design.md](docs/docker-design.md)。
 
-官网在 `website/`，推送到 `master` 后由 GitHub Pages 发布到 https://denxuan.github.io/Pixo/ 。本地预览：
+官网在 `website/`，推送到 `master` 后由 GitHub Pages 发布到 https://denxuan.github.io/Pixo/ 。插件列表和接入说明在 https://denxuan.github.io/Pixo/plugins.html 。本地预览：
 
 ```sh
 pnpm --dir website install

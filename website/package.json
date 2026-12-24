@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test src/release.test.ts"
+    "test": "node --experimental-strip-types --test src/release.test.ts src/plugins.test.ts"
   },
   "devDependencies": {
     "typescript": "~7.0.2",

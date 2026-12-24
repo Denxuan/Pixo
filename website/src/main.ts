@@ -1,6 +1,7 @@
 import "./style.css";
 
-import { detectLang, t, type CopyKey, type Lang } from "./i18n";
+import { applyStaticCopy, bindLang, lang } from "./chrome";
+import { t, type CopyKey } from "./i18n";
 import {
   detectKind,
   findAsset,
@@ -35,30 +36,12 @@ const OS_LABEL: Record<AssetKind, CopyKey> = {
   "linux-arm64-deb": "osLinux",
 };
 
-let lang: Lang = detectLang();
 let selected = 0;
 let assets: ReleaseAsset[] = [];
 let version = "";
 
 function applyCopy() {
-  document.documentElement.lang = lang;
-  document.title = t(lang, "title");
-  const description = document.querySelector('meta[name="description"]');
-  if (description) description.setAttribute("content", t(lang, "description"));
-
-  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
-    const key = node.dataset.i18n as CopyKey;
-    node.textContent = t(lang, key);
-  }
-  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-placeholder]")) {
-    const key = node.dataset.i18nPlaceholder as CopyKey;
-    node.setAttribute("placeholder", t(lang, key));
-  }
-  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-aria]")) {
-    const key = node.dataset.i18nAria as CopyKey;
-    node.setAttribute("aria-label", t(lang, key));
-  }
-
+  applyStaticCopy();
   const lead = document.getElementById("download-lead");
   if (lead) {
     lead.textContent = version ? t(lang, "downloadLead", { version }) : t(lang, "downloadLeadFallback");
@@ -176,14 +159,6 @@ function bindSearch() {
   });
 }
 
-function bindLang() {
-  document.querySelector("[data-lang-toggle]")?.addEventListener("click", () => {
-    lang = lang === "zh-CN" ? "en" : "zh-CN";
-    localStorage.setItem("pixo-site-lang", lang);
-    applyCopy();
-  });
-}
-
 function bindCopy() {
   const button = document.getElementById("copy-brew");
   button?.addEventListener("click", async () => {
@@ -202,6 +177,6 @@ function bindCopy() {
 await readArchitecture();
 applyCopy();
 bindSearch();
-bindLang();
+bindLang(() => applyCopy());
 bindCopy();
 void loadRelease();

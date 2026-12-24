@@ -38,3 +38,4 @@ plugins/*/target/
 website/node_modules
 website/dist
 website/public/latest.json
+website/public/plugins.json

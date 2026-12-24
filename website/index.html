@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap" rel="stylesheet" />
     <script type="module" src="/src/main.ts"></script>
   </head>
-  <body>
+  <body data-title-key="title" data-description-key="description">
     <a class="skip" href="#content" data-i18n="skip">跳到正文</a>
     <header class="top">
       <a class="brand" href="#top">
@@ -23,6 +23,7 @@
       </a>
       <nav class="nav" aria-label="Pixo">
         <a href="#tools" data-i18n="navTools">工具</a>
+        <a href="./plugins.html" data-i18n="navPlugins">插件</a>
         <a href="#local" data-i18n="navLocal">本机</a>
         <a href="#download" data-i18n="navDownload">下载</a>
         <a href="https://github.com/Denxuan/Pixo" data-i18n="github">GitHub</a>
@@ -54,7 +55,8 @@
 
       <section class="tools" id="tools">
         <h2 data-i18n="toolsTitle">只留下你打开的工具</h2>
-        <p class="section-lead" data-i18n="toolsLead">主程序自带剪贴板和截图。SSH、Docker，以及 macOS 上的 Homebrew，从插件页安装后才出现。每一项都可以整项关闭。</p>
+        <p class="section-lead" data-i18n="toolsLead">主程序自带剪贴板和截图。SSH、Docker、Homebrew、接口和开发者工具从插件页安装后才出现。每一项都可以整项关闭。</p>
+        <p><a class="text-link" href="./plugins.html" data-i18n="navPlugins">插件</a></p>
         <div class="tool-board">
           <article>
             <h3 data-i18n="clipboardTitle">剪贴板</h3>
@@ -72,9 +74,17 @@
             <h3 data-i18n="dockerTitle">Docker</h3>
             <p data-i18n="dockerBody">管理本机和远程的容器。远程连接可以借用已经保存的 SSH 主机。</p>
           </article>
-          <article class="brew">
+          <article>
             <h3 data-i18n="brewTitle">Homebrew</h3>
             <p data-i18n="brewBody">在 macOS 上查看、安装和更新本机的 Homebrew 软件。搜索时最多列出几个已安装的包。</p>
+          </article>
+          <article>
+            <h3 data-i18n="apiTitle">接口</h3>
+            <p data-i18n="apiBody">调试 HTTP、SSE、WebSocket、Socket.IO 和 gRPC 接口。</p>
+          </article>
+          <article class="brew">
+            <h3 data-i18n="devtoolsTitle">开发者工具</h3>
+            <p data-i18n="devtoolsBody">时间戳、Cron、UUID、密码、HMAC、JWT、Base64、编解码和 JSON 对比。</p>
           </article>
         </div>
       </section>
