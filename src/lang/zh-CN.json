@@ -27,7 +27,8 @@
         "expand": "展开菜单",
         "toolbar": "工具栏",
         "home": "首页",
-        "back": "返回"
+        "back": "返回",
+        "backToTools": "回到工具列表"
       },
       "home": {
         "title": "工具",

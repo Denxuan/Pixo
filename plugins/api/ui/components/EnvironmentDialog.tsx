@@ -279,8 +279,8 @@ function NavButton({ selected, label, mark, onClick }: { selected: boolean; labe
       aria-current={selected ? "page" : undefined}
       style={{
         width: "calc(100% - 16px)",
-        background: selected ? token.colorPrimaryBg : "transparent",
-        color: selected ? token.colorPrimary : token.colorText,
+        background: selected ? token.colorFillQuaternary : "transparent",
+        color: token.colorText,
         border: 0,
         borderRadius: token.borderRadius,
         cursor: "pointer",

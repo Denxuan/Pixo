@@ -109,7 +109,11 @@ export default function DevtoolsPage() {
             action={<Button type="primary" onClick={() => toggle(true)}>{t("zdx.label.devtools.enable")}</Button>}
           />
         )}
-        {status?.enabled && !Pane && <ToolCards onOpen={setTool} />}
+        {status?.enabled && !Pane && (
+          <div className="mx-auto w-full max-w-[920px]">
+            <ToolCards onOpen={setTool} />
+          </div>
+        )}
         {status?.enabled && openedTools.length > 0 ? (
           <div className={Pane ? "flex flex-col gap-3" : "hidden"} hidden={!Pane} inert={!Pane || undefined} aria-hidden={!Pane}>
             <div className="flex shrink-0 flex-wrap items-center gap-2">

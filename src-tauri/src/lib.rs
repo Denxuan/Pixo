@@ -107,9 +107,9 @@ pub(crate) fn ensure_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 fn window_canvas() -> Color {
     if startup_dark() {
-        Color(28, 28, 30, 255)
+        Color(18, 18, 20, 255)
     } else {
-        Color(245, 245, 247, 255)
+        Color(235, 235, 239, 255)
     }
 }
 

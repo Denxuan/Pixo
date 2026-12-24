@@ -169,12 +169,25 @@ html[data-material="mica"] .pixo-sider-fill {
   background: color-mix(in srgb, var(--pixo-sider) 55%, transparent);
 }
 
+.ant-table-wrapper .ant-table {
+  background: transparent;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th {
+  background: transparent !important;
+  color: var(--pixo-muted);
+  font-weight: 600;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom-color: var(--pixo-border) !important;
+}
+
 .pixo-home-card {
   transition: border-color 120ms ease, background-color 120ms ease, transform 100ms ease-out;
 }
 
 .pixo-home-card:hover {
-  border-color: var(--pixo-primary) !important;
   background: var(--pixo-hover) !important;
 }
 

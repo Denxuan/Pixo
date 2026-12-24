@@ -48,9 +48,9 @@ pub fn set_reduced_transparency(app: &AppHandle, enabled: bool) -> Result<&'stat
             .map(|theme| theme == tauri::Theme::Dark)
             .unwrap_or(false);
         let color = if dark {
-            tauri::window::Color(28, 28, 30, 255)
+            tauri::window::Color(18, 18, 20, 255)
         } else {
-            tauri::window::Color(245, 245, 247, 255)
+            tauri::window::Color(235, 235, 239, 255)
         };
         window
             .set_background_color(Some(color))

@@ -74,6 +74,7 @@ export default defineConfig({
             "RedoOutlined",
             "ReloadOutlined",
             "RightOutlined",
+            "SearchOutlined",
             "SettingOutlined",
             "SyncOutlined",
             "UploadOutlined",

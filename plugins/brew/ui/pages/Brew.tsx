@@ -286,7 +286,7 @@ export default function BrewPage() {
             <section aria-label={t("zdx.label.brew.updatable")} className="shrink-0">
               <Flex justify="space-between" align="center" gap={12} className="mb-2">
                 <Flex align="center" gap={8}>
-                  <Typography.Title level={5} style={{ margin: 0 }}>{t("zdx.label.brew.updatable")}</Typography.Title>
+                  <Typography.Text style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{t("zdx.label.brew.updatable")}</Typography.Text>
                   <Typography.Text type="secondary">{updatable.length}</Typography.Text>
                 </Flex>
                 <Button type="primary" loading={updatingAll} disabled={updatingAll || updatable.length === 0} onClick={() => confirmAll(t, () => runAll())}>{t("zdx.label.brew.updateAll")}</Button>
@@ -318,7 +318,7 @@ export default function BrewPage() {
             <section aria-label={t("zdx.label.brew.installed")} className="flex min-h-0 flex-1 flex-col gap-2">
               <Flex justify="space-between" align="center" gap={12} wrap className="shrink-0">
                 <Flex align="center" gap={8}>
-                  <Typography.Title level={5} style={{ margin: 0 }}>{t("zdx.label.brew.installed")}</Typography.Title>
+                  <Typography.Text style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{t("zdx.label.brew.installed")}</Typography.Text>
                   <Typography.Text type="secondary">{installedCount}</Typography.Text>
                 </Flex>
                 <Flex gap={8} wrap>
@@ -599,7 +599,7 @@ function AvailableTable({
   return (
     <Flex vertical gap={8} className="shrink-0">
       <Flex align="center" gap={8}>
-        <Typography.Title level={5} style={{ margin: 0 }}>{t("zdx.label.brew.available")}</Typography.Title>
+        <Typography.Text style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{t("zdx.label.brew.available")}</Typography.Text>
         {searching && <Spin size="small" />}
       </Flex>
       {error && <Alert type="warning" showIcon message={error} />}

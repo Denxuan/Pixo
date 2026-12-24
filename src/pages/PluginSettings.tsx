@@ -221,7 +221,7 @@ export default function PluginSettings() {
         </Button>
       )}
     >
-      <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-5">
+      <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
         {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
         {error && <Alert type="error" showIcon message={error} />}
         {catalogPhase === "loading" && <Flex justify="center"><Spin /></Flex>}
@@ -286,7 +286,7 @@ function PluginCatalogSection({
   return (
     <section className="flex flex-col gap-3" aria-label={title || undefined}>
       {title && <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 600 }}>{title}</Typography.Text>}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {items.map((item) => (
           <PluginCatalogCard
             key={item.id}
@@ -333,7 +333,7 @@ function PluginCatalogCard({
   const percent = download ? downloadPercent(download.received, download.total) : null;
   return (
     <article
-      className={canOpen ? "flex min-h-[168px] cursor-pointer flex-col gap-3 p-4" : "flex min-h-[168px] flex-col gap-3 p-4"}
+      className={canOpen ? "pixo-home-card flex cursor-pointer flex-col gap-3 p-3.5" : "flex flex-col gap-3 p-3.5"}
       style={{
         background: token.colorBgContainer,
         border: `1px solid ${token.colorBorderSecondary}`,
@@ -352,12 +352,12 @@ function PluginCatalogCard({
       }}
     >
       <div className="flex items-start gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center text-lg" style={{ borderRadius: token.borderRadius, background: token.colorPrimaryBg, color: token.colorPrimary }} aria-hidden="true">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center text-[16px]" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }} aria-hidden="true">
           <PluginNavIcon name={item.icon} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <Typography.Text strong className="block truncate" style={{ fontSize: 15 }}>{item.name}</Typography.Text>
+            <Typography.Text strong className="block truncate" style={{ fontSize: 14 }}>{item.name}</Typography.Text>
             <Typography.Text type="secondary" className="shrink-0" style={{ fontSize: token.fontSizeSM }}>{item.category}</Typography.Text>
           </div>
           <Typography.Paragraph type="secondary" className="!mb-0 mt-1 line-clamp-2" style={{ fontSize: token.fontSizeSM }}>{item.description}</Typography.Paragraph>

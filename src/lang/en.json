@@ -27,7 +27,8 @@
         "expand": "Expand menu",
         "toolbar": "Toolbar",
         "home": "Home",
-        "back": "Back"
+        "back": "Back",
+        "backToTools": "Back to tools"
       },
       "home": {
         "title": "Tools",

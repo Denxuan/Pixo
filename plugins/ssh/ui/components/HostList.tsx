@@ -73,7 +73,7 @@ export default function HostList({
         )}
         {sections.map(([group, items]) => (
           <section key={group || "ungrouped"} className="mb-4">
-            <div className="pb-1.5 text-xs" style={{ color: token.colorTextSecondary }}>{group || t("zdx.text.ssh.ungrouped")}</div>
+            <div className="px-0.5 pb-1.5 text-xs font-semibold" style={{ color: token.colorTextSecondary }}>{group || t("zdx.text.ssh.ungrouped")}</div>
             <div className="grid gap-2" style={cardGrid}>
             {items.map((host) => (
               <HostCard
@@ -139,7 +139,7 @@ function HostCard({
   onDrop,
 }: {
   host: SshHost;
-  token: { colorBgElevated: string; colorPrimary: string; colorSuccess: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string };
+  token: { colorBgContainer: string; colorBorderSecondary: string; colorSuccess: string; colorText: string; colorTextSecondary: string; colorTextTertiary: string; colorFillQuaternary: string; borderRadius: number; borderRadiusLG: number };
   t: TFunction;
   openCount?: number;
   draggable?: boolean;
@@ -165,8 +165,8 @@ function HostCard({
       aria-label={sessionLabel ? `${host.name}. ${sessionLabel}` : host.name}
       tabIndex={0}
       draggable={draggable}
-      className="relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none"
-      style={{ background: hot ? token.colorFillSecondary : token.colorFillQuaternary, opacity: dragging ? 0.55 : 1 }}
+      className="pixo-home-card relative flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left outline-none"
+      style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG, opacity: dragging ? 0.55 : 1 }}
       onClick={() => onConnect(host)}
       onKeyDown={(event) => { if (event.key === "Enter") onConnect(host); }}
       onMouseEnter={() => setHot(true)}
@@ -181,7 +181,7 @@ function HostCard({
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-base" style={{ background: token.colorBgElevated, color: token.colorPrimary }}>
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center text-base" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}>
         <HostMark name={host.icon} />
       </div>
       <div className="min-w-0 flex-1">
@@ -198,7 +198,7 @@ function HostCard({
       </div>
       <div
         className="absolute inset-y-0 right-0 flex items-center pr-1.5"
-        style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: token.colorFillSecondary }}
+        style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: "var(--pixo-hover)" }}
         onClick={(event) => event.stopPropagation()}
       >
         <Tooltip title={t("zdx.label.ssh.editHost")}>

@@ -11,7 +11,6 @@ import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
 import KeepAlive from "@/layout/KeepAlive";
 import { plugins } from "@/plugins/registry";
 import { isDesktop } from "@/utils/desktop";
-import { canGoBack } from "@/utils/shellNav";
 import { useHostOs } from "@/hooks/useHostOs";
 
 function showsAppChrome() {
@@ -55,10 +54,9 @@ export default function AppShell() {
   const home = location.pathname === "/";
   const chromeValue = useMemo(() => ({ setChrome: setPageChrome, extraHost }), [extraHost]);
 
-  const goBack = useCallback(() => {
-    if (canGoBack(window.history.state)) navigate(-1);
-    else navigate("/");
-  }, [navigate]);
+  const goHome = useCallback(() => {
+    if (location.pathname !== "/") navigate("/");
+  }, [location.pathname, navigate]);
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -92,11 +90,11 @@ export default function AppShell() {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       if (event.key !== "[") return;
       event.preventDefault();
-      goBack();
+      goHome();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goBack]);
+  }, [goHome]);
 
   const chrome = showsAppChrome();
   const installedTitle = installedPlugins.find((plugin) => plugin.route.length > 1 && location.pathname.startsWith(plugin.route))?.name;
@@ -124,11 +122,11 @@ export default function AppShell() {
             {!home && (
               <Button
                 type="text"
-                icon={<ArrowLeftOutlined />}
-                aria-label={t("zdx.label.nav.back")}
-                onClick={goBack}
+                icon={<AppstoreOutlined />}
+                aria-label={t("zdx.label.nav.backToTools")}
+                onClick={goHome}
               >
-                {t("zdx.label.nav.back")}
+                {t("zdx.label.home.title")}
               </Button>
             )}
             <div className="flex min-w-0 flex-1 items-center gap-2" data-tauri-drag-region>

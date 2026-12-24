@@ -27,6 +27,7 @@ export const PoweroffOutlined = icon("PoweroffOutlined");
 export const RedoOutlined = icon("RedoOutlined");
 export const ReloadOutlined = icon("ReloadOutlined");
 export const RightOutlined = icon("RightOutlined");
+export const SearchOutlined = icon("SearchOutlined");
 export const SettingOutlined = icon("SettingOutlined");
 export const SyncOutlined = icon("SyncOutlined");
 export const UploadOutlined = icon("UploadOutlined");

@@ -3,7 +3,7 @@ import { TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
 export default function ToolCards({ onOpen }: { onOpen: (id: ToolId) => void }) {
   const { t } = useTranslation();
   return (
-    <div className="grid grid-cols-1 gap-4 pb-2 md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-2.5 pb-2 sm:grid-cols-2">
       {TOOLS.map((tool) => (
         <ToolCard
           key={tool.id}
@@ -18,35 +18,30 @@ export default function ToolCards({ onOpen }: { onOpen: (id: ToolId) => void }) 
 }
 
 function ToolCard({ icon: Icon, title, description, onOpen }: { icon: (typeof TOOLS)[number]["icon"]; title: string; description: string; onOpen: () => void }) {
-  const { t } = useTranslation();
   const { token } = antdTheme.useToken();
-  const [hover, setHover] = useState(false);
   return (
     <button
       type="button"
-      className="m-0 flex h-full cursor-pointer flex-col items-start rounded-2xl border border-solid p-5 text-left transition duration-150"
+      className="pixo-home-card flex min-h-[76px] w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left"
       style={{
-        background: token.colorBgElevated,
-        borderColor: hover ? token.colorPrimary : token.colorBorderSecondary,
-        boxShadow: hover ? token.boxShadow : token.boxShadowTertiary,
+        background: token.colorBgContainer,
+        border: `1px solid ${token.colorBorderSecondary}`,
+        borderRadius: token.borderRadiusLG,
         color: token.colorText,
         font: "inherit",
       }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onFocus={() => setHover(true)}
-      onBlur={() => setHover(false)}
       onClick={onOpen}
     >
       <span
-        className="flex h-10 w-10 items-center justify-center rounded-xl text-lg"
-        style={{ background: token.colorPrimaryBg, color: token.colorPrimary }}
+        className="flex h-9 w-9 shrink-0 items-center justify-center text-[16px]"
+        style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}
       >
         <Icon />
       </span>
-      <span className="mt-4 block text-[15px] font-semibold leading-snug">{title}</span>
-      <span className="mt-1 block text-xs" style={{ color: token.colorPrimary }}>{t("zdx.label.devtools.category")}</span>
-      <span className="mt-2 line-clamp-2 text-sm leading-relaxed" style={{ color: token.colorTextSecondary }}>{description}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-semibold leading-5">{title}</span>
+        <span className="mt-0.5 line-clamp-2 block text-[12px] leading-4" style={{ color: token.colorTextSecondary }}>{description}</span>
+      </span>
     </button>
   );
 }

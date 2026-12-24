@@ -34,6 +34,7 @@ export default function EndpointList({
         <Input
           allowClear
           className="min-w-48 max-w-sm flex-1"
+          prefix={<SearchOutlined />}
           value={query}
           placeholder={t("zdx.placeholder.docker.search")}
           aria-label={t("zdx.label.docker.search")}
@@ -83,7 +84,7 @@ function EndpointCard({
   onDelete,
 }: {
   endpoint: DockerEndpoint;
-  token: { colorBgElevated: string; colorPrimary: string; colorText: string; colorTextTertiary: string; colorFillQuaternary: string; colorFillSecondary: string };
+  token: { colorBgContainer: string; colorBorderSecondary: string; colorText: string; colorTextSecondary: string; colorTextTertiary: string; colorFillQuaternary: string; borderRadius: number; borderRadiusLG: number };
   t: TFunction;
   onConnect: (endpoint: DockerEndpoint) => void;
   onEdit: (endpoint: DockerEndpoint) => void;
@@ -97,8 +98,8 @@ function EndpointCard({
       role="button"
       tabIndex={0}
       aria-label={endpoint.name}
-      className="relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none"
-      style={{ background: hot ? token.colorFillSecondary : token.colorFillQuaternary }}
+      className="pixo-home-card relative flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left outline-none"
+      style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG }}
       onClick={() => onConnect(endpoint)}
       onKeyDown={(event) => { if (event.key === "Enter") onConnect(endpoint); }}
       onMouseEnter={() => setHot(true)}
@@ -109,7 +110,7 @@ function EndpointCard({
         if (!(next instanceof Node) || !event.currentTarget.contains(next)) setHot(false);
       }}
     >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-base" style={{ background: token.colorBgElevated, color: token.colorPrimary }}>
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center text-base" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}>
         <CloudServerOutlined />
       </div>
       <div className="min-w-0 flex-1">
@@ -118,7 +119,7 @@ function EndpointCard({
       </div>
       <div
         className="absolute inset-y-0 right-0 flex items-center pr-1.5"
-        style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: token.colorFillSecondary }}
+        style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: "var(--pixo-hover)" }}
         onClick={(event) => event.stopPropagation()}
       >
         <Tooltip title={t("zdx.label.docker.editEndpoint")}>

@@ -186,7 +186,7 @@ function CollectionBlock({
         needle={needle}
         activeId={activeId}
         liveMethods={liveMethods}
-        tokenColor={token.colorPrimaryBg}
+        tokenColor={token.colorFillQuaternary}
         onOpenRequest={onOpenRequest}
         onNewFolder={onNewFolder}
         onNewRequest={onNewRequest}

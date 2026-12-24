@@ -1,7 +1,7 @@
 {
   "name": "pixo-api",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.2.3",
   "type": "module",
   "dependencies": {
     "@codemirror/lang-json": "^6.0.2",

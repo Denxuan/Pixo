@@ -756,6 +756,7 @@ export default function ResourcePanel({
       />
       {tab === "overview" && <Overview summary={engine} />}
       {tab === "containers" && (
+        <TableFrame>
         <Table
           size="small"
           rowKey="id"
@@ -877,8 +878,10 @@ export default function ResourcePanel({
             }),
           ]}
         />
+        </TableFrame>
       )}
       {tab === "images" && (
+        <TableFrame>
         <Table
           size="small"
           rowKey="id"
@@ -918,8 +921,10 @@ export default function ResourcePanel({
             }),
           ]}
         />
+        </TableFrame>
       )}
       {tab === "networks" && (
+        <TableFrame>
         <Table
           size="small"
           rowKey="id"
@@ -940,8 +945,10 @@ export default function ResourcePanel({
             )),
           ]}
         />
+        </TableFrame>
       )}
       {tab === "compose" && (
+        <TableFrame>
         <Table
           size="small"
           rowKey={(row) => `${row.origin}-${row.id ?? row.name}-${row.configPath}`}
@@ -982,6 +989,7 @@ export default function ResourcePanel({
             )),
           ]}
         />
+        </TableFrame>
       )}
       <Modal
         title={t("zdx.text.docker.composeCreateTitle")}
@@ -1234,14 +1242,29 @@ function Overview({ summary }: { summary: EngineSummary }) {
     ...(summary.socket ? [[t("zdx.label.docker.socket"), summary.socket]] : []),
   ];
   return (
-    <dl className="m-0 grid grid-cols-2 gap-4 xl:grid-cols-3">
-      {items.map(([label, value]) => (
-        <div key={label} className="rounded-lg px-4 py-4" style={{ background: token.colorFillQuaternary }}>
-          <dt className="text-xs" style={{ color: token.colorTextSecondary }}>{label}</dt>
-          <dd className="m-0 mt-2 break-all" style={{ color: token.colorText }}>{value}</dd>
+    <dl className="m-0 overflow-hidden" style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG }}>
+      {items.map(([label, value], index) => (
+        <div key={label} className="flex items-start justify-between gap-6 px-3.5 py-2.5" style={{ borderTop: index === 0 ? undefined : `1px solid ${token.colorBorderSecondary}` }}>
+          <dt className="shrink-0" style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>{label}</dt>
+          <dd className="m-0 min-w-0 break-all text-right" style={{ color: token.colorText }}>{value}</dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+function TableFrame({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="min-h-0 overflow-hidden"
+      style={{
+        background: "var(--pixo-paper)",
+        border: "1px solid var(--pixo-border)",
+        borderRadius: "var(--pixo-radius-lg)",
+      }}
+    >
+      {children}
+    </div>
   );
 }
 

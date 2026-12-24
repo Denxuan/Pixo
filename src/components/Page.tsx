@@ -43,9 +43,6 @@ export default function Page({
             {extra && <div className="flex shrink-0 flex-wrap items-center gap-2">{extra}</div>}
           </header>
         )}
-        {framed && description && (
-          <Typography.Paragraph type="secondary" className="!mb-0 shrink-0" style={{ margin: 0 }}>{description}</Typography.Paragraph>
-        )}
         {framed && active && extra && chrome?.extraHost ? createPortal(<div className="flex shrink-0 flex-wrap items-center gap-2">{extra}</div>, chrome.extraHost) : null}
         {children}
       </div>

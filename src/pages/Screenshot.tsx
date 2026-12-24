@@ -31,7 +31,7 @@ function ActionCard({ icon, title, description, loading, disabled, onClick }: { 
         opacity: disabled ? 0.45 : 1,
       }}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center text-lg" style={{ borderRadius: token.borderRadius, background: token.colorPrimaryBg, color: token.colorPrimary }} aria-hidden="true">{icon}</span>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center text-lg" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }} aria-hidden="true">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-2">
           <span className="block text-[15px] font-semibold leading-snug">{title}</span>
