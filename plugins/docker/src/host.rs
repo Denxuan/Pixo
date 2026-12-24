@@ -100,6 +100,19 @@ pub fn show(host_id: Option<i64>) -> Result<(), ()> {
     op("app:show", &payload).map(|_| ()).map_err(|_| ())
 }
 
+pub fn save_file(title: &str, file_name: &str) -> Result<Option<String>, ()> {
+    let value = op(
+        "dialog:allow-open",
+        &json!({ "title": title, "save": true, "fileName": file_name }),
+    )
+    .map_err(|_| ())?;
+    Ok(value
+        .get("path")
+        .and_then(|item| item.as_str())
+        .filter(|path| !path.is_empty())
+        .map(str::to_string))
+}
+
 pub fn pick(title: &str, directory: bool, multiple: bool) -> Result<Option<Vec<String>>, ()> {
     let value = op(
         "dialog:allow-open",

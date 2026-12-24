@@ -1,8 +1,6 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
-
 import { clipboardStatus } from "@/api/clipboard";
 import { screenshotStatus } from "@/api/screenshot";
-import { getAutostart, setAutostart, setBackground, setTrayIcon } from "@/api/system";
+import { getAutostart, logPath, logTail, revealLog, setAutostart, setBackground, setTrayIcon } from "@/api/system";
 import { usePluginSurfaces } from "@/hooks/usePluginSurfaces";
 import type { ClipboardStatus } from "@/types/clipboard";
 import type { ShotStatus } from "@/types/screenshot";
@@ -23,7 +21,13 @@ function VersionCheck({ desktop }: { desktop: boolean }) {
   const update = useUpdateStore((state) => state.update);
   const checking = useUpdateStore((state) => state.checking);
   const updateError = useUpdateStore((state) => state.error);
+  const installing = useUpdateStore((state) => state.installing);
+  const installError = useUpdateStore((state) => state.installError);
+  const opened = useUpdateStore((state) => state.opened);
+  const progress = useUpdateStore((state) => state.progress);
   const check = useUpdateStore((state) => state.check);
+  const install = useUpdateStore((state) => state.install);
+  const percent = progress?.total ? Math.round((progress.received / progress.total) * 100) : null;
 
   return (
     <SettingRow
@@ -34,14 +38,63 @@ function VersionCheck({ desktop }: { desktop: boolean }) {
           {update?.updateAvailable && <Typography.Text type="success" style={{ fontSize: "inherit" }}>{t("zdx.text.system.updateAvailable", { version: update.latest })}</Typography.Text>}
           {update && !update.updateAvailable && <div>{t("zdx.text.system.upToDate")}</div>}
           {updateError && <Typography.Text type="warning" style={{ fontSize: "inherit" }}>{t("zdx.text.system.updateError")}</Typography.Text>}
+          {installError && <Typography.Text type="danger" style={{ fontSize: "inherit" }}>{t("zdx.text.system.updateInstallError")}</Typography.Text>}
+          {opened && <div>{t("zdx.text.system.updateOpened")}</div>}
         </>
       }
     >
       <Space>
-        <Button onClick={() => void check()} loading={checking} disabled={!desktop}>{t("zdx.label.system.checkUpdate")}</Button>
-        {update?.updateAvailable && <Button type="primary" onClick={() => void openUrl(update.url)}>{t("zdx.label.system.install")}</Button>}
+        <Button onClick={() => void check()} loading={checking} disabled={!desktop || installing}>{t("zdx.label.system.checkUpdate")}</Button>
+        {update?.updateAvailable && (
+          <Button type="primary" loading={installing} disabled={!desktop} onClick={() => void install()}>
+            {installing ? (percent === null ? t("zdx.text.system.updatingUnknown") : t("zdx.text.system.updating", { percent })) : t("zdx.label.system.install")}
+          </Button>
+        )}
       </Space>
     </SettingRow>
+  );
+}
+
+function Diagnostics({ desktop }: { desktop: boolean }) {
+  const { t } = useTranslation();
+  const [path, setPath] = useState("");
+  const [tail, setTail] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  async function load() {
+    if (!desktop) return;
+    setFailed(false);
+    try {
+      const [nextPath, nextTail] = await Promise.all([logPath(), logTail()]);
+      setPath(nextPath);
+      setTail(nextTail);
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, [desktop]);
+
+  return (
+    <SettingGroup title={t("zdx.label.system.diagnostics")}>
+      <SettingRow stacked label={t("zdx.label.system.diagnostics")} description={path || t("zdx.text.system.diagnostics")}>
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>{t("zdx.text.system.diagnostics")}</Typography.Paragraph>
+        <pre
+          aria-label={t("zdx.label.system.diagnostics")}
+          className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-all"
+          style={{ fontSize: 12 }}
+        >
+          {tail || t("zdx.text.system.logEmpty")}
+        </pre>
+        {failed && <Typography.Text type="danger">{t("zdx.text.system.logFailed")}</Typography.Text>}
+        <Space className="mt-3">
+          <Button disabled={!desktop} onClick={() => void load()}>{t("zdx.label.system.refreshLog")}</Button>
+          <Button disabled={!desktop} onClick={() => void revealLog().catch(() => setFailed(true))}>{t("zdx.label.system.showLog")}</Button>
+        </Space>
+      </SettingRow>
+    </SettingGroup>
   );
 }
 
@@ -282,6 +335,7 @@ export default function SystemSettingsPage() {
           <SettingGroup title={t("zdx.label.system.about")}>
             <VersionCheck desktop={desktop} />
           </SettingGroup>
+          <Diagnostics desktop={desktop} />
         </Flex>
       )}
       {section === "data" && <DataSettingsPage />}

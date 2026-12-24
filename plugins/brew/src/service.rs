@@ -175,6 +175,46 @@ impl BrewState {
         self.view()
     }
 
+    pub fn find(&self, payload: &serde_json::Value) -> Result<serde_json::Value, BrewError> {
+        let view = self.view()?;
+        if !view.status.enabled {
+            return Ok(serde_json::json!({ "items": [] }));
+        }
+        let query = payload
+            .get("query")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        if query.is_empty() {
+            return Ok(serde_json::json!({ "items": [] }));
+        }
+        let limit = payload
+            .get("limit")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(6)
+            .clamp(1, 6) as usize;
+        let items: Vec<serde_json::Value> = view
+            .packages
+            .into_iter()
+            .filter(|package| {
+                package.name.to_lowercase().contains(&query)
+                    || package.display_name.to_lowercase().contains(&query)
+            })
+            .take(limit)
+            .map(|package| {
+                serde_json::json!({
+                    "id": package.id,
+                    "title": package.display_name,
+                    "subtitle": format!("{} {}", package.kind, package.installed_version),
+                    "usedAt": 0,
+                    "focus": package.id,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({ "items": items }))
+    }
+
     pub fn search(&self, query: &str) -> Result<Vec<SearchHit>, BrewError> {
         self.ensure_enabled()?;
         if !valid_token(query) {

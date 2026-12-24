@@ -1,5 +1,7 @@
+mod app_update;
 mod clipboard;
 mod command_list;
+mod diagnostics;
 mod panel_anchor;
 mod permissions;
 mod plugin_host;
@@ -39,6 +41,7 @@ pub fn run() {
         .manage(window_material::WindowMaterial::default())
         .on_window_event(system_settings::hide_on_close)
         .setup(|app| {
+            diagnostics::init(app.handle());
             let state = clipboard::initialize(app.handle().clone()).map_err(|error| {
                 eprintln!("clipboard init: {error}");
                 Box::new(error) as Box<dyn std::error::Error>

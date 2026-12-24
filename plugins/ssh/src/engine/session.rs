@@ -189,10 +189,7 @@ impl SshState {
             agent_available: super::agent::available(),
             keepalive_secs,
             sessions: self.session_count(),
-            db_path: self
-                .inner
-                .data_dir
-                .join("hosts.db")
+            db_path: pixo_hosts::shared_database(&self.inner.data_dir)
                 .to_string_lossy()
                 .into_owned(),
         }

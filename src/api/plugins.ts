@@ -38,6 +38,7 @@ export type InstalledPlugin = {
   icon: string;
   uiPath: string;
   ready: boolean;
+  searchCommand?: string;
 };
 
 export type PluginUiModule = {

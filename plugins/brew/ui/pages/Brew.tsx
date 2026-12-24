@@ -50,7 +50,11 @@ export default function BrewPage() {
   filterRef.current = filter;
   queryRef.current = query;
   const prompt = t("zdx.text.brew.passwordPrompt");
-  const target = location.pathname === "/brew" ? ((location.state as { package?: string } | null)?.package ?? "") : "";
+  const target = location.pathname === "/brew"
+    ? ((location.state as { package?: string; focus?: string } | null)?.package
+      || (location.state as { focus?: string } | null)?.focus
+      || "")
+    : "";
 
   const checkAfterEnable = useRef(false);
 

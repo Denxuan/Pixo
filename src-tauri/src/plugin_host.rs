@@ -181,6 +181,7 @@ pub struct InstalledView {
     pub icon: String,
     pub ui_path: String,
     pub ready: bool,
+    pub search_command: String,
 }
 
 pub struct PluginHost {
@@ -1739,6 +1740,7 @@ fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageMa
     let commands = contribution_commands(contributes, &name)?;
     let events = contribution_events(contributes, &name)?;
     let tray = contribution_menus(contributes, &commands)?;
+    contribution_search(contributes, &commands)?;
     Ok(PackageManifest {
         display_zh: localized(manifest, "displayName", "zh-CN")
             .map_err(|_| "invalid_archive".to_string())?,
@@ -1925,6 +1927,23 @@ fn contribution_menus(
         listed.push(command.to_string());
     }
     Ok(listed)
+}
+
+fn contribution_search(
+    contributes: &serde_json::Value,
+    commands: &[String],
+) -> Result<String, String> {
+    let Some(search) = contributes.get("search") else {
+        return Ok(String::new());
+    };
+    let command = search
+        .get("command")
+        .and_then(|value| value.as_str())
+        .ok_or("invalid_archive")?;
+    if !commands.iter().any(|existing| existing == command) {
+        return Err("invalid_archive".into());
+    }
+    Ok(command.to_string())
 }
 
 fn native_library(manifest: &serde_json::Value, host_os: &str) -> Result<String, String> {
@@ -2440,7 +2459,24 @@ fn view_record(
             .to_string_lossy()
             .into_owned(),
         ready,
+        search_command: view_search(root, record),
     }
+}
+
+fn view_search(root: &Path, record: &InstalledRecord) -> String {
+    workspace_manifest(&record.id)
+        .or_else(|| read_manifest(&root.join(&record.id)).ok())
+        .as_ref()
+        .and_then(|manifest| {
+            manifest
+                .get("contributes")?
+                .get("search")?
+                .get("command")?
+                .as_str()
+        })
+        .filter(|command| command.starts_with(&format!("{}.", record.id)))
+        .unwrap_or("")
+        .to_string()
 }
 
 fn view_group(root: &Path, record: &InstalledRecord) -> String {
@@ -3196,6 +3232,15 @@ mod tests {
         assert_eq!(package.events, ["enabled"]);
         assert_eq!(package.tray, ["docker.status"]);
         assert_eq!(package.route, "/docker");
+        let mut searchable = manifest.clone();
+        searchable["contributes"]["commands"] = serde_json::json!([
+            { "command": "docker.status", "title": "Status" },
+            { "command": "docker.search", "title": "Search" }
+        ]);
+        searchable["contributes"]["search"] = serde_json::json!({ "command": "docker.search" });
+        assert!(super::read_package(&searchable, "macos").is_ok());
+        searchable["contributes"]["search"] = serde_json::json!({ "command": "docker.missing" });
+        assert!(super::read_package(&searchable, "macos").is_err());
         let mut bad = manifest.clone();
         bad["permissions"] = serde_json::json!(["ssh.use"]);
         assert!(super::read_package(&bad, "macos").is_err());

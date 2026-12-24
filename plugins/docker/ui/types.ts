@@ -55,6 +55,15 @@ export type DockerHostDraft = {
 export type DockerStatus = {
   enabled: boolean;
   imageUpdates: boolean;
+  dbPath: string;
+  linkCount: number;
+};
+
+export type EndpointImportReport = {
+  imported: number;
+  skipped: number;
+  unmatched: number;
+  dropped: number;
 };
 
 export type DockerEndpoint = {

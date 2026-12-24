@@ -36,7 +36,9 @@
         "off": "Off",
         "update": "Update",
         "notReady": "Not ready",
-        "search": "Search tools"
+        "search": "Search records, images, hosts, or tools",
+        "objects": "Hosts and connections",
+        "results": "Search results"
       },
       "plugin": {
         "install": "Install",
@@ -281,6 +283,9 @@
         "checkUpdate": "Check for updates",
         "install": "Install new version",
         "later": "Later",
+        "diagnostics": "Diagnostic log",
+        "refreshLog": "Refresh log",
+        "showLog": "Show log file",
         "appearance": "Appearance",
         "features": "Features",
         "startup": "Startup",
@@ -326,7 +331,8 @@
       },
       "home": {
         "description": "Search or open a tool. Unfinished work stays when you come back.",
-        "noMatch": "No matching tools.",
+        "noMatch": "No matching records, images, hosts, or tools.",
+        "searchFailed": "That item could not be opened.",
         "plugins": "Install, update, or remove optional tools.",
         "settings": "Theme, language, and data on this computer."
       },
@@ -439,12 +445,19 @@
         "clipboardFeature": "Records copied text, images, and files. Turning it off stops listening and marks the home card as off.",
         "screenshotFeature": "Captures and records the screen. Turning it off stops the shortcuts and marks the home card as off.",
         "versionCurrent": "Current version {{version}}",
-        "versionHelp": "The version comes from this installation. Releases take their version from the GitHub tag, and this check compares it with the latest release.",
+        "versionHelp": "The version comes from this installation. The check compares it with the latest GitHub release, and install downloads the package for this system and verifies it.",
         "updateTitle": "A new version is available",
-        "updatePrompt": "You are using {{current}}. The latest version is {{latest}}. Download and install the new version.",
+        "updatePrompt": "You are using {{current}}. The latest version is {{latest}}. Pixo will download and install the new version.",
         "updateAvailable": "Version {{version}} is available. Install it to update.",
         "upToDate": "This is the latest GitHub release.",
         "updateError": "Could not reach GitHub to check for updates.",
+        "updating": "Downloading {{percent}}%",
+        "updatingUnknown": "Downloading the new version",
+        "updateInstallError": "The new version could not be installed. Try again later.",
+        "updateOpened": "The installer is open. Finish the update with the system prompt.",
+        "diagnostics": "Records startup failures and runtime errors. Clipboard and screenshot contents are not included.",
+        "logEmpty": "No log entries yet.",
+        "logFailed": "The log could not be read.",
         "error": "Could not update the setting. Check system permissions and the menu bar icon, then try again.",
         "desktopOnly": "These settings are only available in the Pixo desktop app.",
         "sectionGeneral": "Theme, language, and how Pixo starts.",
@@ -628,7 +641,7 @@
         "watermark": "Watermark text"
       },
       "home": {
-        "search": "Search tools, plugins, or settings"
+        "search": "Search records, images, hosts, or tools"
       }
     }
   }

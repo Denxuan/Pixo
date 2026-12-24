@@ -1,7 +1,6 @@
 import zhCN from "@plugins/docker/ui/lang/zh-CN.json";
 import en from "@plugins/docker/ui/lang/en.json";
 import { dockerSetEnabled, dockerStatus } from "@plugins/docker/ui/api";
-import { DockerDataSection, dockerActivity } from "@plugins/docker/ui/DataSection";
 import DockerPage from "@plugins/docker/ui/pages/Docker";
 import { dockerToggle } from "@plugins/docker/ui/toggle";
 import type { PixoPlugin } from "@/plugins/types";
@@ -30,6 +29,4 @@ export const dockerPlugin: PixoPlugin = {
     empty: t("zdx.text.docker.trayEmpty"),
     tooltip: t("zdx.text.clipboard.trayDocker"),
   }),
-  DataSection: DockerDataSection,
-  activity: dockerActivity,
 };

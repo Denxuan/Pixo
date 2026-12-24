@@ -14,6 +14,12 @@ export type UpdateStatus = {
 };
 
 export const checkForUpdate = () => invoke<UpdateStatus>("system_check_update");
+export type InstallUpdate = { restarting: boolean };
+export type UpdateProgress = { received: number; total: number | null };
+export const installUpdate = () => invoke<InstallUpdate>("system_install_update");
+export const logPath = () => invoke<string>("system_log_path");
+export const logTail = () => invoke<string>("system_log_tail");
+export const revealLog = () => invoke<void>("system_reveal_log");
 export const systemHostOs = () => invoke<string>("system_host_os");
 export type WindowMaterial = "liquidGlass" | "sidebar" | "mica" | "opaque";
 export const systemWindowMaterial = () => invoke<WindowMaterial>("system_window_material");

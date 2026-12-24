@@ -19,6 +19,9 @@ pub fn dispatch(state: &DockerState, command: &str, payload: &Value) -> Result<V
             Ok(Value::Null)
         }
         "docker.endpoints_list" => ok(state.list()?),
+        "docker.export_endpoints" => export_endpoints(state, &text(payload, "title")?),
+        "docker.import_endpoints" => import_endpoints(state, &text(payload, "title")?),
+        "docker.search" => ok(search_endpoints(state, payload)?),
         "docker.endpoint_save" => ok(state.save(json_arg(payload, "endpoint")?)?),
         "docker.endpoint_delete" => {
             state.delete(i64_arg(payload, "id")?)?;
@@ -329,10 +332,112 @@ fn pick(title: String, directory: bool) -> Result<Option<String>, DockerError> {
     Ok(picked.and_then(|paths| paths.into_iter().next()))
 }
 
+fn export_endpoints(state: &DockerState, title: &str) -> Result<Value, DockerError> {
+    if title.trim().is_empty() || title.chars().count() > 80 {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let Some(path) = host::save_file(title, "pixo-endpoints.json").map_err(|_| DockerError::new("storage"))? else {
+        return Ok(json!(false));
+    };
+    let endpoints = state.list()?;
+    let hosts = state.shared_hosts()?;
+    let keys = hosts
+        .iter()
+        .map(|host| (host.id, host.username.clone(), host.host.clone(), host.port))
+        .collect::<Vec<_>>();
+    let body = super::bundle::export_endpoints(&endpoints, &keys)?;
+    std::fs::write(&path, body).map_err(|_| DockerError::new("storage"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(json!(true))
+}
+
+fn import_endpoints(state: &DockerState, title: &str) -> Result<Value, DockerError> {
+    if title.trim().is_empty() || title.chars().count() > 80 {
+        return Err(DockerError::new("invalid_input"));
+    }
+    let Some(path) = pick(title.to_string(), false)? else {
+        return Ok(Value::Null);
+    };
+    let meta = std::fs::metadata(&path).map_err(|_| DockerError::new("storage"))?;
+    if !meta.is_file() {
+        return Err(DockerError::new("invalid_input"));
+    }
+    if meta.len() > 1_048_576 {
+        return Err(DockerError::new("too_large"));
+    }
+    let body = std::fs::read_to_string(&path).map_err(|_| DockerError::new("invalid_input"))?;
+    let counts = state.import_bundle(&body)?;
+    Ok(json!({
+        "imported": counts.imported,
+        "skipped": counts.skipped,
+        "unmatched": counts.unmatched,
+        "dropped": counts.dropped,
+    }))
+}
+
 fn block<T>(
     future: impl std::future::Future<Output = Result<T, DockerError>>,
 ) -> Result<T, DockerError> {
     runtime::block(future)
+}
+
+fn search_endpoints(state: &DockerState, payload: &Value) -> Result<Value, DockerError> {
+    if !state.status()?.enabled {
+        return Ok(json!({ "items": [] }));
+    }
+    let query = payload
+        .get("query")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    let limit = payload
+        .get("limit")
+        .and_then(|value| value.as_u64())
+        .unwrap_or(6)
+        .clamp(1, 6) as usize;
+    let mut endpoints = state.list()?;
+    endpoints.sort_by(|left, right| {
+        right
+            .last_used_at
+            .cmp(&left.last_used_at)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    let items: Vec<Value> = endpoints
+        .into_iter()
+        .filter(|endpoint| {
+            query.is_empty()
+                || endpoint.name.to_lowercase().contains(&query)
+                || endpoint
+                    .host
+                    .as_deref()
+                    .is_some_and(|host| host.to_lowercase().contains(&query))
+                || endpoint
+                    .socket_path
+                    .as_deref()
+                    .is_some_and(|path| path.to_lowercase().contains(&query))
+        })
+        .take(limit)
+        .map(|endpoint| {
+            let subtitle = endpoint
+                .host
+                .clone()
+                .or(endpoint.socket_path.clone())
+                .unwrap_or_default();
+            json!({
+                "id": endpoint.id.to_string(),
+                "title": endpoint.name,
+                "subtitle": subtitle,
+                "usedAt": endpoint.last_used_at,
+                "hostId": endpoint.id,
+            })
+        })
+        .collect();
+    Ok(json!({ "items": items }))
 }
 
 fn ok<T: serde::Serialize>(value: T) -> Result<Value, DockerError> {

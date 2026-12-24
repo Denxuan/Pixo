@@ -97,6 +97,7 @@ plugins/<id>/
 | `contributes.commands` | 每一项有 `command` 和 `title`。`title` 非空，最多 80 个字符。`command` 必须是 `<name>.<local>`，`local` 匹配 `^[a-z][a-z0-9_]{0,63}$`。界面、托盘和别的插件调用的每个命令都要列在这里，否则 `plugin_call` 返回 `unknown_command`。 |
 | `contributes.events` | 可选。每一项是 `<name>.<local>`，规则与命令相同。原生库发出事件时只传 `local`。宿主发出 `<name>://<local>`。 |
 | `contributes.menus.tray` | 可选。每一项的 `command` 必须已经出现在 `commands` 里。可选 `when`，非空且最多 80 个字符。 |
+| `contributes.search` | 可选。`command` 必须已经出现在 `commands` 里。首页搜索会调用它，载荷是 `{ "query", "limit", "language" }`。插件返回 `{ "items": [{ "id", "title", "subtitle", "usedAt", "hostId", "focus" }] }`，最多 6 条。工具关闭时返回空列表。 |
 
 `common` 放进侧栏「常用」，排在截图和固定的「插件」项之后。`more` 放进「更多」。路由由宿主定为 `/<name>`。不要在主程序里写这条路由。
 

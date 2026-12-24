@@ -3,7 +3,7 @@
   "name": "brew",
   "displayName": { "zh-CN": "Homebrew", "en": "Homebrew" },
   "description": { "zh-CN": "查看、安装和更新本机的 Homebrew 软件", "en": "See, install, and update Homebrew packages on this Mac" },
-  "version": "1.1.6",
+  "version": "1.1.7",
   "order": 30,
   "engines": { "pixo": "^1.0.0" },
   "activationEvents": ["onStartupFinished"],
@@ -21,6 +21,7 @@
       { "command": "brew.cached", "title": "Cached snapshot" },
       { "command": "brew.check_updates", "title": "Check updates" },
       { "command": "brew.search", "title": "Search" },
+      { "command": "brew.find", "title": "Find installed" },
       { "command": "brew.install", "title": "Install" },
       { "command": "brew.upgrade", "title": "Upgrade" },
       { "command": "brew.upgrade_all", "title": "Upgrade all" },
@@ -29,6 +30,7 @@
       { "command": "brew.open", "title": "Open" },
       { "command": "brew.tray", "title": "Tray" }
     ],
+    "search": { "command": "brew.find" },
     "menus": { "tray": [{ "command": "brew.tray" }] },
     "events": ["brew.enabled", "brew.snapshot"]
   }

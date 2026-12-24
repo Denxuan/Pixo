@@ -25,6 +25,7 @@ import type {
   ContainerRunRequest,
   ContainerForm,
   ImageRecreate,
+  EndpointImportReport,
 } from "@plugins/docker/ui/types";
 
 type Caller = <T>(command: string, payload?: unknown) => Promise<T>;
@@ -92,6 +93,8 @@ export const dockerHosts = () => call<DockerHost[]>("docker_hosts");
 export const dockerSaveHost = (host: DockerHostDraft) => call<DockerHost>("docker_host_save", { host });
 export const dockerDeleteHost = (id: number) => call<void>("docker_host_delete", { id });
 export const dockerEndpoints = () => call<DockerEndpoint[]>("docker_endpoints_list");
+export const dockerExportEndpoints = (title: string) => call<boolean>("docker.export_endpoints", { title });
+export const dockerImportEndpoints = (title: string) => call<EndpointImportReport | null>("docker.import_endpoints", { title });
 export const dockerSaveEndpoint = (endpoint: DockerEndpointDraft) => call<DockerEndpoint>("docker_endpoint_save", { endpoint });
 export const dockerDeleteEndpoint = (id: number) => call<void>("docker_endpoint_delete", { id });
 export const dockerSockets = () => call<DockerSocket[]>("docker_local_sockets");

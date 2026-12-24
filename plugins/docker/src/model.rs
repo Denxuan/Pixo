@@ -73,6 +73,8 @@ pub struct NormalizedEndpoint {
 pub struct DockerStatus {
     pub enabled: bool,
     pub image_updates: bool,
+    pub db_path: String,
+    pub link_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]

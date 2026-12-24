@@ -84,6 +84,7 @@ struct Inner {
     tasks: Mutex<HashMap<u64, RunningTask>>,
     execs: Mutex<HashMap<u64, ExecSlot>>,
     next_id: AtomicU64,
+    db_path: std::path::PathBuf,
 }
 
 struct ExecSlot {
@@ -120,6 +121,7 @@ pub fn initialize(dir: std::path::PathBuf) -> Result<DockerState, DockerError> {
             tasks: Mutex::new(HashMap::new()),
             execs: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
+            db_path: database,
         }),
     })
 }
@@ -130,6 +132,8 @@ impl DockerState {
         Ok(DockerStatus {
             enabled: store.enabled()?,
             image_updates: store.image_updates()?,
+            db_path: self.inner.db_path.to_string_lossy().into_owned(),
+            link_count: self.link_count(),
         })
     }
 

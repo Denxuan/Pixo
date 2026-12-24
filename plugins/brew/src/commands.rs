@@ -12,6 +12,7 @@ pub fn dispatch(command: &str, payload: &Value) -> Result<Value, BrewError> {
         "brew.cached" => serde_json::to_value(state.cached()?).map_err(json_error)?,
         "brew.check_updates" => serde_json::to_value(state.check_updates()?).map_err(json_error)?,
         "brew.search" => serde_json::to_value(state.search(text(payload, "query"))?).map_err(json_error)?,
+        "brew.find" => serde_json::to_value(state.find(payload)?).map_err(json_error)?,
         "brew.install" => serde_json::to_value(state.install(text(payload, "kind"), text(payload, "name"), text(payload, "prompt"))?).map_err(json_error)?,
         "brew.upgrade" => serde_json::to_value(state.upgrade(text(payload, "kind"), text(payload, "name"), text(payload, "prompt"))?).map_err(json_error)?,
         "brew.upgrade_all" => serde_json::to_value(state.upgrade_all(text(payload, "prompt"))?).map_err(json_error)?,

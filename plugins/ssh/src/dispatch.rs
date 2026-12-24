@@ -18,6 +18,7 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             Ok(Value::Null)
         }
         "ssh.hosts" => ok(state.list()?),
+        "ssh.search" => ok(search_hosts(state, payload)?),
         "ssh.host_save" => ok(state.save(
             serde_json::from_value::<HostDraft>(
                 payload.get("host").cloned().unwrap_or(Value::Null),
@@ -412,6 +413,62 @@ fn socket_op(state: &SshState, payload: &Value) -> Result<Value, SshError> {
         }
         _ => Err(SshError::new("invalid_input")),
     }
+}
+
+fn search_hosts(state: &SshState, payload: &Value) -> Result<Value, SshError> {
+    if !state.tool_enabled()? {
+        return Ok(json!({ "items": [] }));
+    }
+    let query = payload
+        .get("query")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    let limit = search_limit(payload);
+    let mut hosts = state.list()?;
+    hosts.sort_by(|left, right| {
+        right
+            .last_used_at
+            .cmp(&left.last_used_at)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    let items: Vec<Value> = hosts
+        .into_iter()
+        .filter(|host| {
+            query.is_empty()
+                || contains(&host.name, &query)
+                || contains(&host.host, &query)
+                || contains(&host.username, &query)
+                || host
+                    .group_name
+                    .as_deref()
+                    .is_some_and(|group| contains(group, &query))
+        })
+        .take(limit)
+        .map(|host| {
+            json!({
+                "id": host.id.to_string(),
+                "title": host.name,
+                "subtitle": format!("{}@{}:{}", host.username, host.host, host.port),
+                "usedAt": host.last_used_at,
+                "hostId": host.id,
+            })
+        })
+        .collect();
+    Ok(json!({ "items": items }))
+}
+
+fn search_limit(payload: &Value) -> usize {
+    payload
+        .get("limit")
+        .and_then(|value| value.as_u64())
+        .unwrap_or(6)
+        .clamp(1, 6) as usize
+}
+
+fn contains(value: &str, query: &str) -> bool {
+    value.to_lowercase().contains(query)
 }
 
 fn ok<T: Serialize>(value: T) -> Result<Value, SshError> {

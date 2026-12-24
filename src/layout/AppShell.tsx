@@ -88,13 +88,22 @@ export default function AppShell() {
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      if (event.key !== "[") return;
+      if (event.key === "[") {
+        event.preventDefault();
+        goHome();
+        return;
+      }
+      if (event.key !== "f" && event.key !== "F") return;
       event.preventDefault();
-      goHome();
+      if (location.pathname === "/") {
+        document.getElementById("home-search")?.focus();
+        return;
+      }
+      navigate("/", { state: { focusSearch: true } });
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goHome]);
+  }, [goHome, location.pathname, navigate]);
 
   const chrome = showsAppChrome();
   const installedTitle = installedPlugins.find((plugin) => plugin.route.length > 1 && location.pathname.startsWith(plugin.route))?.name;
