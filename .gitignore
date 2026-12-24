@@ -33,3 +33,8 @@ dist-ssr
 # Plugin build output
 plugins/*/target/
 *.tsbuildinfo
+
+# Marketing website
+website/node_modules
+website/dist
+website/public/latest.json

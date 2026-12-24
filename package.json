@@ -8,6 +8,9 @@
     "build": "tsc && vite build",
     "build:plugins": "node scripts/build-plugins.mjs",
     "preview": "vite preview",
+    "website:dev": "pnpm --dir website dev",
+    "website:build": "pnpm --dir website build",
+    "website:preview": "pnpm --dir website preview",
     "test": "vitest run",
     "tauri": "tauri"
   },

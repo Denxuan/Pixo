@@ -4,6 +4,13 @@ Pixo 是留在本机的桌面工具箱，面向 macOS、Windows 和 Linux。剪�
 
 数据放在本机应用目录，不上传。密码和口令进系统钥匙串。产品边界、数据位置和退出后还留下什么，写在 [docs/product.md](docs/product.md)。Docker 如何借用 SSH 主机，写在 [docs/docker-design.md](docs/docker-design.md)。
 
+官网在 `website/`，推送到 `master` 后由 GitHub Pages 发布到 https://denxuan.github.io/Pixo/ 。本地预览：
+
+```sh
+pnpm --dir website install
+pnpm website:dev
+```
+
 ## UI 组件
 
 项目使用 Ant Design 和 UnoCSS。前端框架 API、组件及图标按使用需要配置自动导入，Tauri API 显式导入，项目组件通过 `@/` 显式导入。用户可见文案按 `AGENTS.md` 中的 i18n 规则管理。
