@@ -1,0 +1,48 @@
+{
+  "zdx": {
+    "label": {
+      "notes": {
+        "title": "笔记",
+        "new": "新建",
+        "delete": "删除",
+        "enable": "启用",
+        "disable": "关闭",
+        "cancel": "取消",
+        "live": "即时预览",
+        "source": "源码",
+        "search": "搜索笔记",
+        "data": "笔记"
+      }
+    },
+    "placeholder": {
+      "notes": {
+        "search": "搜索标题或正文",
+        "body": "开始写笔记"
+      }
+    },
+    "text": {
+      "notes": {
+        "description": "像稿纸一样写 Markdown。需要看原文时，再切换到源码。",
+        "opening": "正在打开笔记。",
+        "disabled": "笔记已关闭。打开后可以继续写。",
+        "empty": "还没有笔记。",
+        "untitled": "未命名笔记",
+        "saved": "已保存",
+        "saving": "正在保存",
+        "enableTitle": "启用笔记？",
+        "enableBody": "启用后可以新建、编辑和搜索本机笔记。",
+        "disableTitle": "关闭笔记？",
+        "disableBody": "关闭后侧栏入口会收起，已经写下的笔记还在。",
+        "deleteTitle": "删除这篇笔记？",
+        "deleteBody": "删除后不能恢复。",
+        "error": {
+          "storage": "笔记未能保存到本机。",
+          "disabled": "笔记已关闭。",
+          "not_found": "这篇笔记已经不在了。",
+          "invalid_input": "这篇笔记太长，或内容无效。",
+          "unknown": "笔记操作没有完成。"
+        }
+      }
+    }
+  }
+}

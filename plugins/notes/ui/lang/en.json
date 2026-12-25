@@ -1,0 +1,48 @@
+{
+  "zdx": {
+    "label": {
+      "notes": {
+        "title": "Notes",
+        "new": "New",
+        "delete": "Delete",
+        "enable": "Turn on",
+        "disable": "Turn off",
+        "cancel": "Cancel",
+        "live": "Live preview",
+        "source": "Source",
+        "search": "Search notes",
+        "data": "Notes"
+      }
+    },
+    "placeholder": {
+      "notes": {
+        "search": "Search titles or text",
+        "body": "Start writing"
+      }
+    },
+    "text": {
+      "notes": {
+        "description": "Write Markdown on the page itself. Switch to source when you need the raw text.",
+        "opening": "Opening notes.",
+        "disabled": "Notes are off. Turn them on to keep writing.",
+        "empty": "No notes yet.",
+        "untitled": "Untitled note",
+        "saved": "Saved",
+        "saving": "Saving",
+        "enableTitle": "Turn on notes?",
+        "enableBody": "You can create, edit, and search notes stored on this computer.",
+        "disableTitle": "Turn off notes?",
+        "disableBody": "The sidebar entry will hide. Notes already written stay on this computer.",
+        "deleteTitle": "Delete this note?",
+        "deleteBody": "This cannot be undone.",
+        "error": {
+          "storage": "The note could not be saved on this computer.",
+          "disabled": "Notes are off.",
+          "not_found": "This note is no longer here.",
+          "invalid_input": "This note is too long, or the text is invalid.",
+          "unknown": "The notes action did not finish."
+        }
+      }
+    }
+  }
+}

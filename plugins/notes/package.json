@@ -1,0 +1,16 @@
+{
+  "name": "pixo-notes",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "@codemirror/lang-markdown": "^6.3.4",
+    "@codemirror/view": "^6.39.12",
+    "@milkdown/crepe": "^7.21.2",
+    "@uiw/react-codemirror": "^4.25.4"
+  },
+  "peerDependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  }
+}

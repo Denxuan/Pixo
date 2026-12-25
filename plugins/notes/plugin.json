@@ -1,0 +1,40 @@
+{
+  "manifestVersion": 1,
+  "name": "notes",
+  "displayName": { "zh-CN": "笔记", "en": "Notes" },
+  "description": { "zh-CN": "用 Markdown 在本机写笔记", "en": "Write Markdown notes on this computer" },
+  "version": "1.0.0",
+  "order": 60,
+  "engines": { "pixo": "^1.0.0" },
+  "activationEvents": ["onStartupFinished"],
+  "platforms": ["macos", "windows", "linux"],
+  "main": {
+    "macos": "libpixo_notes.dylib",
+    "linux": "libpixo_notes.so",
+    "windows": "pixo_notes.dll"
+  },
+  "browser": "ui.js",
+  "permissions": ["path:appdata", "opener:allow-open-url", "opener:allow-reveal-item-in-dir"],
+  "process": [],
+  "contributes": {
+    "views": [{
+      "id": "notes",
+      "group": "more",
+      "icon": "FileTextOutlined",
+      "category": { "id": "notes", "zh-CN": "笔记", "en": "Notes" }
+    }],
+    "commands": [
+      { "command": "notes.status", "title": "Status" },
+      { "command": "notes.set_enabled", "title": "Set enabled" },
+      { "command": "notes.list", "title": "List" },
+      { "command": "notes.get", "title": "Get" },
+      { "command": "notes.save", "title": "Save" },
+      { "command": "notes.delete", "title": "Delete" },
+      { "command": "notes.search", "title": "Search" },
+      { "command": "notes.tray", "title": "Tray" }
+    ],
+    "search": { "command": "notes.search" },
+    "events": ["notes.enabled"],
+    "menus": { "tray": [{ "command": "notes.tray" }] }
+  }
+}

@@ -75,19 +75,20 @@ test("current plugin manifests make a publishable catalog", () => {
   const root = resolve(".");
   const archives = mkdtempSync(join(tmpdir(), "pixo-plugin-repo-"));
   try {
-    assert.deepEqual(packageablePlugins(root), ["api", "brew", "devtools", "docker", "ssh"]);
+    assert.deepEqual(packageablePlugins(root), ["api", "brew", "devtools", "docker", "notes", "ssh"]);
     assert.deepEqual(unpackagedPlugins(root), []);
     for (const id of packageablePlugins(root)) {
       const manifest = JSON.parse(readFileSync(join(root, "plugins", id, "plugin.json"), "utf8"));
       for (const name of requiredArchiveNames(manifest)) writeFileSync(join(archives, name), gzipSync(name));
     }
     const catalog = buildCatalog({ root, repo: "Denxuan/Pixo", tag: "v0.1.6", archivesDir: archives });
-    assert.deepEqual(catalog.plugins.map((plugin) => plugin.name), ["ssh", "docker", "brew", "api", "devtools"]);
+    assert.deepEqual(catalog.plugins.map((plugin) => plugin.name), ["ssh", "docker", "brew", "api", "devtools", "notes"]);
     assert.equal(Object.keys(catalog.plugins[0].downloads).length, 6);
     assert.equal(Object.keys(catalog.plugins[1].downloads).length, 6);
     assert.deepEqual(Object.keys(catalog.plugins[2].downloads), ["macos-arm64", "macos-x64"]);
     assert.equal(Object.keys(catalog.plugins[3].downloads).length, 6);
     assert.equal(Object.keys(catalog.plugins[4].downloads).length, 6);
+    assert.equal(Object.keys(catalog.plugins[5].downloads).length, 6);
     assert.match(catalog.plugins[0].downloads["linux-amd64"].url, /^https:\/\/github.com\/Denxuan\/Pixo\/releases\/download\/v0\.1\.6\/ssh-linux-amd64\.tar\.gz$/);
   } finally {
     rmSync(archives, { recursive: true, force: true });
