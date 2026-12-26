@@ -1,8 +1,9 @@
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use pixo_plugin_abi::HostFns;
+use serde_json::{json, Value};
 
 use super::error::NotesError;
 
@@ -42,6 +43,44 @@ pub fn emit(event: &str, payload: &impl serde::Serialize) {
     unsafe {
         ((*ptr).emit)((*ptr).user, event.as_ptr(), body.as_ptr());
     }
+}
+
+pub fn pick_file(title: &str) -> Result<Option<String>, NotesError> {
+    pick(title, json!({ "title": title }))
+}
+
+pub fn pick_folder(title: &str) -> Result<Option<String>, NotesError> {
+    pick(title, json!({ "title": title, "directory": true }))
+}
+
+pub fn pick_save(title: &str, file_name: &str) -> Result<Option<String>, NotesError> {
+    pick(title, json!({ "title": title, "save": true, "fileName": file_name }))
+}
+
+fn pick(title: &str, payload: serde_json::Value) -> Result<Option<String>, NotesError> {
+    let _ = title;
+    let Some(ptr) = table() else {
+        return Err(NotesError::new("storage"));
+    };
+    let name = CString::new("dialog:allow-open").map_err(|_| NotesError::new("storage"))?;
+    let body = CString::new(payload.to_string()).map_err(|_| NotesError::new("storage"))?;
+    let mut out = std::ptr::null_mut();
+    let code = unsafe { ((*ptr).op)((*ptr).user, name.as_ptr(), body.as_ptr(), &mut out) };
+    let value = if out.is_null() {
+        Value::Null
+    } else {
+        let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+        unsafe { ((*ptr).free)(out) };
+        serde_json::from_str(&text).unwrap_or(Value::Null)
+    };
+    if code != 0 {
+        return Err(NotesError::new("storage"));
+    }
+    Ok(value
+        .get("path")
+        .and_then(|item| item.as_str())
+        .filter(|path| !path.is_empty())
+        .map(str::to_string))
 }
 
 pub fn data_dir() -> Result<PathBuf, NotesError> {

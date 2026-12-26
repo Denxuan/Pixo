@@ -65,6 +65,7 @@ plugins/<id>/
   },
   "browser": "ui.js",
   "permissions": ["path:appdata"],
+  "fileTypes": [{ "name": "Markdown", "extensions": ["md", "markdown"] }],
   "process": [],
   "contributes": {
     "views": [{
@@ -92,6 +93,7 @@ plugins/<id>/
 | `main` | 当前系统的原生库文件名。macOS 以 `.dylib` 结尾，Linux 以 `.so` 结尾，Windows 以 `.dll` 结尾。文件名不能含斜杠。Cargo 的 `[lib] name` 要和这个文件名对应：`pixo_notes` 在 macOS 上是 `libpixo_notes.dylib`，在 Windows 上是 `pixo_notes.dll`。 |
 | `browser` | 界面入口，一个 `.js` 文件名。现有插件都是 `ui.js`。 |
 | `permissions` | 下面权限表里的标识，不重复。不认识的标识不能安装。包里的权限只能是发布目录里那一份的子集。 |
+| `fileTypes` | 可选。每一项有 `name` 和 `extensions`。`name` 非空，最多 40 个字符。`extensions` 是不含点的字母数字后缀，最多 16 项。声明后，这个插件的打开、多选和保存对话框按这些后缀过滤。没写时，打开不过滤，保存仍用 JSON。选文件夹不受影响。最多 8 项。 |
 | `process` | 这个插件会启动的可执行文件名，不含路径。安装确认里会展示。允许字母、数字、`.`、`_`、`-`，每项最多 32 个字符。没有子进程就写 `[]`。它是给用户看的名单，宿主不按这个名单拦截进程。包里的名单必须和目录里的完全一致。 |
 | `contributes.views` | 恰好一项。`id` 等于 `name`。`group` 只能是 `common` 或 `more`。`icon` 是 Ant Design 图标组件名，以 `Outlined`、`Filled` 或 `TwoTone` 结尾，例如 `CloudServerOutlined`。侧栏和插件页用它画这一项。缺省时用和「插件」相同的格子图标。`category` 有 `id`、`zh-CN`、`en`。`id` 匹配 `^[a-z][a-z0-9-]{0,31}$`，两种文案非空且最多 24 个字符。同一 `id` 在插件页合成一组卡片。没有分类时归入「其他」。 |
 | `contributes.commands` | 每一项有 `command` 和 `title`。`title` 非空，最多 80 个字符。`command` 必须是 `<name>.<local>`，`local` 匹配 `^[a-z][a-z0-9_]{0,63}$`。界面、托盘和别的插件调用的每个命令都要列在这里，否则 `plugin_call` 返回 `unknown_command`。 |
@@ -148,8 +150,8 @@ plugins/<id>/
 | `title` | 可选，最多 80 个字符。 |
 | `directory: true` | 选一个目录，返回 `{ "path" }`。 |
 | `multiple: true` 且不是目录 | 多选文件，返回 `{ "paths": [] }`。 |
-| `save: true` 加 `fileName` | 保存对话框。文件名非空、最多 80 个字符、不含斜杠。过滤器是 JSON。返回 `{ "path" }`。 |
-| 都没有 | 选一个文件，返回 `{ "path" }`。 |
+| `save: true` 加 `fileName` | 保存对话框。文件名非空、最多 80 个字符、不含斜杠。过滤器用该插件清单里的 `fileTypes`；没写时用 JSON。返回 `{ "path" }`。 |
+| 都没有 | 选一个文件，返回 `{ "path" }`。有 `fileTypes` 时按这些后缀过滤。 |
 
 取消时 `path` 为 `null`，多选为 `paths: []`。
 

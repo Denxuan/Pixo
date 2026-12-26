@@ -6,7 +6,9 @@
   "dependencies": {
     "@codemirror/lang-markdown": "^6.3.4",
     "@codemirror/view": "^6.39.12",
-    "@milkdown/crepe": "^7.21.2",
+    "@milkdown/crepe": "^7.27.0",
+    "@milkdown/kit": "^7.27.0",
+    "@milkdown/react": "^7.27.0",
     "@uiw/react-codemirror": "^4.25.4"
   },
   "peerDependencies": {

@@ -1,6 +1,6 @@
 [package]
 name = "pixo-notes"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "Markdown notes plugin for Pixo"
 publish = false

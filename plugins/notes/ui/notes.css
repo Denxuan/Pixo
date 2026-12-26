@@ -1,0 +1,470 @@
+.pixo-notes {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: var(--notes-paper);
+  color: var(--notes-text);
+}
+
+.pixo-notes-sidebar {
+  display: flex;
+  width: 232px;
+  flex-shrink: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--notes-line);
+  background: var(--notes-sidebar);
+}
+
+.pixo-notes-sidebar-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 8px;
+}
+
+.pixo-notes-sidebar-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.pixo-notes-workspace {
+  overflow: hidden;
+  padding: 0 12px 8px;
+  color: var(--notes-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pixo-notes-file {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.pixo-notes-search.ant-input,
+.pixo-notes-search.ant-input-affix-wrapper {
+  height: 28px;
+  border-color: transparent;
+  background: var(--notes-search);
+  box-shadow: none;
+}
+
+
+.pixo-notes-list {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 4px 8px 12px;
+}
+
+.pixo-notes-list.is-dragging,
+.pixo-notes-list.is-dragging .pixo-notes-item {
+  cursor: grabbing;
+}
+
+.pixo-notes-item {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: grab;
+  text-align: left;
+  touch-action: none;
+  user-select: none;
+}
+
+.pixo-notes-item:hover,
+.pixo-notes-item:focus-visible {
+  background: var(--notes-hover);
+}
+
+.pixo-notes-item[aria-current="true"] {
+  background: var(--notes-selected);
+}
+
+.pixo-notes-item-dragging {
+  opacity: 0.38;
+}
+
+.pixo-notes-item-title,
+.pixo-notes-item-preview {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pixo-notes-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.pixo-notes-item-preview {
+  color: var(--notes-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pixo-notes-group {
+  margin-bottom: 0;
+  min-height: 52px;
+  padding-bottom: 8px;
+  border-radius: 6px;
+}
+
+.pixo-notes-list.is-dragging .pixo-notes-group {
+  min-height: 64px;
+}
+
+.pixo-notes-group-add {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--notes-muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.pixo-notes-group-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  color: var(--notes-muted);
+  font-size: 12px;
+}
+
+.pixo-notes-group-name {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.pixo-notes-group-caret {
+  font-size: 10px;
+  transition: transform 0.12s ease;
+}
+
+.pixo-notes-group-caret-open {
+  transform: rotate(90deg);
+}
+
+.pixo-notes-group-actions {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pixo-notes-group-drop {
+  background: var(--notes-selected);
+  box-shadow: inset 0 0 0 1px var(--notes-muted);
+}
+
+.pixo-notes-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  max-width: 196px;
+  overflow: hidden;
+  padding: 7px 10px;
+  border: 1px solid var(--notes-line);
+  border-radius: 6px;
+  background: var(--notes-paper);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  color: var(--notes-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pixo-notes-group-add,
+.pixo-notes-group-delete {
+  cursor: pointer;
+}
+
+.pixo-notes-group-delete {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--notes-muted);
+  font-size: 12px;
+}
+
+.pixo-notes-group-add:hover,
+.pixo-notes-group-delete:hover {
+  background: var(--notes-hover);
+  color: var(--notes-text);
+}
+
+.pixo-notes-empty {
+  padding: 24px 12px;
+  color: var(--notes-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.pixo-notes-main {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--notes-paper);
+}
+
+.pixo-notes-bar {
+  display: flex;
+  height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--notes-line);
+  color: var(--notes-muted);
+  font-size: 12px;
+}
+
+.pixo-notes-modes {
+  display: flex;
+  gap: 2px;
+}
+
+.pixo-notes-modes .ant-btn[aria-pressed="true"] {
+  background: var(--notes-hover);
+  color: var(--notes-text);
+}
+
+.pixo-notes-save {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  color: var(--notes-muted);
+  font-size: 14px;
+}
+
+.pixo-notes-count {
+  margin-left: auto;
+  color: var(--notes-muted);
+  white-space: nowrap;
+}
+
+.pixo-notes-delete {
+  margin-left: 0;
+}
+
+.pixo-notes-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--notes-line);
+}
+
+.pixo-notes-find .ant-input {
+  max-width: 240px;
+}
+
+.pixo-notes-live img {
+  max-width: 100%;
+  height: auto;
+}
+
+.pixo-notes-find-count {
+  min-width: 64px;
+  color: var(--notes-muted);
+  font-size: 12px;
+}
+
+.pixo-notes-body {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.pixo-notes-body .ant-dropdown-trigger,
+.pixo-notes-stage {
+  min-width: 0;
+  flex: 1;
+}
+
+.pixo-notes-outline {
+  width: 180px;
+  flex-shrink: 0;
+  overflow: auto;
+  padding: 8px;
+  border-left: 1px solid var(--notes-line);
+  background: var(--notes-sidebar);
+}
+
+.pixo-notes-outline-item {
+  display: block;
+  width: 100%;
+  margin: 0 0 2px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--notes-text);
+  cursor: pointer;
+  text-align: left;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.pixo-notes-outline-item:hover,
+.pixo-notes-outline-item:focus-visible {
+  background: var(--notes-hover);
+}
+
+.pixo-notes-stage {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.pixo-notes-live,
+.pixo-notes-source {
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--notes-paper);
+}
+
+.pixo-notes-live [data-milkdown-root],
+.pixo-notes-live .milkdown {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  overflow-x: hidden;
+  background: var(--notes-paper);
+  --crepe-color-background: var(--notes-paper);
+  --crepe-color-on-background: var(--notes-text);
+  --crepe-color-surface: var(--notes-sidebar);
+  --crepe-color-surface-low: var(--notes-sidebar);
+  --crepe-color-on-surface: var(--notes-text);
+  --crepe-color-on-surface-variant: var(--notes-muted);
+  --crepe-color-outline: var(--notes-muted);
+  --crepe-color-primary: var(--notes-text);
+  --crepe-color-hover: var(--notes-hover);
+  --crepe-color-selected: var(--notes-selected);
+  --crepe-font-default: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --crepe-font-title: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --crepe-font-code: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --crepe-shadow-1: none;
+  --crepe-shadow-2: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.pixo-notes-live .ProseMirror {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  margin: 0;
+  padding: 28px 48px 72px;
+  overflow-x: hidden;
+  font-size: 16px;
+  line-height: 1.75;
+  text-align: left;
+}
+
+.pixo-notes-live .ProseMirror > * {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.pixo-notes-live .milkdown-toolbar {
+  max-width: calc(100% - 16px);
+}
+
+.pixo-notes-live .ProseMirror h1,
+.pixo-notes-live .ProseMirror h2,
+.pixo-notes-live .ProseMirror h3,
+.pixo-notes-live .ProseMirror h4,
+.pixo-notes-live .ProseMirror h5,
+.pixo-notes-live .ProseMirror h6 {
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.pixo-notes-live .ProseMirror h1 { margin: 0 0 0.4em; font-size: 1.85em; }
+.pixo-notes-live .ProseMirror h2 { margin: 0.8em 0 0.35em; font-size: 1.5em; }
+.pixo-notes-live .ProseMirror h3 { margin: 0.8em 0 0.3em; font-size: 1.25em; }
+
+.pixo-notes-live .ProseMirror p {
+  margin: 0.55em 0;
+}
+
+.pixo-notes-live .ProseMirror blockquote {
+  margin: 0.8em 0;
+  padding-left: 0.9em;
+  border-left: 3px solid var(--notes-line);
+  color: var(--notes-muted);
+}
+
+.pixo-notes-source .cm-editor {
+  max-width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  background: var(--notes-paper);
+}
+
+.pixo-notes-source .cm-scroller {
+  padding: 28px 48px 72px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.pixo-notes-source .cm-content {
+  max-width: none;
+  margin: 0;
+}
+
+.pixo-notes-source .cm-gutters {
+  display: none;
+}

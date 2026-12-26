@@ -206,6 +206,13 @@ struct PluginLink {
     id: String,
     permissions: Vec<String>,
     events: Vec<String>,
+    file_types: Vec<FileType>,
+}
+
+#[derive(Clone)]
+struct FileType {
+    name: String,
+    extensions: Vec<String>,
 }
 
 struct LoadedPlugin {
@@ -1365,6 +1372,7 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
         id: id.to_string(),
         permissions: permissions.to_vec(),
         events,
+        file_types: package.file_types,
     });
     let fns = Box::new(HostFns {
         size: std::mem::size_of::<HostFns>(),
@@ -1662,6 +1670,7 @@ struct PackageManifest {
     commands: Vec<String>,
     events: Vec<String>,
     tray: Vec<String>,
+    file_types: Vec<FileType>,
     main: String,
     browser: String,
     route: String,
@@ -1741,6 +1750,7 @@ fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageMa
     let events = contribution_events(contributes, &name)?;
     let tray = contribution_menus(contributes, &commands)?;
     contribution_search(contributes, &commands)?;
+    let file_types = read_file_types(manifest)?;
     Ok(PackageManifest {
         display_zh: localized(manifest, "displayName", "zh-CN")
             .map_err(|_| "invalid_archive".to_string())?,
@@ -1765,7 +1775,57 @@ fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageMa
         commands,
         events,
         tray,
+        file_types,
     })
+}
+
+fn read_file_types(manifest: &serde_json::Value) -> Result<Vec<FileType>, String> {
+    let Some(value) = manifest.get("fileTypes") else {
+        return Ok(Vec::new());
+    };
+    let items = value.as_array().ok_or("invalid_archive")?;
+    if items.len() > 8 {
+        return Err("invalid_archive".into());
+    }
+    let mut types = Vec::new();
+    for item in items {
+        let name = item
+            .get("name")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().count() <= 40)
+            .ok_or("invalid_archive")?;
+        let extensions = item
+            .get("extensions")
+            .and_then(|value| value.as_array())
+            .ok_or("invalid_archive")?;
+        if extensions.is_empty() || extensions.len() > 16 {
+            return Err("invalid_archive".into());
+        }
+        let mut parsed = Vec::new();
+        for extension in extensions {
+            let extension = extension
+                .as_str()
+                .map(str::trim)
+                .filter(|value| valid_extension(value))
+                .ok_or("invalid_archive")?
+                .to_ascii_lowercase();
+            if parsed.iter().any(|item| item == &extension) {
+                return Err("invalid_archive".into());
+            }
+            parsed.push(extension);
+        }
+        types.push(FileType {
+            name: name.to_string(),
+            extensions: parsed,
+        });
+    }
+    Ok(types)
+}
+
+fn valid_extension(value: &str) -> bool {
+    let len = value.len();
+    (1..=16).contains(&len) && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
 fn compatible_engine(engines: Option<&serde_json::Value>) -> Result<(), String> {
@@ -2127,7 +2187,7 @@ unsafe extern "C" fn host_op(
         return 2;
     }
     let result = match op {
-        "dialog:allow-open" => pick_path(&link.app, &payload),
+        "dialog:allow-open" => pick_path(&link.app, &payload, &link.file_types),
         "dialog:take-grant" => crate::window_drop::take_grant(&payload),
         "dialog:release-grant" => crate::window_drop::release_grant(&payload),
         "opener:allow-open-url" => open_link(&link.app, &payload),
@@ -2281,7 +2341,11 @@ unsafe extern "C" fn host_stream(
     }
 }
 
-fn pick_path(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json::Value, i32> {
+fn pick_path(
+    app: &AppHandle,
+    payload: &serde_json::Value,
+    file_types: &[FileType],
+) -> Result<serde_json::Value, i32> {
     let title = payload
         .get("title")
         .and_then(|value| value.as_str())
@@ -2301,7 +2365,11 @@ fn pick_path(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json:
         .get("save")
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
-    let dialog = app.dialog().file();
+    let mut dialog = app.dialog().file();
+    // Parent the panel to the main window so it opens on the same screen.
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
     let dialog = if title.is_empty() {
         dialog
     } else {
@@ -2319,11 +2387,8 @@ fn pick_path(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json:
         {
             return Err(1);
         }
-        return match dialog
-            .set_file_name(file_name)
-            .add_filter("JSON", &["json"])
-            .blocking_save_file()
-        {
+        let dialog = with_file_filters(dialog.set_file_name(file_name), file_types, true);
+        return match dialog.blocking_save_file() {
             None => Ok(serde_json::json!({ "path": null })),
             Some(path) => {
                 let path = path.into_path().map_err(|_| 1)?;
@@ -2331,6 +2396,11 @@ fn pick_path(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json:
             }
         };
     }
+    let dialog = if directory {
+        dialog
+    } else {
+        with_file_filters(dialog, file_types, false)
+    };
     if multiple && !directory {
         return match dialog.blocking_pick_files() {
             None => Ok(serde_json::json!({ "paths": [] })),
@@ -2360,6 +2430,24 @@ fn pick_path(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json:
             Ok(serde_json::json!({ "path": path.to_string_lossy() }))
         }
     }
+}
+
+fn with_file_filters<R: tauri::Runtime>(
+    mut dialog: tauri_plugin_dialog::FileDialogBuilder<R>,
+    file_types: &[FileType],
+    save: bool,
+) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+    if file_types.is_empty() {
+        if save {
+            dialog = dialog.add_filter("JSON", &["json"]);
+        }
+        return dialog;
+    }
+    for item in file_types {
+        let extensions: Vec<&str> = item.extensions.iter().map(String::as_str).collect();
+        dialog = dialog.add_filter(&item.name, &extensions);
+    }
+    dialog
 }
 
 fn open_link(app: &AppHandle, payload: &serde_json::Value) -> Result<serde_json::Value, i32> {
@@ -3232,6 +3320,15 @@ mod tests {
         assert_eq!(package.events, ["enabled"]);
         assert_eq!(package.tray, ["docker.status"]);
         assert_eq!(package.route, "/docker");
+        assert!(package.file_types.is_empty());
+        let mut typed = manifest.clone();
+        typed["fileTypes"] = serde_json::json!([{ "name": "Markdown", "extensions": ["md", "markdown"] }]);
+        let typed = super::read_package(&typed, "macos").unwrap();
+        assert_eq!(typed.file_types[0].name, "Markdown");
+        assert_eq!(typed.file_types[0].extensions, ["md", "markdown"]);
+        let mut bad_types = manifest.clone();
+        bad_types["fileTypes"] = serde_json::json!([{ "name": "Markdown", "extensions": [".md"] }]);
+        assert!(super::read_package(&bad_types, "macos").is_err());
         let mut searchable = manifest.clone();
         searchable["contributes"]["commands"] = serde_json::json!([
             { "command": "docker.status", "title": "Status" },

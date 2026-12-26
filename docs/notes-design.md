@@ -14,7 +14,7 @@
 
 - 插件 id 是 `notes`，目录是 `plugins/notes/`。界面、文案、命令和原生库都在这个目录。
 - 左栏是笔记列表，右栏默认是即时预览编辑面。写和读在同一块地方完成，不并排放源码和预览。
-- 即时预览用 Milkdown 的 Crepe 编辑器。它按 Typora 的思路做，底层是 ProseMirror 和 remark。磁盘和数据库里保存的仍是 Markdown 原文。
+- 即时预览用 Milkdown 的 Crepe 编辑器，按官方 React 接法：`@milkdown/react` 的 `MilkdownProvider`、`useEditor` 和 `<Milkdown />`。它按 Typora 的思路做，底层是 ProseMirror 和 remark。磁盘和数据库里保存的仍是 Markdown 原文。
 - 提供源码模式。源码模式用 CodeMirror 6 显示和修改同一份 Markdown。两种模式来回切换时，正文不丢、不改写成 HTML。
 - 标题取正文第一行非空文字，去掉开头的 `#`。没有可用文字时显示「未命名笔记」。
 - 输入后自动保存。切换笔记、页面失活、关闭工具之前，未写完的内容先落盘。
@@ -27,7 +27,7 @@
 
 - 不改 `src/` 和 `src-tauri/`。不往 `src/plugins/registry.ts` 或 `src-tauri/src/plugins.rs` 登记。
 - 不加宿主权限、宿主命令或宿主事件。
-- 不做文件夹树、标签、双向链接、白板、评论、协作和云同步。Typora 打开的是文件夹；这一版笔记存在本机数据库里，左栏只列笔记。
+- 不做文件夹树、标签、双向链接、白板、评论、协作和云同步。笔记可以放进一个分组。分组存在本机数据库里，不写进 Markdown 文件。
 - 不做 Typora 的数学公式、Mermaid、流程图、导出 PDF/Word、自定义 CSS 主题、专注模式和打字机模式。
 - 不把笔记导出成站点，不导入 Obsidian 库或文件夹。
 - 不在编辑面执行脚本，不渲染原始 HTML。
@@ -50,11 +50,11 @@
 - 遵循 `docs/plugin-authoring.md`。清单第 1 版，`engines.pixo` 为 `^1.0.0`，三个桌面系统都支持。
 - 原生库是 `cdylib`，只依赖 `pixo-plugin-abi` 和 SQLite。不链接 Tauri，不保存 `AppHandle`。
 - 数据在 `data_dir()` 下。移除插件时宿主会删掉这个目录。
-- 权限是 `path:appdata`、`opener:allow-open-url`、`opener:allow-reveal-item-in-dir`。`process` 是空数组。
+- 权限是 `dialog:allow-open`、`path:appdata`、`opener:allow-open-url`、`opener:allow-reveal-item-in-dir`。`process` 是空数组。打开本地 Markdown 只在用户选择文件之后读写这一份，保存时写回原文件。
 - 命令在宿主的阻塞线程里执行。这一版没有长时间网络工作。
 - 面向用户的文案在 `plugins/notes/ui/lang/`，简体中文和英文都要有。key 以 `zdx.` 开头。原生库只返回 `code` 和 `params`。
 - 界面用 UnoCSS。插件组件显式导入。React、Ant Design 和 i18n 走主程序已经放进 `__PIXO_EXTERNALS__` 的那一份，本插件用自己的 `shims/`，照 `plugins/brew` 的接法，不引用其他插件的源码。
-- `@milkdown/crepe`、CodeMirror 放在本插件自己的 `package.json`，不进主程序依赖。编辑器随深色主题切换。
+- `@milkdown/crepe`、`@milkdown/react`、`@milkdown/kit`、CodeMirror 放在本插件自己的 `package.json`，不进主程序依赖。编辑器随深色主题切换。
 - 安装后默认关闭。关闭态做在本插件页面上。
 - 和现有工具共享的手势是搜索和托盘。笔记是这个插件自己的对象，不复用剪贴板记录或截图。
 
@@ -74,7 +74,7 @@ Typora 的核心不是预览栏，而是同一张稿纸上的即时预览：标�
 
 | 用途 | 组件 | 原因 |
 |---|---|---|
-| 即时预览 | `@milkdown/crepe` | 公开说明就是受 Typora 启发的所见即所得 Markdown 编辑器，保存结果仍是 Markdown。 |
+| 即时预览 | `@milkdown/crepe`、`@milkdown/react` | 官方 React 接法包住 Crepe。公开说明就是受 Typora 启发的所见即所得 Markdown 编辑器，保存结果仍是 Markdown。 |
 | 源码模式 | CodeMirror 6、`@codemirror/lang-markdown`、`@uiw/react-codemirror` | 接口插件已经用 CodeMirror。源码模式只负责原文。 |
 | 列表和确认 | Ant Design | 主程序已经提供，插件不再带一份。 |
 
@@ -139,7 +139,7 @@ SQLite 文件是 `data_dir()/notes.db`，WAL，忙等 2 秒。
 | 存储 | 内容 |
 |---|---|
 | `notes_settings` | `enabled` |
-| `notes` | `id`、`title`、`body`、`updated_at` |
+| `notes` | `id`、`title`、`body`、`updated_at`、`path`。从本地打开的笔记记下原文件路径，空白新建的笔记 `path` 为空 |
 
 正文按 Markdown 原文保存，不存渲染后的 HTML。单篇上限 200,000 个字符，超出返回 `invalid_input`。标题最多 80 个字符。列表不设硬上限，搜索仍最多返回 6 条。
 
@@ -155,7 +155,8 @@ SQLite 文件是 `data_dir()/notes.db`，WAL，忙等 2 秒。
 | `notes.set_enabled` | 写入开关，发出 `notes.enabled` |
 | `notes.list` | 返回摘要列表，不含全文。可选 `query`，按标题和正文过滤 |
 | `notes.get` | 按 id 返回全文 |
-| `notes.save` | 有 id 则更新，无 id 则新建。返回保存后的笔记 |
+| `notes.save` | 有 id 则更新，无 id 则新建。返回保存后的笔记。若这条笔记有 `path`，同时把正文写回该文件 |
+| `notes.import` | 打开文件选择，读取用户选中的 `.md` 或 `.markdown`。同一路径再次打开时回到已有笔记，并重新读取文件。取消时返回 `{ "cancelled": true }` |
 | `notes.delete` | 按 id 删除 |
 | `notes.search` | 首页搜索。关闭时返回空列表 |
 | `notes.tray` | 托盘菜单和打开 |
@@ -211,7 +212,7 @@ SQLite 文件是 `data_dir()/notes.db`，WAL，忙等 2 秒。
 ## 待你确认
 
 1. 默认界面按 Typora：即时预览，另给源码模式。不做左右对照。
-2. 即时预览用 Milkdown Crepe，源码模式用 CodeMirror。
+2. 即时预览用 Milkdown Crepe 的 React 接法，源码模式用 CodeMirror。
 3. 第一版不做文件夹、图片附件、公式、图表和导出。
 4. 安装后默认关闭。
 
