@@ -57,7 +57,7 @@ export default function CollectionPane({
   const { token } = antdTheme.useToken();
   const needle = filter.trim().toLowerCase();
   return (
-    <div className="flex w-64 shrink-0 flex-col gap-2 overflow-hidden pr-3" style={{ borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
+    <div className="flex h-full min-w-0 flex-col gap-2 overflow-hidden pr-3" style={{ borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
       <Flex gap={8}>
         <Input allowClear aria-label={t("zdx.label.api.filter")} placeholder={t("zdx.placeholder.api.filter")} value={filter} onChange={(event) => onFilter(event.target.value)} />
         <Dropdown

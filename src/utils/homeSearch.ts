@@ -99,3 +99,22 @@ export function toolHit(id: string, route: string, title: string, subtitle: stri
     route,
   };
 }
+
+export type SearchBatch = { query: string; hits: HomeHit[]; complete: boolean };
+
+export async function collectSearchHits(
+  query: string,
+  sources: Array<() => Promise<HomeHit[]>>,
+  publish: (batch: SearchBatch) => void,
+) {
+  const batches: HomeHit[][] = [];
+  await Promise.allSettled(sources.map(async (source, index) => {
+    batches[index] = await source();
+    if (batches[index].length) publish({ query, hits: batches.flat(), complete: false });
+  }));
+  publish({ query, hits: batches.flat(), complete: true });
+}
+
+export function visibleSearchHits(query: string, batch: SearchBatch | null) {
+  return batch?.query === query.trim() ? batch.hits : [];
+}

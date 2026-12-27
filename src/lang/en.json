@@ -13,6 +13,7 @@
         "title": "Language"
       },
       "nav": {
+        "switchTool": "Switch tools",
         "daily": "Daily",
         "more": "More",
         "moreActions": "More actions",
@@ -31,6 +32,9 @@
         "backToTools": "Back to tools"
       },
       "home": {
+        "connect": "Connect",
+        "open": "Open",
+        "quickSearch": "Search",
         "title": "Tools",
         "app": "App",
         "off": "Off",
@@ -41,6 +45,21 @@
         "results": "Search results"
       },
       "plugin": {
+        "turnOn": "Enable {{name}}?",
+        "turnOff": "Disable {{name}}?",
+        "enable": "Enable",
+        "disable": "Disable",
+        "favorite": "Favorite {{name}}",
+        "unfavorite": "Remove {{name}} from favorites",
+        "up": "Move {{name}} up",
+        "down": "Move {{name}} down",
+        "toggle": "Enable {{name}}",
+        "unknown": "Status unavailable",
+        "reset": "Reset order and favorites",
+        "retry": "Reload",
+        "search": "Search plugins",
+        "all": "All",
+        "updates": "Updates ({{count}})",
         "install": "Install",
         "update": "Update",
         "refresh": "Refresh",
@@ -324,6 +343,12 @@
       }
     },
     "text": {
+      "plugin": {
+        "disconnect": "Disabling {{name}} disconnects active sessions. Save your work first.",
+        "stop": "Active tasks in {{name}} may stop. Saved data will be kept.",
+        "dirty": "Save pending edits in {{name}} before disabling it.",
+        "changeFailed": "Could not switch {{name}}. Check active tasks and try again.",
+        "noMatch": "No matching plugins" },
       "app": {
         "tagline": "Clipboard and screenshots stay here",
         "opening": "Opening.",
@@ -360,10 +385,10 @@
         "loading": "Loading history.",
         "copied": "Copied",
         "stuck": "Pinned on screen.",
-        "panelHelp": "Arrow keys choose an item. Enter copies and closes. {{option}}+Enter pastes it back. {{option}}+Shift+Enter pastes plain text. {{command}}+number copies that item, and {{option}}+number pastes it. {{pin}} pins it and assigns a shortcut that copies it while search is empty. {{remove}} deletes it. Esc closes the panel.",
-        "panelHelpSelect": "Click or press Enter to copy and close. Hold {{option}} and click, or press {{option}}+Enter, to paste back into the previous app. {{option}}+Shift+Enter pastes plain text. {{command}}+number copies that item, and {{option}}+number pastes it. Arrow keys move and copy. {{pin}} pins an item and assigns a shortcut that copies it while search is empty. {{remove}} deletes it. Esc closes the panel.",
-        "panelHelpPaste": "Click or Enter pastes the item back into the previous app and closes the panel. Hold {{option}} to copy only. {{plain}} pastes plain text. Arrow keys move and copy. {{command}}+number copies that item, and {{option}}+number pastes it. {{pin}} pins an item; with an empty search, its key pastes it. {{remove}} deletes it. Esc closes the panel.",
-        "panelHelpPasteMove": "Click or Enter pastes the item back into the previous app and closes the panel. Hold {{option}} to copy only. {{plain}} pastes plain text. Arrow keys only move the highlight. {{command}}+number copies that item, and {{option}}+number pastes it. {{pin}} pins an item; with an empty search, its key pastes it. {{remove}} deletes it. Esc closes the panel.",
+        "panelHelp": "Arrow keys choose an item. Enter copies and closes. {{option}}+Enter pastes it back. {{option}}+Shift+Enter pastes plain text. {{command}}+number copies that item, and {{option}}+number pastes it. {{pin}} pins it and assigns a key. {{command}}+{{option}}+key copies it while search is empty. {{remove}} deletes it. Esc closes the panel.",
+        "panelHelpSelect": "Click or press Enter to copy and close. Hold {{option}} and click, or press {{option}}+Enter, to paste back into the previous app. {{option}}+Shift+Enter pastes plain text. {{command}}+number copies that item, and {{option}}+number pastes it. Arrow keys move and copy. {{pin}} pins an item and assigns a key. {{command}}+{{option}}+key copies it while search is empty. {{remove}} deletes it. Esc closes the panel.",
+        "panelHelpPaste": "Click or Enter pastes the item back into the previous app and closes the panel. Hold {{option}} to copy only. {{plain}} pastes plain text. Arrow keys move and copy. {{command}}+number copies that item, and {{option}}+number pastes it. {{pin}} pins an item; with an empty search, {{command}}+{{option}}+key pastes it. {{remove}} deletes it. Esc closes the panel.",
+        "panelHelpPasteMove": "Click or Enter pastes the item back into the previous app and closes the panel. Hold {{option}} to copy only. {{plain}} pastes plain text. Arrow keys only move the highlight. {{command}}+number copies that item, and {{option}}+number pastes it. {{pin}} pins an item; with an empty search, {{command}}+{{option}}+key pastes it. {{remove}} deletes it. Esc closes the panel.",
         "copyOnSelect": "Applies in the quick panel. Arrow keys copy the selected item without closing or moving it. When this is off, arrow keys only move the highlight.",
         "pasteAutomatically": "Clicking an item or pressing Enter pastes it back into the previous app and closes the panel. Hold {{option}} to copy only, and {{option}}+Shift to paste plain text. Whether arrow keys copy depends on Copy on select.",
         "enableTitle": "Turn on clipboard history",
@@ -526,6 +551,7 @@
         "cannotRecord": "Screen recording is unavailable."
       },
       "screenshot": {
+        "unsupportedMode": "Unavailable on this system",
         "description": "Freeze the screen, then choose screenshot or screen recording at the top. After the selection, choose MP4 or GIF. The file is written to your save folder only when you download it.",
         "settingsDescription": "Choose the shortcut, save folder, and whether Pixo hides itself. Choose Record at the top of a capture, then MP4 or GIF. Changes are saved automatically.",
         "desktopOnly": "Screenshots are available in the Pixo desktop app.",
@@ -626,6 +652,7 @@
       }
     },
     "placeholder": {
+      "plugin": { "search": "Search by name or category…" },
       "clipboard": {
         "search": "Search text, file names, or titles",
         "pinTitle": "Name this pinned item",

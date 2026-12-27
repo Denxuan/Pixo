@@ -1,3 +1,4 @@
+import type { useToolPresence } from "@/hooks/useToolPresence";
 import ClipboardPage from "@/pages/Clipboard";
 import HomePage from "@/pages/Home";
 import InstalledPluginPage from "@/pages/InstalledPlugin";
@@ -6,7 +7,6 @@ import ScreenshotPage from "@/pages/Screenshot";
 import SystemSettingsPage from "@/pages/SystemSettings";
 import { pluginInstalled } from "@/api/plugins";
 import { PageActiveContext } from "@/components/PageChrome";
-import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
 import { plugins } from "@/plugins/registry";
 import { shellPane, type ShellPane } from "@/utils/shellNav";
 
@@ -17,11 +17,11 @@ function paneRoutes(installed: Array<{ id: string; route: string }>) {
   ];
 }
 
-export default function KeepAlive() {
+export default function KeepAlive({ presence }: { presence: ReturnType<typeof useToolPresence> }) {
   const { i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const { plugins: installed, loaded } = useInstalledPlugins();
+  const { plugins: installed, loaded } = presence;
   const routes = paneRoutes(installed);
   const pane = shellPane(location.pathname, routes);
   const [visited, setVisited] = useState<ShellPane[]>(() => (pane ? [pane] : []));
@@ -77,10 +77,10 @@ export default function KeepAlive() {
   }
 
   const panes: Array<{ key: ShellPane; node: ReactNode }> = [
-    { key: "home", node: <HomePage /> },
+    { key: "home", node: <HomePage presence={presence} /> },
     { key: "clipboard", node: <ClipboardPage /> },
     { key: "screenshot", node: <ScreenshotPage /> },
-    { key: "plugins", node: <PluginSettings /> },
+    { key: "plugins", node: <PluginSettings presence={presence} /> },
     { key: "settings", node: <SystemSettingsPage /> },
     ...installed.filter((plugin) => plugin.route.length > 1).map((plugin) => ({
       key: `plugin:${plugin.id}` as const,

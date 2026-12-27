@@ -13,6 +13,7 @@
         "title": "语言"
       },
       "nav": {
+        "switchTool": "切换工具",
         "daily": "常用",
         "more": "更多",
         "moreActions": "更多操作",
@@ -31,6 +32,9 @@
         "backToTools": "回到工具列表"
       },
       "home": {
+        "connect": "连接",
+        "open": "打开",
+        "quickSearch": "搜索",
         "title": "工具",
         "app": "应用",
         "off": "已关闭",
@@ -41,6 +45,21 @@
         "results": "搜索结果"
       },
       "plugin": {
+        "turnOn": "启用「{{name}}」？",
+        "turnOff": "停用「{{name}}」？",
+        "enable": "启用",
+        "disable": "停用",
+        "favorite": "收藏「{{name}}」",
+        "unfavorite": "取消收藏「{{name}}」",
+        "up": "上移「{{name}}」",
+        "down": "下移「{{name}}」",
+        "toggle": "启用「{{name}}」",
+        "unknown": "状态未知",
+        "reset": "重置排序和收藏",
+        "retry": "重新加载",
+        "search": "搜索插件",
+        "all": "全部",
+        "updates": "可更新 ({{count}})",
         "install": "安装",
         "update": "更新",
         "refresh": "刷新",
@@ -324,6 +343,12 @@
       }
     },
     "text": {
+      "plugin": {
+        "disconnect": "停用「{{name}}」会断开当前连接，请先保存工作。",
+        "stop": "「{{name}}」中进行的任务可能会停止，已保存的数据会保留。",
+        "dirty": "请先在「{{name}}」中保存未完成的修改，再停用。",
+        "changeFailed": "未能切换「{{name}}」的状态，请检查是否有任务运行后重试。",
+        "noMatch": "没有匹配的插件" },
       "app": {
         "tagline": "复制与截图留在本机",
         "opening": "正在打开。",
@@ -360,10 +385,10 @@
         "loading": "正在加载记录。",
         "copied": "已复制",
         "stuck": "已贴到屏幕。",
-        "panelHelp": "方向键选择，Enter 复制并关闭。{{option}}+Enter 粘贴回刚才的应用，{{option}}+Shift+Enter 按纯文本粘贴。{{command}}+数字复制对应的一条，{{option}}+数字粘贴。{{pin}} 固定，固定后会分配一个快捷键，搜索框为空时按下它即可复制。{{remove}} 删除，Esc 关闭。",
-        "panelHelpSelect": "点击或 Enter 复制并关闭。按住 {{option}} 单击，或 {{option}}+Enter，会粘贴回刚才的应用。{{option}}+Shift+Enter 按纯文本粘贴。{{command}}+数字复制对应的一条，{{option}}+数字粘贴。方向键移动并复制。{{pin}} 固定，固定后会分配一个快捷键，搜索框为空时按下它即可复制。{{remove}} 删除，Esc 关闭。",
-        "panelHelpPaste": "单击或 Enter 粘贴回刚才的应用并关闭。按住 {{option}} 只复制。{{plain}} 只粘贴纯文本。方向键移动并复制。{{command}}+数字复制对应的一条，{{option}}+数字粘贴。{{pin}} 固定，搜索框为空时按下固定键会粘贴这条。{{remove}} 删除，Esc 关闭。",
-        "panelHelpPasteMove": "单击或 Enter 粘贴回刚才的应用并关闭。按住 {{option}} 只复制。{{plain}} 只粘贴纯文本。方向键只移动高亮。{{command}}+数字复制对应的一条，{{option}}+数字粘贴。{{pin}} 固定，搜索框为空时按下固定键会粘贴这条。{{remove}} 删除，Esc 关闭。",
+        "panelHelp": "方向键选择，Enter 复制并关闭。{{option}}+Enter 粘贴回刚才的应用，{{option}}+Shift+Enter 按纯文本粘贴。{{command}}+数字复制对应的一条，{{option}}+数字粘贴。{{pin}} 固定，固定后会分配一个快捷键，搜索框为空时按 {{command}}+{{option}}+固定键即可复制。{{remove}} 删除，Esc 关闭。",
+        "panelHelpSelect": "点击或 Enter 复制并关闭。按住 {{option}} 单击，或 {{option}}+Enter，会粘贴回刚才的应用。{{option}}+Shift+Enter 按纯文本粘贴。{{command}}+数字复制对应的一条，{{option}}+数字粘贴。方向键移动并复制。{{pin}} 固定，固定后会分配一个快捷键，搜索框为空时按 {{command}}+{{option}}+固定键即可复制。{{remove}} 删除，Esc 关闭。",
+        "panelHelpPaste": "单击或 Enter 粘贴回刚才的应用并关闭。按住 {{option}} 只复制。{{plain}} 只粘贴纯文本。方向键移动并复制。{{command}}+数字复制对应的一条，{{option}}+数字粘贴。{{pin}} 固定，搜索框为空时按 {{command}}+{{option}}+固定键会粘贴这条。{{remove}} 删除，Esc 关闭。",
+        "panelHelpPasteMove": "单击或 Enter 粘贴回刚才的应用并关闭。按住 {{option}} 只复制。{{plain}} 只粘贴纯文本。方向键只移动高亮。{{command}}+数字复制对应的一条，{{option}}+数字粘贴。{{pin}} 固定，搜索框为空时按 {{command}}+{{option}}+固定键会粘贴这条。{{remove}} 删除，Esc 关闭。",
         "copyOnSelect": "只在快速面板里生效。方向键选中后会复制，不会关闭，列表顺序也保持不变。关闭后，方向键只移动高亮。",
         "pasteAutomatically": "单击和 Enter 会把这条记录粘贴回刚才的应用并关闭面板。按住 {{option}} 则只复制，{{option}}+Shift 只粘贴纯文本。方向键是否复制，取决于「选中即复制」。",
         "enableTitle": "开启剪贴板记录",
@@ -526,6 +551,7 @@
         "cannotRecord": "不能录屏。"
       },
       "screenshot": {
+        "unsupportedMode": "当前系统暂不支持",
         "description": "冻结屏幕后，可以在屏幕上方选择截图或录屏。框选后选择 MP4 或 GIF。点下载后，文件才会放进保存位置。",
         "settingsDescription": "设置快捷键、保存位置，以及截图时是否隐藏 Pixo。录屏在截图时从屏幕上方选择，框选后可选 MP4 或 GIF。更改会自动保存。",
         "desktopOnly": "截图只能在 Pixo 桌面版中使用。",
@@ -626,6 +652,7 @@
       }
     },
     "placeholder": {
+      "plugin": { "search": "搜索插件名称或分类…" },
       "clipboard": {
         "search": "搜索文本、文件名或标题",
         "pinTitle": "给这条固定项起个名字",

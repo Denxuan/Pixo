@@ -18,6 +18,7 @@ export default defineConfig({
       dts: false,
       imports: [
         { react: ["useState", "useEffect", "useRef", "useCallback", "useMemo", "useId", "useSyncExternalStore"] },
+        { "react-router": ["useLocation", "useNavigate"] },
         { "react-i18next": ["useTranslation"] },
         {
           antd: [

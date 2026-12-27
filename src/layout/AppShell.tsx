@@ -1,3 +1,7 @@
+import { useToolPresence } from "@/hooks/useToolPresence";
+import { ToolSwitcher } from "@/layout/WorkspaceNav";
+import { useWorkspaceTools } from "@/hooks/useWorkspaceTools";
+import HomePage from "@/pages/Home";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -7,7 +11,6 @@ import { PageChromeContext, type PageChromeValue } from "@/components/PageChrome
 import PermissionPrompt from "@/components/PermissionPrompt";
 import UpdatePrompt from "@/components/UpdatePrompt";
 import PluginBoundary from "@/components/PluginBoundary";
-import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
 import KeepAlive from "@/layout/KeepAlive";
 import { plugins } from "@/plugins/registry";
 import { isDesktop } from "@/utils/desktop";
@@ -49,7 +52,8 @@ export default function AppShell() {
   const [pageChrome, setPageChrome] = useState<PageChromeValue | null>(null);
   const [extraHost, setExtraHost] = useState<HTMLElement | null>(null);
   const hostOs = useHostOs();
-  const { plugins: installedPlugins } = useInstalledPlugins();
+  const presence = useToolPresence();
+  const { plugins: installedPlugins } = presence;
   const macos = macHost(hostOs);
   const home = location.pathname === "/";
   const chromeValue = useMemo(() => ({ setChrome: setPageChrome, extraHost }), [extraHost]);
@@ -84,26 +88,31 @@ export default function AppShell() {
     };
   }, [navigate]);
 
+  const [palette, setPalette] = useState(false);
+  const tools = useWorkspaceTools(presence);
+  const shortcut = macos ? "⌘" : "Ctrl+";
+  const nav = { tools, shortcut, updates: presence.pluginUpdateCount };
+
   useEffect(() => {
+    if (!showsAppChrome()) return;
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat) return;
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      if (event.key === "[") {
-        event.preventDefault();
-        goHome();
-        return;
-      }
-      if (event.key !== "f" && event.key !== "F") return;
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey) return;
+      if (macos ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return;
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], .xterm')) return;
+      const key = event.key.toLowerCase();
+      if (palette) return;
+      const route = /^[1-9]$/.test(key) ? tools[Number(key) - 1]?.route : undefined;
+      if (key === "k") setPalette(true);
+      else if (key === "[") goHome();
+      else if (key === ",") navigate("/settings");
+      else if (route) navigate(route);
+      else if (key === "f" && home) document.getElementById("home-search")?.focus();
+      else return;
       event.preventDefault();
-      if (location.pathname === "/") {
-        document.getElementById("home-search")?.focus();
-        return;
-      }
-      navigate("/", { state: { focusSearch: true } });
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goHome, location.pathname, navigate]);
+  }, [goHome, home, macos, navigate, palette, tools]);
 
   const chrome = showsAppChrome();
   const installedTitle = installedPlugins.find((plugin) => plugin.route.length > 1 && location.pathname.startsWith(plugin.route))?.name;
@@ -120,39 +129,52 @@ export default function AppShell() {
             ? t("zdx.label.nav.plugins")
             : installedTitle ?? (builtinPlugin ? t(builtinPlugin.nav.labelKey) : "Pixo");
   const toolbarTitle = pageChrome?.title ?? fallbackTitle;
-  const toolbarHint = typeof pageChrome?.description === "string" ? pageChrome.description : undefined;
+
 
   return (
     <PageChromeContext.Provider value={chromeValue}>
     <Layout className="h-full overflow-hidden" style={{ height: "100%", background: "transparent" }}>
-      <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: token.colorBgLayout }}>
+      <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: home ? "color-mix(in srgb, " + token.colorBgContainer + " 58%, " + token.colorBgLayout + ")" : token.colorBgLayout }}>
         {chrome && (
-          <header aria-label={t("zdx.label.nav.toolbar")} className="pixo-toolbar relative flex h-[52px] shrink-0 items-center gap-2 px-6" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}`, paddingLeft: macos ? 90 : 24, paddingRight: 24 }}>
-            {!home && (
-              <Button
-                type="text"
-                icon={<AppstoreOutlined />}
-                aria-label={t("zdx.label.nav.backToTools")}
-                onClick={goHome}
-              >
-                {t("zdx.label.home.title")}
-              </Button>
-            )}
-            <div className="flex min-w-0 flex-1 items-center gap-2" data-tauri-drag-region>
-              <Typography.Title level={5} title={toolbarHint} data-tauri-drag-region style={{ margin: 0, fontSize: 13, lineHeight: "20px", fontWeight: home ? 500 : 600 }} ellipsis>{toolbarTitle}</Typography.Title>
-            </div>
+          <header aria-label={t("zdx.label.nav.toolbar")} data-tauri-drag-region
+            className="relative flex h-[52px] shrink-0 items-center gap-1 pr-4"
+            style={{ paddingLeft: macos ? 86 : 16, borderBottom: home ? undefined : "1px solid " + token.colorBorderSecondary }}>
+            {!home && <>
+              <Tooltip title={t("zdx.label.nav.backToTools")}>
+                <Button type="text" aria-label={t("zdx.label.nav.home")} icon={<ArrowLeftOutlined />} onClick={goHome} />
+              </Tooltip>
+              <ToolSwitcher {...nav} title={toolbarTitle} search={() => setPalette(true)} />
+            </>}
+            <div className="h-full min-w-4 flex-1" data-tauri-drag-region />
             <div ref={setExtraHost} className="relative z-1 flex shrink-0 items-center gap-2" />
+            {home ? <>
+              <Tooltip title={t("zdx.label.nav.plugins")}>
+                <Button type="text" aria-label={t("zdx.label.nav.plugins")}
+                  icon={<Badge dot={presence.pluginUpdateCount > 0}><AppstoreOutlined /></Badge>} onClick={() => navigate("/plugins")} />
+              </Tooltip>
+              <Tooltip title={t("zdx.label.nav.settings")}>
+                <Button type="text" aria-label={t("zdx.label.nav.settings")} icon={<SettingOutlined />} onClick={() => navigate("/settings")} />
+              </Tooltip>
+            </> : (
+              <Tooltip title={t("zdx.label.home.search") + "  " + shortcut + "K"}>
+                <Button type="text" aria-label={t("zdx.label.home.quickSearch")} icon={<SearchOutlined />} onClick={() => setPalette(true)} />
+              </Tooltip>
+            )}
           </header>
         )}
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <PluginBoundary resetKey="main" fallback={
-            <div className="flex h-full items-center justify-center p-6">
-              <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
-            </div>
-          }>
-            <KeepAlive />
-          </PluginBoundary>
-        </main>
+          <main className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
+            <PluginBoundary resetKey="main" fallback={
+              <div className="flex h-full items-center justify-center p-6">
+                <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
+              </div>
+            }>
+              <KeepAlive presence={presence} />
+            </PluginBoundary>
+          </main>
+        <Modal open={palette} destroyOnHidden footer={null} width={680} title={t("zdx.label.nav.tools")}
+          onCancel={() => setPalette(false)} afterOpenChange={open => { if (open) document.getElementById("palette-search")?.focus(); }}>
+          <HomePage presence={presence} onDismiss={() => setPalette(false)} />
+        </Modal>
       </Layout.Content>
       {chrome && <PermissionPrompt />}
       {chrome && <UpdatePrompt />}

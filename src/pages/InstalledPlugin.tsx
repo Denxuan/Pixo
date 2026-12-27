@@ -1,20 +1,21 @@
 import type { ReactNode } from "react";
-import { useNavigate } from "react-router";
-import { useTranslation } from "react-i18next";
 
 import type { InstalledPlugin } from "@/api/plugins";
 import Page from "@/components/Page";
 import PluginBoundary from "@/components/PluginBoundary";
-import { loadPluginSurface } from "@/plugins/surface";
+import { invalidatePluginSurfaces, loadPluginSurface } from "@/plugins/surface";
 
 export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugin }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   const translate = useRef(t);
   translate.current = t;
   const pluginRef = useRef(plugin);
   pluginRef.current = plugin;
   const [phase, setPhase] = useState<"loading" | "missing" | "failed" | "ready">("loading");
+  const [attempt, setAttempt] = useState(0);
   const [node, setNode] = useState<ReactNode>(null);
 
   useEffect(() => {
@@ -22,7 +23,7 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
     setPhase("loading");
     setNode(null);
     void loadPluginSurface(pluginRef.current, {
-      navigate,
+      navigate: path => navigateRef.current(path),
       i18n,
       t: (key, options) => (options ? translate.current(key, options) : translate.current(key)),
     }).then((result) => {
@@ -38,11 +39,11 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
       }
       setNode(<PageComponent />);
       setPhase("ready");
-    });
+    }).catch(() => { if (alive) setPhase("failed"); });
     return () => {
       alive = false;
     };
-  }, [plugin.id, i18n, navigate]);
+  }, [plugin.id, plugin.version, i18n, attempt]);
 
   if (phase === "loading") {
     return (
@@ -51,13 +52,18 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
       </Page>
     );
   }
-  if (phase === "failed") {
-    return (
-      <Page title={plugin.name} description={plugin.description}>
-        <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
-      </Page>
-    );
+  function retry() {
+    invalidatePluginSurfaces(plugin.id);
+    setPhase("loading");
+    setAttempt(n => n + 1);
   }
+  const failure = (
+    <Page title={plugin.name} description={plugin.description}>
+      <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")}
+        action={<Button onClick={retry}>{t("zdx.label.plugin.retry")}</Button>} />
+    </Page>
+  );
+  if (phase === "failed") return failure;
   if (phase === "missing") {
     return (
       <Page title={plugin.name} description={plugin.description}>
@@ -66,11 +72,7 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
     );
   }
   return (
-    <PluginBoundary resetKey={plugin.id} fallback={
-      <Page title={plugin.name} description={plugin.description}>
-        <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")} />
-      </Page>
-    }>
+    <PluginBoundary resetKey={plugin.id + attempt} fallback={failure}>
       {node}
     </PluginBoundary>
   );

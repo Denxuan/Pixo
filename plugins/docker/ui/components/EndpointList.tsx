@@ -21,6 +21,9 @@ export default function EndpointList({
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const [query, setQuery] = useState("");
+  const [list, setList] = useState(() => {
+    try { return localStorage.getItem("pixo-docker-list") === "true"; } catch { return false; }
+  });
   const needle = query.trim().toLowerCase();
   const visible = endpoints.filter((endpoint) => {
     if (!needle) return true;
@@ -30,7 +33,7 @@ export default function EndpointList({
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 pb-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
         <Input
           allowClear
           className="min-w-48 max-w-sm flex-1"
@@ -40,6 +43,13 @@ export default function EndpointList({
           aria-label={t("zdx.label.docker.search")}
           onChange={(event) => setQuery(event.target.value)}
         />
+        <Segmented aria-label={t("zdx.label.docker.viewMode")} value={list ? "rows" : "cards"}
+          options={["cards", "rows"].map(value => ({ value, label: t("zdx.label.docker." + value) }))}
+          onChange={value => {
+            setList(value === "rows");
+            try { localStorage.setItem("pixo-docker-list", String(value === "rows")); } catch { /* Session only. */ }
+          }} />
+        <span className="flex-1" />
         <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>{t("zdx.label.docker.newEndpoint")}</Button>
         <Tooltip title={t("zdx.label.docker.importContexts")}>
           <Button icon={<ImportOutlined />} aria-label={t("zdx.label.docker.importContexts")} onClick={onImport} />
@@ -55,7 +65,7 @@ export default function EndpointList({
         {endpoints.length > 0 && visible.length === 0 && (
           <div className="py-6"><Typography.Text type="secondary">{t("zdx.text.docker.noMatch")}</Typography.Text></div>
         )}
-        <div className="grid gap-2" style={cardGrid}>
+        <div className={list ? "grid grid-cols-1 gap-1" : "grid gap-2"} style={list ? undefined : cardGrid}>
           {visible.map((endpoint) => (
             <EndpointCard
               key={endpoint.id}
@@ -73,7 +83,7 @@ export default function EndpointList({
   );
 }
 
-const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" };
+const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 268px), 1fr))" };
 
 function EndpointCard({
   endpoint,
@@ -98,10 +108,13 @@ function EndpointCard({
       role="button"
       tabIndex={0}
       aria-label={endpoint.name}
-      className="pixo-home-card relative flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left outline-none"
+      className="pixo-home-card relative flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left focus-visible:ring-2"
       style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG }}
       onClick={() => onConnect(endpoint)}
-      onKeyDown={(event) => { if (event.key === "Enter") onConnect(endpoint); }}
+      onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        onConnect(endpoint);
+      } }}
       onMouseEnter={() => setHot(true)}
       onMouseLeave={() => setHot(false)}
       onFocus={() => setHot(true)}
@@ -113,13 +126,13 @@ function EndpointCard({
       <div className="flex h-9 w-9 shrink-0 items-center justify-center text-base" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}>
         <CloudServerOutlined />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 pr-12">
         <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{endpoint.name}</div>
         <div className="truncate text-xs leading-4" style={{ color: token.colorTextTertiary }}>{subtitle}</div>
       </div>
       <div
         className="absolute inset-y-0 right-0 flex items-center pr-1.5"
-        style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: "var(--pixo-hover)" }}
+        style={{ opacity: hot ? 1 : 0.65 }}
         onClick={(event) => event.stopPropagation()}
       >
         <Tooltip title={t("zdx.label.docker.editEndpoint")}>

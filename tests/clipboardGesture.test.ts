@@ -1,4 +1,4 @@
-import { CLIP_LIST_PAGE_SIZE, clipboardArrowAction, clipGesture, isTextEditingTarget, pageClipGesture, pageFieldAllowsShortcut, panelFieldAllowsShortcut, panelHelpKey, pasteAlreadyClosedPanel, quietCopySuppressed, takeArrowMove, thumbCacheKey } from "@/utils/clipboardGesture";
+import { CLIP_LIST_PAGE_SIZE, clipboardArrowAction, clipGesture, isTextEditingTarget, pageClipGesture, pageFieldAllowsShortcut, panelFieldAllowsShortcut, panelPinKey, panelHelpKey, pasteAlreadyClosedPanel, quietCopySuppressed, takeArrowMove, thumbCacheKey } from "@/utils/clipboardGesture";
 import { expect, test } from "vitest";
 
 test("clipboard click follows the same paste, copy, and plain-text rules", () => {
@@ -49,9 +49,15 @@ test("an unpaired arrow does not swallow the next press", () => {
   expect(takeArrowMove("dom", pending, 200)).toBe(true);
 });
 
-test("an empty panel search still lets a pin key through", () => {
+test("typing in empty panel search never triggers a pinned clip", () => {
   const search = { pinTitle: false, query: "", key: "a", code: "KeyA", metaKey: false, ctrlKey: false, altKey: false, repeat: false };
-  expect(panelFieldAllowsShortcut(search)).toBe(true);
+  expect(panelFieldAllowsShortcut(search)).toBe(false);
+  const chord = { ...search, altKey: true, metaKey: true };
+  expect(panelFieldAllowsShortcut(chord)).toBe(true);
+  expect(panelPinKey(chord)).toBe("a");
+  expect(panelPinKey({ ...chord, code: "Digit1" })).toBe("1");
+  expect(panelPinKey({ ...chord, query: "x" })).toBeUndefined();
+  expect(panelPinKey({ ...chord, repeat: true })).toBeUndefined();
   expect(panelFieldAllowsShortcut({ ...search, query: "note" })).toBe(false);
   expect(panelFieldAllowsShortcut({ ...search, pinTitle: true })).toBe(false);
   expect(panelFieldAllowsShortcut({ ...search, key: "ArrowDown", code: "ArrowDown" })).toBe(true);

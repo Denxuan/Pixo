@@ -48,7 +48,7 @@ export default function DevtoolsPage() {
 
   useEffect(() => {
     if (!tool) return;
-    setOpenedTools((currentOpened) => (currentOpened.includes(tool) ? currentOpened : [...currentOpened, tool]));
+    setOpenedTools(current => [tool, ...current.filter(id => id !== tool)]);
   }, [tool]);
 
   useEffect(() => {
@@ -110,7 +110,14 @@ export default function DevtoolsPage() {
           />
         )}
         {status?.enabled && !Pane && (
-          <div className="mx-auto w-full max-w-[920px]">
+          <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-3">
+            {openedTools.length > 0 && <div className="flex flex-wrap items-center gap-2">
+              <Typography.Text type="secondary">{t("zdx.label.devtools.recentTools")}</Typography.Text>
+              {openedTools.slice(0, 5).map(id => {
+                const entry = TOOLS.find(item => item.id === id);
+                return entry && <Button size="small" key={id} onClick={() => setTool(id)}>{t(entry.labelKey)}</Button>;
+              })}
+            </div>}
             <ToolCards onOpen={setTool} />
           </div>
         )}
@@ -120,6 +127,7 @@ export default function DevtoolsPage() {
               <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setTool(null)}>{t("zdx.label.devtools.back")}</Button>
               <Select
                 aria-label={t("zdx.label.devtools.switch")}
+                showSearch={{ optionFilterProp: "label" }}
                 value={tool ?? undefined}
                 style={{ minWidth: 200 }}
                 options={TOOLS.map((item) => ({ value: item.id, label: t(item.labelKey) }))}

@@ -31,7 +31,7 @@ export default function Page({
   const framed = Boolean(chrome);
   return (
     <div className={padded
-      ? (fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-8 pb-5 pt-5" : "flex min-h-0 flex-1 flex-col overflow-auto px-8 pb-6 pt-5")
+      ? (fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 pb-4 pt-4" : "flex min-h-0 flex-1 flex-col overflow-auto px-5 pb-5 pt-4")
       : (fill ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "flex min-h-0 flex-1 flex-col overflow-auto")}>
       <div className={fill || wide ? "flex min-h-0 w-full flex-1 flex-col gap-3" : "mx-auto flex w-full max-w-[800px] flex-col gap-4"}>
         {!framed && (

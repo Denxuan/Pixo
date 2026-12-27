@@ -86,6 +86,11 @@ export function pageFieldAllowsShortcut(event: { pinTitle: boolean; pin: boolean
   return event.pin || event.remove;
 }
 
+export function panelPinKey(event: Pick<PanelFieldKey, "code" | "metaKey" | "ctrlKey" | "altKey" | "repeat" | "query">): string | undefined {
+  if (event.query || event.repeat || !event.altKey || event.metaKey === event.ctrlKey) return;
+  return /^(?:Key([A-Z])|(?:Digit|Numpad)([1-9]))$/.exec(event.code)?.slice(1).find(Boolean)?.toLowerCase();
+}
+
 /// The panel search stays focused. Navigation, number chords, and an empty-search
 /// pin key still reach the list. A pin title keeps typing to itself.
 export function panelFieldAllowsShortcut(event: PanelFieldKey): boolean {
@@ -94,7 +99,7 @@ export function panelFieldAllowsShortcut(event: PanelFieldKey): boolean {
   if (event.key === "Backspace" && event.altKey && (event.metaKey || event.ctrlKey)) return true;
   const digit = /^Digit([1-9])$/.exec(event.code) ?? /^Numpad([1-9])$/.exec(event.code);
   if (digit && (((event.metaKey || event.ctrlKey) && !event.altKey) || (event.altKey && !event.metaKey && !event.ctrlKey))) return true;
-  return !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && event.query.length === 0 && event.key.length === 1;
+  return Boolean(panelPinKey(event));
 }
 
 /// SQLite can reuse a deleted row id. The thumbnail cache must also follow the

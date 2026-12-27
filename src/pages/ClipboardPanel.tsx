@@ -8,7 +8,7 @@ import { useClipItemActions } from "@/hooks/useClipItemActions";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
 import { clipCopyProblem, clipboardErrorText, clipboardRevealLabel } from "@/utils/clipboardMessage";
-import { clipboardArrowAction, clipGesture, isTextEditingTarget, panelFieldAllowsShortcut, panelHelpKey, pasteAlreadyClosedPanel, takeArrowMove } from "@/utils/clipboardGesture";
+import { clipboardArrowAction, clipGesture, isTextEditingTarget, panelFieldAllowsShortcut, panelPinKey, panelHelpKey, pasteAlreadyClosedPanel, takeArrowMove } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
 import { DEFAULT_DELETE_SHORTCUT, DEFAULT_PIN_SHORTCUT, eventMatchesShortcut, formatShortcut, isApplePlatform } from "@/utils/shortcut";
 
@@ -385,7 +385,7 @@ export default function ClipboardPanel() {
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
-    if (clearOpen || event.nativeEvent.isComposing) return;
+    if (clearOpen || event.nativeEvent.isComposing || event.getModifierState("AltGraph")) return;
     if (isTextEditingTarget(event.target)) {
       const pinTitle = Boolean(event.target instanceof Element && event.target.closest("#clipboard-pin-title"));
       if (pinTitle && event.key === "Escape") {
@@ -394,7 +394,9 @@ export default function ClipboardPanel() {
         if (field instanceof HTMLElement) field.blur();
         return;
       }
-      if (!panelFieldAllowsShortcut({
+      const editingShortcut = !pinTitle && (eventMatchesShortcut(event, pinShortcut)
+        || (!history.query && eventMatchesShortcut(event, deleteShortcut)));
+      if (!editingShortcut && !panelFieldAllowsShortcut({
         pinTitle,
         query: history.query,
         key: event.key,
@@ -406,6 +408,7 @@ export default function ClipboardPanel() {
       })) return;
     }
     if (event.key !== "Escape" && event.target instanceof Element && event.target.closest(".ant-select-open, .ant-select-dropdown")) return;
+    const pinKey = panelPinKey({ code: event.code, query: history.query, repeat: event.repeat, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey });
     const digit = /^Digit([1-9])$/.exec(event.code) ?? /^Numpad([1-9])$/.exec(event.code);
     const position = digit ? Number(digit[1]) - 1 : null;
     if (event.key === "Escape") {
@@ -434,8 +437,8 @@ export default function ClipboardPanel() {
       window.clearTimeout(copyTimer.current);
       const item = itemsRef.current[indexRef.current];
       if (item) choose(item.id, { altKey: event.altKey, shiftKey: event.shiftKey });
-    } else if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && history.query.length === 0 && event.key.length === 1) {
-      const item = history.items.find((entry) => entry.pinKey === event.key.toLowerCase());
+    } else if (pinKey) {
+      const item = history.items.find((entry) => entry.pinKey === pinKey);
       if (!item) return;
       event.preventDefault();
       window.clearTimeout(copyTimer.current);

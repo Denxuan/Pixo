@@ -5,6 +5,10 @@
         "docker": "Docker"
       },
       "docker": {
+        "runningOnly": "Running only",
+        "cards": "Cards",
+        "rows": "List",
+        "viewMode": "Connection layout",
         "title": "Docker",
         "enable": "Turn on Docker",
         "disable": "Turn off Docker",

@@ -1,9 +1,12 @@
 import type { TFunction } from "i18next";
 import { listen } from "@tauri-apps/api/event";
 
-import { invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRefreshCatalog, pluginRemove, pluginUpdates, type CatalogEntry, type InstalledPlugin, type PluginUpdate } from "@/api/plugins";
+import type { useToolPresence } from "@/hooks/useToolPresence";
+import { usePluginPreferences } from "@/stores/pluginPreferences";
+import { orderedPlugins } from "@/utils/pluginOrder";
+import { pluginCall, invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRefreshCatalog, pluginRemove, pluginUpdates, type CatalogEntry, type InstalledPlugin, type PluginUpdate } from "@/api/plugins";
 import Page from "@/components/Page";
-import PluginNavIcon from "@/plugins/navIcon";
+import ToolGlyph from "@/components/ToolGlyph";
 import { isDesktop } from "@/utils/desktop";
 import { groupPluginCards } from "@/utils/pluginCards";
 import { downloadPercent, type PluginDownloadProgress } from "@/utils/pluginDownload";
@@ -32,10 +35,18 @@ type PluginRow = {
   route: string;
 };
 
-export default function PluginSettings() {
+type Presence = ReturnType<typeof useToolPresence>;
+type Controls = (item: PluginRow) => ReactNode;
+
+export default function PluginSettings({ presence }: { presence: Presence }) {
+  const prefs = usePluginPreferences();
+  const [changing, setChanging] = useState("");
+  const [problem, setProblem] = useState("");
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const desktop = isDesktop();
+  const [query, setQuery] = useState("");
+  const [scope, setScope] = useState("all");
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
   const [updates, setUpdates] = useState<PluginUpdate[]>([]);
@@ -149,12 +160,9 @@ export default function PluginSettings() {
     setDownloads((current) => ({ ...current, [id]: { id, received: 0, total: null } }));
     setErrorCode("");
     try {
-      const installedPlugin = await pluginInstall(id, i18n.language || "zh-CN");
+      await pluginInstall(id, i18n.language || "zh-CN");
       invalidatePluginInstalled();
       await load();
-      if (kind === "install" && installedPlugin.ready && installedPlugin.route && activeDownloads.current.size === 1) {
-        navigate(installedPlugin.route);
-      }
     } catch {
       setErrorCode(kind);
     } finally {
@@ -187,12 +195,81 @@ export default function PluginSettings() {
     ...installed.map((item) => ({ ...item, installed: true })),
     ...catalog.filter((item) => !installedIds.has(item.id)).map((item) => ({ ...item, installed: false, ready: false, route: "" })),
   ];
-  const groups = groupPluginCards(rows).map((group) => ({
+  const keyword = query.trim().toLowerCase();
+  const matches = rows.filter(item => {
+    if (scope === "updates" && !updates.some(update => update.id === item.id)) return false;
+    if (scope === "installed" && !item.installed) return false;
+    return [item.name, item.id, item.category, item.description].some(text => text.toLowerCase().includes(keyword));
+  });
+  const groups = groupPluginCards(matches).map((group) => ({
     ...group,
     title: group.title || t("zdx.label.plugin.other"),
   }));
   const ordered = groups.flatMap((group) => group.items.map((item) => ({ ...item, category: group.title })));
-  const installedRows = ordered.filter((item) => item.installed);
+  const installedRows = orderedPlugins(ordered.filter(item => item.installed), prefs);
+  const ids = orderedPlugins(installed.filter(item => item.ready), prefs).map(item => item.id);
+  const canMove = !keyword && scope !== "updates";
+
+  function changeEnabled(item: PluginRow, enabled: boolean) {
+    const name = item.name;
+    Modal.confirm({
+      title: t(enabled ? "zdx.label.plugin.turnOn" : "zdx.label.plugin.turnOff", { name }),
+      content: enabled ? undefined : t(item.id === "ssh" || item.id === "docker"
+        ? "zdx.text.plugin.disconnect" : "zdx.text.plugin.stop", { name }),
+      okText: t(enabled ? "zdx.label.plugin.enable" : "zdx.label.plugin.disable"),
+      cancelText: t("zdx.label.plugin.cancel"),
+      okButtonProps: { danger: !enabled },
+      onOk: async () => {
+        setProblem("");
+        if (!enabled && !window.dispatchEvent(new Event("pixo:before-disable:" + item.id, { cancelable: true }))) {
+          setProblem(t("zdx.text.plugin.dirty", { name }));
+          return;
+        }
+        setChanging(item.id);
+        try {
+          const status = await pluginCall<{ enabled: boolean }>(item.id, item.id + ".set_enabled", { enabled });
+          if (status.enabled !== enabled) throw new Error("status");
+          presence.updateEnabled(item.id, enabled);
+        } catch {
+          setProblem(t("zdx.text.plugin.changeFailed", { name }));
+        } finally {
+          setChanging("");
+        }
+      },
+    });
+  }
+
+  function controls(item: PluginRow) {
+    const { id, name } = item;
+    if (!item.ready) return null;
+    const favorite = prefs.favorites.includes(id);
+    const enabled = presence.pluginOn[id];
+    const label = t(favorite ? "zdx.label.plugin.unfavorite" : "zdx.label.plugin.favorite", { name });
+    const index = ids.indexOf(id);
+    return (
+      <div className="mr-2 flex items-center gap-1">
+        <Tooltip title={label}>
+          <Button size="small" type="text" aria-label={label} aria-pressed={favorite}
+            icon={favorite ? <PushpinFilled /> : <PushpinOutlined />}
+            onClick={() => prefs.toggleFavorite(id)} />
+        </Tooltip>
+        {canMove && [-1, 1].map(delta => {
+          const target = ids[index + delta];
+          const title = t(delta < 0 ? "zdx.label.plugin.up" : "zdx.label.plugin.down", { name });
+          return <Tooltip key={delta} title={title}>
+            <Button type="text" size="small" aria-label={title} icon={<ArrowUpOutlined rotate={delta < 0 ? 0 : 180} />}
+              disabled={!target || prefs.favorites.includes(target) !== favorite}
+              onClick={() => prefs.move(ids, id, target)} />
+          </Tooltip>;
+        })}
+        {typeof enabled === "boolean" ? (
+          <Switch className="ml-2" size="small" aria-label={t("zdx.label.plugin.toggle", { name })}
+            checked={enabled} loading={changing === id} disabled={Boolean(changing || downloads[id] || removing === id)}
+            onChange={value => changeEnabled(item, value)} />
+        ) : <Typography.Text type="secondary">{t("zdx.label.plugin.unknown")}</Typography.Text>}
+      </div>
+    );
+  }
   const availableRows = ordered.filter((item) => !item.installed);
 
   const error = errorCode === "catalog"
@@ -222,17 +299,33 @@ export default function PluginSettings() {
       )}
     >
       <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
+        <Flex gap={12} align="center" wrap>
+          <Input className="min-w-[220px] flex-1" prefix={<SearchOutlined />} value={query} allowClear
+            aria-label={t("zdx.label.plugin.search")} placeholder={t("zdx.placeholder.plugin.search")}
+            onChange={event => setQuery(event.target.value)} />
+          <Segmented aria-label={t("zdx.label.nav.plugins")} value={scope} onChange={setScope} options={[
+            { value: "all", label: t("zdx.label.plugin.all") },
+            { value: "installed", label: t("zdx.label.plugin.installed") },
+            { value: "updates", label: t("zdx.label.plugin.updates", { count: updates.length }) },
+          ]} />
+          {(prefs.order.length > 0 || prefs.favorites.length > 0) && (
+            <Button type="text" onClick={prefs.reset}>{t("zdx.label.plugin.reset")}</Button>
+          )}
+        </Flex>
+        {problem && <Alert type="warning" showIcon message={problem} closable onClose={() => setProblem("")} />}
+        {rows.length > 0 && !matches.length && <Empty description={t("zdx.text.plugin.noMatch")} />}
         {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
         {error && <Alert type="error" showIcon message={error} />}
         {catalogPhase === "loading" && <Flex justify="center"><Spin /></Flex>}
         {catalogPhase === "ready" && rows.length === 0 && <Empty description={t("zdx.text.system.plugin.empty")} />}
         {installedRows.length > 0 && (
           <PluginCatalogSection
-            title={availableRows.length > 0 ? t("zdx.label.plugin.installed") : ""}
+            title={t("zdx.label.plugin.installed")}
             items={installedRows}
+            controls={controls}
             updates={updates}
             downloads={downloads}
-            removing={removing}
+            removing={changing || removing}
             desktop={desktop}
             onOpen={(route) => navigate(route)}
             onUpdate={updatePlugin}
@@ -271,7 +364,9 @@ function PluginCatalogSection({
   onUpdate,
   onRemove,
   onInstall,
+  controls,
 }: {
+  controls?: Controls;
   title: string;
   items: Array<PluginRow & { category: string }>;
   updates: PluginUpdate[];
@@ -286,10 +381,11 @@ function PluginCatalogSection({
   return (
     <section className="flex flex-col gap-3" aria-label={title || undefined}>
       {title && <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 600 }}>{title}</Typography.Text>}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div className={controls ? "grid grid-cols-1 gap-2" : "grid grid-cols-1 gap-2.5 sm:grid-cols-2"}>
         {items.map((item) => (
           <PluginCatalogCard
             key={item.id}
+            controls={controls}
             item={item}
             update={item.installed ? updates.find((candidate) => candidate.id === item.id) : undefined}
             download={downloads[item.id]}
@@ -316,7 +412,9 @@ function PluginCatalogCard({
   onUpdate,
   onRemove,
   onInstall,
+  controls,
 }: {
+  controls?: Controls;
   item: PluginRow & { category: string };
   update?: PluginUpdate;
   download?: PluginDownloadProgress;
@@ -329,11 +427,13 @@ function PluginCatalogCard({
 }) {
   const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
-  const canOpen = Boolean(item.installed && item.ready && item.route && onOpen && !download);
+  const canOpen = Boolean(item.installed && item.ready && item.route && onOpen && !download && !removing);
   const percent = download ? downloadPercent(download.received, download.total) : null;
   return (
     <article
-      className={canOpen ? "pixo-home-card flex cursor-pointer flex-col gap-3 p-3.5" : "flex flex-col gap-3 p-3.5"}
+      className={canOpen
+        ? "pixo-home-card flex cursor-pointer flex-wrap items-center gap-3 px-4 py-3"
+        : "flex flex-col gap-3 p-3.5"}
       style={{
         background: token.colorBgContainer,
         border: `1px solid ${token.colorBorderSecondary}`,
@@ -351,10 +451,8 @@ function PluginCatalogCard({
         onOpen?.(item.route);
       }}
     >
-      <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center text-[16px]" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }} aria-hidden="true">
-          <PluginNavIcon name={item.icon} />
-        </span>
+      <div className={item.installed ? "flex min-w-0 flex-1 items-center gap-3" : "flex items-start gap-3"}>
+        <ToolGlyph id={item.id} icon={item.icon} size={36} />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <Typography.Text strong className="block truncate" style={{ fontSize: 14 }}>{item.name}</Typography.Text>
@@ -379,12 +477,17 @@ function PluginCatalogCard({
           </Typography.Text>
         </div>
       )}
-      <div className="mt-auto flex flex-wrap items-center justify-end gap-2" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
         {item.installed ? (
           <>
+            {controls?.(item)}
             {canOpen && <Button onClick={() => onOpen?.(item.route)}>{t("zdx.label.plugin.open")}</Button>}
             {update && <Button type="primary" disabled={Boolean(download) || removing} onClick={() => onUpdate(item)}>{t("zdx.label.plugin.update")}</Button>}
-            <Button type="text" danger disabled={Boolean(download)} loading={removing} onClick={() => onRemove(item.id, item.name)}>{t("zdx.label.plugin.remove")}</Button>
+            <Dropdown trigger={["click"]} menu={{ items: [
+              { key: "remove", danger: true, label: t("zdx.label.plugin.remove"), onClick: () => onRemove(item.id, item.name) },
+            ] }}>
+              <Button type="text" aria-label={t("zdx.label.nav.moreActions")} icon={<EllipsisOutlined />} disabled={Boolean(download) || removing} loading={removing} />
+            </Dropdown>
           </>
         ) : (
           <Button type="primary" disabled={!desktop || Boolean(download)} onClick={() => onInstall?.(item.id)}>{t("zdx.label.plugin.install")}</Button>

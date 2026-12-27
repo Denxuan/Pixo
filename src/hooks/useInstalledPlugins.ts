@@ -16,7 +16,7 @@ export function useInstalledPlugins() {
       void pluginInstalled(i18n.language || "zh-CN")
         .then((next) => {
           if (!alive) return;
-          setItems(next.filter((item) => item.ready));
+          setItems(next);
           setLoaded(true);
         })
         .catch(() => {
@@ -37,5 +37,6 @@ export function useInstalledPlugins() {
     };
   }, [i18n.language]);
 
-  return { plugins: items, loaded };
+  const plugins = useMemo(() => items.filter(item => item.ready), [items]);
+  return { plugins, installedAll: items, loaded };
 }

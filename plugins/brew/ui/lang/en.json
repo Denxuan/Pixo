@@ -5,6 +5,9 @@
         "brew": "Homebrew"
       },
       "brew": {
+        "viewMode": "Package view",
+        "updatesView": "Updates ({{count}})",
+        "installedView": "Installed ({{count}})",
         "title": "Homebrew",
         "trayOpen": "Open Homebrew",
         "enable": "Turn on Homebrew",

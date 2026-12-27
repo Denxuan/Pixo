@@ -28,6 +28,23 @@ pub fn handle(payload: &Value) -> Result<Value, ()> {
     Ok(menu(payload))
 }
 
+pub fn search(payload: &Value) -> Value {
+    let query = payload["query"].as_str().unwrap_or("").trim().to_lowercase();
+    if query.is_empty() || !enabled() {
+        return json!({ "items": [] });
+    }
+    let labels = menu(payload);
+    let mut items = Vec::new();
+    for (index, (id, zh, en)) in TOOLS.iter().enumerate() {
+        if [id, zh, en].iter().any(|text| text.to_lowercase().contains(&query)) {
+            items.push(json!({
+                "id": id, "title": labels["items"][index]["title"], "hostId": index + 1,
+            }));
+        }
+    }
+    json!({ "items": items })
+}
+
 fn activate(payload: &Value) -> Result<Value, ()> {
     let item = payload.get("item").and_then(|value| value.as_str()).unwrap_or("");
     let Some(index) = TOOLS.iter().position(|(id, _, _)| *id == item) else {

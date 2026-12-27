@@ -76,6 +76,13 @@ export default function ApiPage() {
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const launched = useRef("");
+  const [initialWidth] = useState(() => {
+    try { return Math.max(196, Math.min(420, Number(localStorage.getItem("pixo-api-sidebar")) || 256)); }
+    catch { return 256; }
+  });
   const [filter, setFilter] = useState("");
   const [curlOpen, setCurlOpen] = useState(false);
   const [curlText, setCurlText] = useState("");
@@ -147,11 +154,20 @@ export default function ApiPage() {
 
   useEffect(() => {
     const unlisten = listen<boolean>("enabled", (message) => {
+      if (message.payload) void refresh().catch(report);
       setStatus((current) => (current ? { ...current, enabled: message.payload === true } : current));
     });
     return () => {
       void unlisten.then((stop) => stop());
     };
+  }, [refresh, report]);
+
+  useEffect(() => {
+    function guard(event: Event) {
+      if (openTabsRef.current.some(tabDirty)) event.preventDefault();
+    }
+    window.addEventListener("pixo:before-disable:api", guard);
+    return () => window.removeEventListener("pixo:before-disable:api", guard);
   }, []);
 
   useEffect(() => {
@@ -269,6 +285,15 @@ export default function ApiPage() {
       report(caught);
     }
   }
+
+  useEffect(() => {
+    if (!status?.enabled || location.pathname !== "/api" || launched.current === location.key) return;
+    const id = Number((location.state as { focus?: string } | null)?.focus);
+    if (!Number.isSafeInteger(id) || id < 1) return;
+    launched.current = location.key;
+    void openSaved(id);
+    navigate("/api", { replace: true, state: null });
+  }, [status?.enabled, location.key, location.pathname, location.state, navigate]);
 
   async function copyCurl(draft: Draft) {
     if ((draft.document.protocol !== "http" && draft.document.protocol !== "sse") || !draft.document.http) {
@@ -609,7 +634,11 @@ export default function ApiPage() {
       {error && <Alert type="error" showIcon message={error} />}
       {notice && <Alert type="success" showIcon message={notice} />}
       {!status.keychain && <Alert type="warning" showIcon message={t("zdx.text.api.keychain")} />}
-      <div className="flex min-h-0 flex-1 gap-3">
+      <Splitter className="min-h-0 min-w-0 flex-1" onResizeEnd={sizes => {
+        if (!sizes[0]) return;
+        try { localStorage.setItem("pixo-api-sidebar", String(sizes[0])); } catch { /* Session only. */ }
+      }}>
+        <Splitter.Panel min={196} max="45%" defaultSize={initialWidth} collapsible>
         <CollectionPane
           collections={collections}
           activeId={draft?.id ?? null}
@@ -734,7 +763,9 @@ export default function ApiPage() {
           onMoveFolder={(collection, folder, direction) => void moveRows("folder", collection, folder.parentId, siblingFolderIds(collection.folders, folder.parentId), folder.id, direction)}
           onMoveRequest={(collection, request, direction) => void moveRows("request", collection, request.folderId, siblingRequestIds(collection.requests, request.folderId), request.id, direction)}
         />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        </Splitter.Panel>
+        <Splitter.Panel min={440}>
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col pl-3">
           {openTabs.length > 0 && (
             <Tabs
               className="shrink-0"
@@ -785,7 +816,7 @@ export default function ApiPage() {
           )}
         {draft && activeTab ? (
         <Splitter orientation="vertical" className="min-h-0 min-w-0 flex-1">
-          <Splitter.Panel defaultSize="46%" min={220}>
+          <Splitter.Panel defaultSize="46%" min={220} collapsible>
               <RequestEditor
                 key={activeTab}
                 draft={draft}
@@ -831,7 +862,7 @@ export default function ApiPage() {
                 }))}
               />
           </Splitter.Panel>
-          <Splitter.Panel min={160}>
+          <Splitter.Panel min={160} collapsible>
             <ResponsePane
               key={activeTab ?? "empty"}
               view={view}
@@ -881,7 +912,8 @@ export default function ApiPage() {
           </div>
         )}
         </div>
-      </div>
+        </Splitter.Panel>
+      </Splitter>
       <Modal
         open={closing != null}
         title={t(closing?.intent === "delete" ? "zdx.text.api.deleteDirtyTitle" : closing?.intent === "closeMany" ? "zdx.text.api.closeManyTitle" : "zdx.text.api.closeDirtyTitle")}

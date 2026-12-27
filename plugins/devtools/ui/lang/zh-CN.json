@@ -2,6 +2,8 @@
   "zdx": {
     "label": {
       "devtools": {
+        "searchTools": "搜索开发工具",
+        "recentTools": "最近使用",
         "title": "开发者工具",
         "back": "全部工具",
         "switch": "切换工具",
@@ -160,6 +162,7 @@
     },
     "placeholder": {
       "devtools": {
+        "toolQuery": "输入名称，例如 JSON…",
         "timestamp": {
           "input": "1704067200\n1704067200000\n2024-01-01 08:00:00"
         },
@@ -199,6 +202,7 @@
     },
     "text": {
       "devtools": {
+        "noTools": "没有匹配的工具",
         "description": "在本机转换、生成、对比和推算时间，内容不会上传。",
         "opening": "正在打开…",
         "disabled": "开发者工具已关闭。",

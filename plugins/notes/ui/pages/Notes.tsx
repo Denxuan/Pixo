@@ -1,3 +1,4 @@
+import { createSaveQueue } from "@plugins/notes/ui/saveQueue";
 import {
   CaretRightOutlined,
   CheckOutlined,
@@ -106,7 +107,6 @@ export default function NotesPage() {
     const body = normalizeNoteBody(note.body);
     setCurrent(note);
     setDraft(body);
-    setMode("live");
     setError(note.missingFile ? t("zdx.text.notes.error.missing_file") : "");
   }
 
@@ -129,22 +129,34 @@ export default function NotesPage() {
     return next;
   }
 
-  async function persist(body = draftRef.current) {
-    const note = currentRef.current;
-    const next = normalizeNoteBody(body);
-    if (!note || next === normalizeNoteBody(note.body)) return note;
+  const [flush] = useState(() => createSaveQueue(
+    () => ({ note: currentRef.current, draft: draftRef.current }),
+    notesSave,
+    saved => {
+      currentRef.current = saved;
+      setCurrent(saved);
+    },
+    normalizeNoteBody,
+  ));
+  const pendingWrites = useRef(0);
+
+  async function persist() {
+    window.clearTimeout(saveTimer.current);
+    const before = currentRef.current;
+    pendingWrites.current++;
     setSaving(true);
     try {
-      const saved = await notesSave(next, note.id);
-      setCurrent(saved);
-      await loadWorkspace();
-      setError("");
-      return saved;
+      const ready = await flush();
+      if (before !== currentRef.current && ready) {
+        await loadWorkspace();
+        setError("");
+      }
+      return ready && (!currentRef.current || normalizeNoteBody(currentRef.current.body) === normalizeNoteBody(draftRef.current));
     } catch (caught) {
       setError(errorText(t, toNotesError(caught).code));
-      return note;
+      return false;
     } finally {
-      setSaving(false);
+      if (--pendingWrites.current === 0) setSaving(false);
     }
   }
 
@@ -178,6 +190,7 @@ export default function NotesPage() {
       if (alive) setError(errorText(t, toNotesError(caught).code));
     });
     void listen<boolean>("enabled", (event) => {
+      if (event.payload) void loadWorkspace().catch(caught => setError(errorText(t, toNotesError(caught).code)));
       setStatus((currentStatus) => currentStatus ? { ...currentStatus, enabled: event.payload } : { enabled: event.payload, dbPath: "" });
     }).then((unlisten) => {
       if (alive) stop = unlisten;
@@ -195,7 +208,7 @@ export default function NotesPage() {
     const focus = (location.state as { focus?: unknown } | null)?.focus;
     const id = typeof focus === "string" ? Number(focus) : NaN;
     if (!Number.isInteger(id) || id <= 0) return;
-    void persist().then(() => notesGet(id)).then(showNote).catch((caught: unknown) => {
+    void persist().then(async ok => { if (ok) await showNote(await notesGet(id)); }).catch((caught: unknown) => {
       setError(errorText(t, toNotesError(caught).code));
     });
   }, [location.key, location.pathname, location.state, t]);
@@ -215,6 +228,15 @@ export default function NotesPage() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    function guard(event: Event) {
+      const note = currentRef.current;
+      if (pendingWrites.current || (note && normalizeNoteBody(note.body) !== normalizeNoteBody(draftRef.current))) event.preventDefault();
+    }
+    window.addEventListener("pixo:before-disable:notes", guard);
+    return () => window.removeEventListener("pixo:before-disable:notes", guard);
+  }, []);
+
   function toggle(enabled: boolean) {
     Modal.confirm({
       title: t(enabled ? "zdx.text.notes.enableTitle" : "zdx.text.notes.disableTitle"),
@@ -224,7 +246,7 @@ export default function NotesPage() {
       okButtonProps: enabled ? undefined : { danger: true },
       onOk: async () => {
         try {
-          if (!enabled) await persist();
+          if (!enabled && !(await persist())) return;
           const next = await notesSetEnabled(enabled);
           setStatus(next);
           setError("");
@@ -238,16 +260,16 @@ export default function NotesPage() {
 
   function scheduleSave(next: string) {
     const body = normalizeNoteBody(next);
+    draftRef.current = body;
     setDraft(body);
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      void persist(body);
+      void persist();
     }, 400);
   }
 
   async function createNote() {
-    window.clearTimeout(saveTimer.current);
-    await persist();
+    if (!(await persist())) return;
     try {
       const saved = await notesCreateFile(t("zdx.text.notes.untitledFile"), currentRef.current?.path);
       if (saved.cancelled || !saved.id) return;
@@ -258,8 +280,7 @@ export default function NotesPage() {
   }
 
   async function importNote() {
-    window.clearTimeout(saveTimer.current);
-    await persist();
+    if (!(await persist())) return;
     try {
       const saved = await notesImport(t("zdx.label.notes.openFile"));
       if (saved.cancelled || !saved.id) return;
@@ -270,8 +291,7 @@ export default function NotesPage() {
   }
 
   async function openFolder() {
-    window.clearTimeout(saveTimer.current);
-    await persist();
+    if (!(await persist())) return;
     try {
       const next = await notesOpenFolder(t("zdx.label.notes.openFolder"));
       if (next.cancelled) return;
@@ -283,8 +303,7 @@ export default function NotesPage() {
   }
 
   async function openPath(path: string) {
-    window.clearTimeout(saveTimer.current);
-    await persist();
+    if (!(await persist())) return;
     try {
       const note = await notesOpenPath(path);
       await refresh(note.id);
@@ -294,8 +313,7 @@ export default function NotesPage() {
   }
 
   async function openNote(id: number) {
-    window.clearTimeout(saveTimer.current);
-    await persist();
+    if (!(await persist())) return;
     try {
       const note = await notesGet(id);
       if (!note.path) {
@@ -311,8 +329,7 @@ export default function NotesPage() {
   }
 
   async function changeMode(next: "live" | "source") {
-    window.clearTimeout(saveTimer.current);
-    await persist();
+    if (!(await persist())) return;
     setMode(next);
   }
 
@@ -343,8 +360,7 @@ export default function NotesPage() {
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          window.clearTimeout(saveTimer.current);
-          if (currentRef.current?.id === id) await persist();
+          if (!(await persist())) return;
           await notesDelete(id);
           if (currentRef.current?.id === id) {
             setCurrent(null);
@@ -433,7 +449,7 @@ export default function NotesPage() {
             pendingLabel={t("zdx.label.notes.pending")}
             liveLabel={t("zdx.label.notes.live")}
             sourceLabel={t("zdx.label.notes.source")}
-            savedLabel={saving ? t("zdx.text.notes.saving") : t("zdx.text.notes.saved")}
+            savedLabel={saving ? t("zdx.text.notes.saving") : current && normalizeNoteBody(current.body) !== draft ? t("zdx.text.notes.unsaved") : t("zdx.text.notes.saved")}
             deleteLabel={t("zdx.label.notes.delete")}
             copyLabel={t("zdx.label.notes.copy")}
             copySelectionLabel={t("zdx.label.notes.copySelection")}
@@ -545,6 +561,7 @@ function NotesSurface({
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const editorRef = useRef<EditorBridge | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [replaceQuery, setReplaceQuery] = useState("");
@@ -636,7 +653,7 @@ function NotesSurface({
         ["--notes-selected" as string]: token.colorFillSecondary,
       }}
     >
-      <aside className="pixo-notes-sidebar">
+      <aside className="pixo-notes-sidebar" style={focusMode && current ? { display: "none" } : undefined}>
         <div className="pixo-notes-sidebar-head">
           <Input
             className="pixo-notes-search"
@@ -710,6 +727,12 @@ function NotesSurface({
         {current ? (
           <>
             <div className="pixo-notes-bar">
+              <Tooltip title={t(focusMode ? "zdx.label.notes.showFiles" : "zdx.label.notes.hideFiles")}>
+                <Button type="text" size="small" icon={<FolderOutlined />} aria-pressed={!focusMode}
+                  aria-label={t(focusMode ? "zdx.label.notes.showFiles" : "zdx.label.notes.hideFiles")}
+                  onClick={() => setFocusMode(value => !value)} />
+              </Tooltip>
+              <Typography.Text className="min-w-0 max-w-[32%]" ellipsis strong>{noteTitle(current.title, untitled)}</Typography.Text>
               <div className="pixo-notes-modes">
                 <Tooltip title={liveLabel}>
                   <Button type="text" size="small" icon={<EyeOutlined />} aria-label={liveLabel} aria-pressed={mode === "live"} onClick={() => onMode("live")} />
@@ -719,7 +742,7 @@ function NotesSurface({
                 </Tooltip>
               </div>
               <Tooltip title={savedLabel}>
-                <span className="pixo-notes-save" aria-label={savedLabel}>{saving ? <LoadingOutlined spin /> : <CheckOutlined />}</span>
+                <span className="pixo-notes-save" role="status" title={savedLabel} aria-label={savedLabel}>{saving ? <LoadingOutlined spin /> : current && normalizeNoteBody(current.body) !== draft ? <span>{savedLabel}</span> : <CheckOutlined />}</span>
               </Tooltip>
               <Tooltip title={t("zdx.label.notes.find")}>
                 <Button type="text" size="small" icon={<SearchOutlined />} aria-label={t("zdx.label.notes.find")} aria-pressed={findOpen} onClick={() => setFindOpen((open) => !open)} />

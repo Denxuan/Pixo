@@ -162,6 +162,25 @@ impl Store {
         self.root.join("api.db")
     }
 
+    pub fn search_requests(&self, query: &str) -> Result<serde_json::Value, ApiError> {
+        let query = query.trim();
+        if query.is_empty() || query.len() > 512 {
+            return Ok(serde_json::json!({ "items": [] }));
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, protocol FROM requests WHERE instr(lower(name), lower(?1)) > 0 ORDER BY name, id LIMIT 6"
+        ).map_err(storage)?;
+        let rows = stmt.query_map([query], |row| {
+            let id = row.get::<_, i64>(0)?.to_string();
+            Ok(serde_json::json!({
+                "id": id, "focus": id, "title": row.get::<_, String>(1)?,
+                "subtitle": row.get::<_, String>(2)?.to_uppercase()
+            }))
+        }).map_err(storage)?;
+        let items = rows.collect::<Result<Vec<_>, _>>().map_err(storage)?;
+        Ok(serde_json::json!({ "items": items }))
+    }
+
     pub fn collections(&self) -> Result<Vec<serde_json::Value>, ApiError> {
         let mut stmt = self
             .conn
@@ -987,6 +1006,19 @@ mod tests {
         globals.headers.push(crate::model::Field { name: "X-Trace".to_string(), value: "1".to_string(), ..crate::model::Field::default() });
         store.save_globals(&globals).unwrap();
         assert_eq!(store.globals().unwrap().headers[0].name, "X-Trace");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn search_only_returns_request_metadata() {
+        let dir = scratch();
+        let store = Store::open(&dir).unwrap();
+        let collection = store.save_collection(None, "demo").unwrap();
+        let id = store.save_request(None, collection, None, "Lookup", &http_doc()).unwrap();
+        let result = store.search_requests("look").unwrap();
+        assert_eq!(result["items"][0]["focus"], id.to_string());
+        assert_eq!(result["items"][0].as_object().unwrap().len(), 4);
+        assert_eq!(store.search_requests("%").unwrap()["items"], serde_json::json!([]));
         let _ = std::fs::remove_dir_all(dir);
     }
 

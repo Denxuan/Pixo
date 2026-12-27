@@ -212,7 +212,7 @@ export default function ScreenshotPage() {
               key={item.mode}
               icon={item.icon}
               title={item.title}
-              description={item.description}
+              description={!blocked && item.disabled ? t("zdx.text.screenshot.unsupportedMode") : item.description}
               loading={busyMode === item.mode}
               disabled={item.disabled || (busyMode !== null && busyMode !== item.mode)}
               onClick={() => void start(item.mode)}

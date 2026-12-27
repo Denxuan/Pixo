@@ -97,6 +97,7 @@ export default function ResourcePanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [filters, setFilters] = useState({ containers: "", images: "", networks: "", compose: "" });
+  const [runningOnly, setRunningOnly] = useState(false);
   const [containers, setContainers] = useState<ContainerRow[]>([]);
   const [images, setImages] = useState<ImageRow[]>([]);
   const [imageStreaming, setImageStreaming] = useState(false);
@@ -717,10 +718,10 @@ export default function ResourcePanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        <Space>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <Space wrap>
           {onBack && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>{t("zdx.label.docker.backToEndpoints")}</Button>}
-          {endpointName && <span className="min-w-0 truncate text-sm font-medium">{endpointName}</span>}
+          {endpointName && <span title={endpointName} className="block max-w-[240px] truncate text-sm font-medium">{endpointName}</span>}
           <ActionIcon label={t("zdx.label.docker.refresh")} icon={<ReloadOutlined spin={tab === "images" && imageStreaming} />} onClick={() => {
             if (tab === "overview") {
               void dockerSummary(endpointId).then(setEngine).catch(fail);
@@ -736,6 +737,8 @@ export default function ResourcePanel({
           {tab === "images" && <ActionIcon label={t("zdx.label.docker.pruneImages")} danger loading={pruning} icon={<ClearOutlined />} onClick={() => void pruneImages()} />}
           {tab === "compose" && <ActionIcon label={t("zdx.label.docker.createCompose")} icon={<PlusOutlined />} onClick={openCreate} />}
         </Space>
+        <span className="flex-1" />
+        {tab === "containers" && <Checkbox checked={runningOnly} onChange={event => setRunningOnly(event.target.checked)}>{t("zdx.label.docker.runningOnly")}</Checkbox>}
         {tab !== "overview" && <Input allowClear style={{ width: 220 }} value={query} placeholder={t("zdx.placeholder.docker.filter")} aria-label={t("zdx.placeholder.docker.filter")} onChange={(event) => {
           const value = event.target.value;
           setFilters((current) => ({ ...current, [tab]: value }));
@@ -761,7 +764,7 @@ export default function ResourcePanel({
           size="small"
           rowKey="id"
           loading={loading}
-          dataSource={containerRows}
+          dataSource={runningOnly ? containerRows.filter(row => row.state === "running" || row.state === "restarting") : containerRows}
           pagination={false}
           locale={{ emptyText: t("zdx.text.docker.emptyContainers") }}
           scroll={{ x: "max-content" }}

@@ -84,6 +84,11 @@ impl App {
         self.status()
     }
 
+    pub fn search(&self, query: &str) -> Result<serde_json::Value, ApiError> {
+        self.ensure()?;
+        self.store().search_requests(query)
+    }
+
     pub fn collections(&self) -> Result<serde_json::Value, ApiError> {
         self.ensure()?;
         let mut collections = self.store().collections()?;

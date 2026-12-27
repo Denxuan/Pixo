@@ -5,6 +5,9 @@ use super::model::{Document, SendPayload};
 
 pub fn dispatch(command: &str, payload: &Value) -> Result<Value, ApiError> {
     let app = crate::state().ok_or_else(|| ApiError::new("storage"))?;
+    if command == "api.search" {
+        return app.search(text(payload, "query"));
+    }
     if !matches!(command, "api.status" | "api.set_enabled") && !app.status()?.get("enabled").and_then(|item| item.as_bool()).unwrap_or(false) {
         return Err(ApiError::new("disabled"));
     }

@@ -1,68 +1,40 @@
-import { createPortal } from "react-dom";
 import { listen } from "@tauri-apps/api/event";
 
 import { clipboardCopy, clipboardList, clipboardStatus } from "@/api/clipboard";
-import { invalidatePluginInstalled, pluginCall, pluginInstalled, type InstalledPlugin } from "@/api/plugins";
+import { pluginCall } from "@/api/plugins";
 import { screenshotGetSettings, screenshotLibrary, screenshotLibraryCopy } from "@/api/screenshot";
 import { usePageActive, usePageChrome } from "@/components/PageChrome";
-import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
-import { useToolPresence } from "@/hooks/useToolPresence";
-import PluginNavIcon from "@/plugins/navIcon";
+import type { useToolPresence } from "@/hooks/useToolPresence";
+import ToolGlyph from "@/components/ToolGlyph";
+import Kbd from "@/components/Kbd";
+import { useWorkspaceTools, type WorkspaceTool } from "@/hooks/useWorkspaceTools";
+import { useHostOs } from "@/hooks/useHostOs";
 import { isDesktop } from "@/utils/desktop";
-import { clipHit, rankHomeHits, readPluginHits, shotHit, toolHit, type HomeHit } from "@/utils/homeSearch";
-import { arrangeSidebar } from "@/utils/navPlace";
+import { collectSearchHits, visibleSearchHits, type SearchBatch, clipHit, rankHomeHits, readPluginHits, shotHit, toolHit, type HomeHit } from "@/utils/homeSearch";
 import { homeMatches } from "@/utils/shellNav";
 import { formatRelativeTime } from "@/utils/time";
 
-type HomeCard = {
-  id: string;
-  route: string;
-  title: string;
-  description: string;
-  icon: ReactNode;
-  off?: boolean;
-  update?: boolean;
-  notReady?: boolean;
-};
-
 const SEARCH_LIMIT = 6;
 
-export default function HomePage() {
+export default function HomePage({ onDismiss, presence }: { onDismiss?: () => void; presence: ReturnType<typeof useToolPresence> }) {
+  const palette = Boolean(onDismiss);
+  const scope = palette ? "palette" : "home";
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const chrome = usePageChrome();
-  const setChrome = chrome?.setChrome;
-  const extraHost = chrome?.extraHost;
+  const setChrome = palette ? undefined : chrome?.setChrome;
   const active = usePageActive();
-  const { plugins: installedPlugins } = useInstalledPlugins();
-  const presence = useToolPresence();
+  const { installedAll } = presence;
+  const host = useHostOs();
+  const { token } = antdTheme.useToken();
+
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [installedAll, setInstalledAll] = useState<InstalledPlugin[]>([]);
-  const [hits, setHits] = useState<HomeHit[]>([]);
-  const [index, setIndex] = useState(0);
+  const [batch, setBatch] = useState<SearchBatch | null>(null);
+  const [selected, setSelected] = useState("");
   const [notice, setNotice] = useState("");
   const searchRef = useRef<{ focus: () => void } | null>(null);
-
-  useEffect(() => {
-    if (!isDesktop()) return;
-    let alive = true;
-    const load = () => {
-      void pluginInstalled(i18n.language || "zh-CN").then((items) => {
-        if (alive) setInstalledAll(items);
-      }).catch(() => undefined);
-    };
-    load();
-    const unlisten = listen("plugin://changed", () => {
-      invalidatePluginInstalled();
-      load();
-    });
-    return () => {
-      alive = false;
-      void unlisten.then((stop) => stop());
-    };
-  }, [i18n.language]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 80);
@@ -75,127 +47,53 @@ export default function HomePage() {
   }, [active, setChrome]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || palette) return;
     const state = location.state as { focusSearch?: boolean } | null;
     if (!state?.focusSearch) return;
     searchRef.current?.focus();
     navigate("/", { replace: true, state: null });
-  }, [active, location.state, navigate]);
+  }, [active, location.state, navigate, palette]);
 
-  const placed = arrangeSidebar(installedPlugins.map((plugin) => ({
-    id: plugin.id,
-    order: plugin.order,
-    group: plugin.navGroup,
-    route: plugin.route,
-    title: plugin.name,
-    description: plugin.description,
-    icon: <PluginNavIcon name={plugin.icon} />,
-    off: presence.pluginOn[plugin.id] === false,
-    update: presence.pluginUpdateIds.includes(plugin.id),
-  })));
-
-  const daily: HomeCard[] = [
-    {
-      id: "clipboard",
-      route: "/clipboard",
-      title: t("zdx.label.nav.clipboard"),
-      description: t("zdx.text.clipboard.description"),
-      icon: <HistoryOutlined />,
-      off: presence.clipboardOn === false,
-    },
-    {
-      id: "screenshot",
-      route: "/screenshot",
-      title: t("zdx.label.nav.screenshot"),
-      description: t("zdx.text.intro.tool.screenshot"),
-      icon: <ScissorOutlined />,
-      off: presence.screenshotOn === false,
-    },
-    ...placed.common,
-  ];
-  const notReady = arrangeSidebar(installedAll.filter((plugin) => !plugin.ready).map((plugin) => ({
-    id: plugin.id,
-    order: plugin.order,
-    group: plugin.navGroup,
-    route: "/plugins",
-    title: plugin.name,
-    description: plugin.description,
-    icon: <PluginNavIcon name={plugin.icon} />,
-    notReady: true,
-  })));
-  const dailyCards = [...daily, ...notReady.common];
-  const more = [...placed.more, ...notReady.more];
-  const appCards: HomeCard[] = [
-    {
-      id: "plugins",
-      route: "/plugins",
-      title: t("zdx.label.nav.plugins"),
-      description: t("zdx.text.home.plugins"),
-      icon: <AppstoreOutlined />,
-      update: presence.pluginUpdateCount > 0,
-    },
-    {
-      id: "settings",
-      route: "/settings",
-      title: t("zdx.label.nav.settings"),
-      description: t("zdx.text.home.settings"),
-      icon: <SettingOutlined />,
-    },
+  const tools = useWorkspaceTools(presence);
+  const cards: WorkspaceTool[] = [...tools, ...installedAll.filter(p => !p.ready).map(plugin => ({
+    id: plugin.id, route: "/plugins", title: plugin.name, icon: plugin.icon, description: plugin.description, notReady: true,
+  }))];
+  const searchable = [...cards,
+    { id: "plugins", route: "/plugins", title: t("zdx.label.nav.plugins"), description: t("zdx.text.home.plugins") },
+    { id: "settings", route: "/settings", title: t("zdx.label.nav.settings"), description: t("zdx.text.home.settings") },
   ];
   const searching = query.trim().length > 0;
-  const visibleDaily = dailyCards.filter((card) => homeMatches(query, card.title, card.description));
-  const visibleMore = more.filter((card) => homeMatches(query, card.title, card.description));
-  const visibleApps = searching ? appCards.filter((card) => homeMatches(query, card.title, card.description)) : [];
-  const toolHits = searching
-    ? [...visibleDaily, ...visibleMore, ...visibleApps].map((card) => toolHit(card.id, card.route, card.title, card.description))
-    : [];
-  const results = searching ? rankHomeHits([...hits, ...toolHits]) : [];
+  const toolHits = searchable.filter(card => homeMatches(query, card.title, card.description))
+    .map(card => toolHit(card.id, card.route, card.title, card.description));
+  const pending = isDesktop() && searching && (batch?.query !== query.trim() || !batch.complete);
+  const hits = visibleSearchHits(query, batch);
+  const results = searching ? rankHomeHits([...hits, ...toolHits]) :
+    palette ? toolHits : [];
+  const index = Math.max(0, results.findIndex(hit => hit.id === selected));
+  const selectedId = results[index]?.id;
+  useLayoutEffect(() => {
+    if (active && selectedId) document.getElementById(scope + "-hit-" + selectedId)?.scrollIntoView({ block: "nearest" });
+  }, [active, scope, selectedId, index]);
   const empty = searching && results.length === 0;
 
   useEffect(() => {
-    if (!isDesktop() || !active || !searching) {
-      setHits([]);
-      return;
-    }
-    if (!debounced) return;
-    let alive = true;
+    if (!isDesktop() || !active || !debounced || debounced !== query.trim()) return;
+    let generation = 0;
     const load = async () => {
-      const next: HomeHit[] = [];
-      try {
-        const status = await clipboardStatus();
-        if (status.enabled) {
-          const page = await clipboardList({ query: debounced, limit: SEARCH_LIMIT });
-          next.push(...page.items.map(clipHit));
-        }
-      } catch {
-        // Clipboard may be unavailable in this session.
-      }
-      try {
-        const settings = await screenshotGetSettings();
-        if (settings.enabled) {
-          const shots = await screenshotLibrary(debounced);
-          next.push(...shots.slice(0, SEARCH_LIMIT).map(shotHit));
-        }
-      } catch {
-        // Screenshot library stays hidden when the tool cannot be read.
-      }
-      const plugins = installedAll.filter((plugin) => plugin.ready && plugin.searchCommand);
-      await Promise.all(plugins.map(async (plugin) => {
-        if (presence.pluginOn[plugin.id] === false) return;
-        try {
-          const value = await pluginCall(plugin.id, plugin.searchCommand || "", {
-            query: debounced,
-            limit: SEARCH_LIMIT,
-            language: i18n.language || "zh-CN",
-          });
-          next.push(...readPluginHits(plugin.id, value, SEARCH_LIMIT));
-        } catch {
-          // Older plugin builds ignore home search.
-        }
-      }));
-      if (!alive) return;
-      setHits(rankHomeHits(next));
-      setIndex(0);
+      const current = ++generation;
+      const sources = [
+        async () => (await clipboardStatus()).enabled
+          ? (await clipboardList({ query: debounced, limit: SEARCH_LIMIT })).items.map(clipHit) : [],
+        async () => (await screenshotGetSettings()).enabled
+          ? (await screenshotLibrary(debounced)).slice(0, SEARCH_LIMIT).map(shotHit) : [],
+        ...installedAll.filter(p => p.ready && p.searchCommand && presence.pluginOn[p.id] !== false)
+          .map(plugin => async () => readPluginHits(plugin.id, await pluginCall(plugin.id, plugin.searchCommand ?? "", {
+            query: debounced, limit: SEARCH_LIMIT, language: i18n.language || "zh-CN",
+          }), SEARCH_LIMIT).map(hit => ({ ...hit, subtitle: [plugin.name, hit.subtitle].filter(Boolean).join(" · ") }))),
+      ];
+      await collectSearchHits(debounced, sources, next => {
+        if (current === generation) setBatch(next);
+      });
     };
     void load();
     const stops = [
@@ -204,10 +102,10 @@ export default function HomePage() {
       listen("plugin://changed", () => { void load(); }),
     ];
     return () => {
-      alive = false;
+      generation++;
       for (const stop of stops) void stop.then((unlisten) => unlisten());
     };
-  }, [active, debounced, i18n.language, installedAll, presence.pluginOn, searching]);
+  }, [active, debounced, i18n.language, installedAll, presence.pluginOn, query]);
 
   async function activateHit(hit: HomeHit) {
     setNotice("");
@@ -215,13 +113,16 @@ export default function HomePage() {
       if (hit.clipId != null) {
         await clipboardCopy(hit.clipId);
         setNotice(t("zdx.text.clipboard.copied"));
+        onDismiss?.();
         return;
       }
       if (hit.shotId != null) {
         await screenshotLibraryCopy(hit.shotId);
         setNotice(t("zdx.text.clipboard.copied"));
+        onDismiss?.();
         return;
       }
+      onDismiss?.();
       if (hit.pluginId) {
         navigate(`/${hit.pluginId}`, {
           state: {
@@ -239,26 +140,41 @@ export default function HomePage() {
 
   function move(delta: number) {
     if (results.length === 0) return;
-    setIndex((current) => (current + delta + results.length) % results.length);
+    setSelected(results[(index + delta + results.length) % results.length].id);
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-auto px-8 pb-8 pt-5">
-      <div className="mx-auto flex w-full max-w-[920px] flex-col gap-6">
+    <div className={palette ? "flex max-h-[60vh] flex-col overflow-hidden" : "flex min-h-0 flex-1 flex-col overflow-auto px-6 pb-8"}>
+      <div className={palette ? "flex min-h-0 flex-col gap-3" : "mx-auto flex w-full max-w-[640px] shrink-0 flex-col gap-6 py-6"}
+        style={palette ? undefined : { marginTop: "clamp(8px, calc(50vh - 274px), 200px)" }}>
+        {!palette && (
+          <h1 className="m-0 flex items-center justify-center gap-3 text-[34px] font-semibold tracking-[-1.3px]" style={{ color: token.colorText }}>
+            <img src="/pixo-icon.png" width={48} height={48} alt="" />Pixo
+          </h1>
+        )}
         <Input
-          id="home-search"
+          style={palette ? undefined : { height: 48, borderRadius: 16, paddingInline: 16, fontSize: 15, background: token.colorBgElevated }}
+          className={palette ? undefined : "pixo-launch-search"}
+          id={scope + "-search"} role="combobox" aria-expanded={results.length > 0}
           ref={(node) => {
             searchRef.current = node;
           }}
           allowClear
           prefix={<SearchOutlined />}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setSelected("");
+            setBatch(null);
+            setNotice("");
+          }}
+          suffix={pending ? <Spin size="small" /> : palette ? <span /> : <Kbd>{host === "macos" ? "⌘K" : "Ctrl+K"}</Kbd>}
           placeholder={t("zdx.placeholder.home.search")}
           aria-label={t("zdx.label.home.search")}
-          aria-controls="home-results"
-          aria-activedescendant={results[index] ? `home-hit-${results[index].id}` : undefined}
+          aria-controls={results.length ? scope + "-results" : undefined}
+          aria-activedescendant={results[index] ? `${scope}-hit-${results[index].id}` : undefined}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "ArrowDown") {
               event.preventDefault();
               move(1);
@@ -267,7 +183,11 @@ export default function HomePage() {
               move(-1);
             } else if (event.key === "Escape" && query) {
               event.preventDefault();
+              event.stopPropagation();
               setQuery("");
+              setBatch(null);
+              setSelected("");
+              setNotice("");
             } else if (event.key === "Enter") {
               const hit = results[index] ?? results[0];
               if (hit) {
@@ -275,44 +195,36 @@ export default function HomePage() {
                 void activateHit(hit);
                 return;
               }
-              const first = [...visibleDaily, ...visibleMore, ...visibleApps][0];
-              if (first) {
-                event.preventDefault();
-                navigate(first.route);
-              }
             }
           }}
         />
         {notice && <Typography.Text type="secondary">{notice}</Typography.Text>}
-        {active && extraHost ? createPortal(
-          <div className="flex items-center gap-2">
-            <Button icon={presence.pluginUpdateCount > 0 ? <Badge dot><AppstoreOutlined /></Badge> : <AppstoreOutlined />} onClick={() => navigate("/plugins")}>
-              {t("zdx.label.nav.plugins")}
-            </Button>
-            <Button icon={<SettingOutlined />} onClick={() => navigate("/settings")}>
-              {t("zdx.label.nav.settings")}
-            </Button>
-          </div>,
-          extraHost,
-        ) : null}
-        {searching && (
-          <HomeHits
-            items={results}
-            index={index}
-            language={i18n.language}
-            onHover={setIndex}
-            onOpen={(hit) => void activateHit(hit)}
-          />
+        {(searching || palette) && (
+          <div className={palette ? "min-h-0 overflow-auto" : "max-h-[min(40vh,360px)] overflow-auto"}>
+            <HomeHits
+              scope={scope}
+              items={results}
+              index={index}
+              language={i18n.language}
+              onHover={i => setSelected(results[i].id)}
+              onOpen={(hit) => void activateHit(hit)}
+            />
+          </div>
         )}
-        {!searching && visibleDaily.length > 0 && <HomeSection title={t("zdx.label.nav.daily")} cards={visibleDaily} onOpen={(route) => navigate(route)} />}
-        {!searching && visibleMore.length > 0 && <HomeSection title={t("zdx.label.nav.more")} cards={visibleMore} onOpen={(route) => navigate(route)} />}
-        {empty && <Typography.Text type="secondary">{t("zdx.text.home.noMatch")}</Typography.Text>}
+        {!palette && !searching && (
+          <section aria-label={t("zdx.label.nav.tools")} className="mx-auto mt-2 grid w-full gap-y-4"
+            style={{ maxWidth: cards.length * 160, gridTemplateColumns: "repeat(" + Math.min(cards.length, 4) + ", minmax(0, 1fr))" }}>
+            {cards.map(card => <LauncherItem key={card.id} card={card} onOpen={() => navigate(card.route)} />)}
+          </section>
+        )}
+        {empty && !pending && <Typography.Text type="secondary">{t("zdx.text.home.noMatch")}</Typography.Text>}
       </div>
     </div>
   );
 }
 
 function HomeHits({
+  scope,
   title,
   items,
   index,
@@ -320,6 +232,7 @@ function HomeHits({
   onHover,
   onOpen,
 }: {
+  scope: string;
   title?: string;
   items: HomeHit[];
   index: number;
@@ -333,13 +246,13 @@ function HomeHits({
   return (
     <section className="flex flex-col gap-2" aria-label={title ?? t("zdx.label.home.results")}>
       {title && <Typography.Text className="px-0.5" style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{title}</Typography.Text>}
-      <div id={title ? undefined : "home-results"} role="listbox" aria-label={title ?? t("zdx.label.home.results")} className="flex flex-col gap-1">
+      <div id={title ? undefined : scope + "-results"} role="listbox" aria-label={title ?? t("zdx.label.home.results")} className="flex flex-col gap-1">
         {items.map((item, itemIndex) => {
           const selected = itemIndex === index;
           return (
             <button
               key={item.id}
-              id={`home-hit-${item.id}`}
+              id={`${scope}-hit-${item.id}`}
               type="button"
               role="option"
               aria-selected={selected}
@@ -357,8 +270,12 @@ function HomeHits({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] font-medium leading-5">{item.title}</span>
                 <span className="block truncate text-[12px] leading-4" style={{ color: token.colorTextSecondary }}>
-                  {item.group === "tool" ? item.subtitle : `${groupLabel(t, item.group)}${item.subtitle ? ` · ${item.subtitle}` : ""}`}
+                  {item.group === "tool" || item.group === "plugin" ? item.subtitle : `${groupLabel(t, item.group)}${item.subtitle ? ` · ${item.subtitle}` : ""}`}
                 </span>
+              </span>
+              <span className="shrink-0 text-xs" style={{ color: selected ? token.colorPrimaryText : token.colorTextSecondary }}>
+                {t(item.clipId != null || item.shotId != null ? "zdx.label.clipboard.copy" :
+                  item.hostId != null && (item.pluginId === "ssh" || item.pluginId === "docker") ? "zdx.label.home.connect" : "zdx.label.home.open")}
               </span>
               {item.usedAt > 0 && (
                 <span className="shrink-0 text-[12px]" style={{ color: token.colorTextSecondary }}>
@@ -376,58 +293,25 @@ function HomeHits({
 function groupLabel(t: (key: string) => string, group: HomeHit["group"]) {
   if (group === "clipboard") return t("zdx.label.nav.clipboard");
   if (group === "screenshot") return t("zdx.label.nav.screenshot");
-  if (group === "plugin") return t("zdx.label.home.objects");
   return t("zdx.label.home.title");
 }
 
-function HomeSection({ title, cards, onOpen }: { title: string; cards: HomeCard[]; onOpen: (route: string) => void }) {
-  return (
-    <section className="flex flex-col gap-3" aria-label={title}>
-      <Typography.Text className="px-0.5" style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{title}</Typography.Text>
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {cards.map((card) => <HomeToolCard key={card.id} card={card} onOpen={() => onOpen(card.route)} />)}
-      </div>
-    </section>
-  );
-}
-
-function HomeToolCard({ card, onOpen }: { card: HomeCard; onOpen: () => void }) {
+function LauncherItem({ card, onOpen }: { card: WorkspaceTool; onOpen: () => void }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
-  const offLabel = t("zdx.label.home.off");
-  const updateLabel = t("zdx.label.home.update");
-  const notReadyLabel = t("zdx.label.home.notReady");
-  const status = card.notReady ? notReadyLabel : card.off ? offLabel : card.update ? updateLabel : "";
+  const status = card.notReady ? t("zdx.label.home.notReady") : card.off ? t("zdx.label.home.off") : card.update ? t("zdx.label.home.update") : "";
   return (
-    <button
-      type="button"
-      className="pixo-home-card flex min-h-[76px] w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left"
-      style={{
-        background: token.colorBgContainer,
-        color: token.colorText,
-        border: `1px solid ${token.colorBorderSecondary}`,
-        borderRadius: token.borderRadiusLG,
-        font: "inherit",
-      }}
-      aria-label={status ? `${card.title}. ${status}. ${card.description}` : `${card.title}. ${card.description}`}
-      onClick={onOpen}
-    >
-      <span
-        className="flex h-9 w-9 shrink-0 items-center justify-center text-[16px]"
-        style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}
-        aria-hidden="true"
-      >
-        {card.icon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center justify-between gap-2">
-          <span className="truncate text-[14px] font-semibold leading-5">{card.title}</span>
-          {status && (
-            <span className="shrink-0" style={{ fontSize: token.fontSizeSM, color: card.update && !card.off ? token.colorPrimary : token.colorTextSecondary }}>{status}</span>
-          )}
+    <Tooltip title={card.description} mouseEnterDelay={0.65}>
+      <button type="button" className="pixo-launch-item mx-auto flex w-full max-w-[140px] flex-col items-center gap-2.5 rounded-2xl px-2 py-3"
+        onClick={onOpen} style={{ color: token.colorText }}>
+        <span className="relative inline-flex" style={{ opacity: card.off || card.notReady ? 0.55 : 1 }}>
+          <ToolGlyph id={card.id} icon={card.icon} size={56} />
+          {card.favorite && <span aria-hidden="true" className="absolute right-[-5px] top-[-5px] inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px]"
+            style={{ background: token.colorBgElevated, color: token.colorPrimary }}><PushpinFilled /></span>}
         </span>
-        <span className="mt-0.5 line-clamp-2 block text-[12px] leading-4" style={{ color: token.colorTextSecondary }}>{card.description}</span>
-      </span>
-    </button>
+        <span className="w-full truncate text-[14px] font-medium">{card.title}</span>
+        {status && <span className="text-xs" style={{ color: card.update && !card.off ? token.colorPrimary : token.colorTextSecondary }}>{status}</span>}
+      </button>
+    </Tooltip>
   );
 }

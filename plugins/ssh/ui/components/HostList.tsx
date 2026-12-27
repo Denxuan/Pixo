@@ -31,6 +31,9 @@ export default function HostList({
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const [dragId, setDragId] = useState<number | null>(null);
+  const [list, setList] = useState(() => {
+    try { return localStorage.getItem("pixo-ssh-list") === "true"; } catch { return false; }
+  });
   const needle = query.trim().toLocaleLowerCase();
   const visible = hosts.filter((host) => {
     if (!needle) return true;
@@ -47,7 +50,7 @@ export default function HostList({
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-8 pb-3 pt-5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-3 pt-4">
         <Input
           allowClear
           className="min-w-48 max-w-sm flex-1"
@@ -57,6 +60,13 @@ export default function HostList({
           value={query}
           onChange={(event) => onQuery(event.target.value)}
         />
+        <Segmented aria-label={t("zdx.label.ssh.viewMode")} value={list ? "rows" : "cards"}
+          options={["cards", "rows"].map(value => ({ value, label: t("zdx.label.ssh." + value) }))}
+          onChange={value => {
+            setList(value === "rows");
+            try { localStorage.setItem("pixo-ssh-list", String(value === "rows")); } catch { /* Session only. */ }
+          }} />
+        <span className="flex-1" />
         <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>{t("zdx.label.ssh.newHost")}</Button>
         <Tooltip title={t("zdx.label.ssh.importConfig")}>
           <Button aria-label={t("zdx.label.ssh.importConfig")} icon={<ImportOutlined />} onClick={onImport} />
@@ -65,7 +75,7 @@ export default function HostList({
           <Button aria-label={t("zdx.label.nav.settings")} icon={<SettingOutlined />} onClick={onSettings} />
         </Tooltip>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-8 pb-5" aria-label={t("zdx.label.ssh.hosts")}>
+      <div className="min-h-0 flex-1 overflow-auto px-5 pb-4" aria-label={t("zdx.label.ssh.hosts")}>
         {visible.length === 0 && (
           <div className="py-6">
             <Typography.Text type="secondary">{hosts.length === 0 ? t("zdx.text.ssh.emptyHosts") : t("zdx.text.ssh.noMatch")}</Typography.Text>
@@ -74,7 +84,7 @@ export default function HostList({
         {sections.map(([group, items]) => (
           <section key={group || "ungrouped"} className="mb-4">
             <div className="px-0.5 pb-1.5 text-xs font-semibold" style={{ color: token.colorTextSecondary }}>{group || t("zdx.text.ssh.ungrouped")}</div>
-            <div className="grid gap-2" style={cardGrid}>
+            <div className={list ? "grid grid-cols-1 gap-1" : "grid gap-2"} style={list ? undefined : cardGrid}>
             {items.map((host) => (
               <HostCard
                 key={host.id}
@@ -165,10 +175,13 @@ function HostCard({
       aria-label={sessionLabel ? `${host.name}. ${sessionLabel}` : host.name}
       tabIndex={0}
       draggable={draggable}
-      className="pixo-home-card relative flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left outline-none"
+      className="pixo-home-card relative flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left focus-visible:ring-2"
       style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG, opacity: dragging ? 0.55 : 1 }}
       onClick={() => onConnect(host)}
-      onKeyDown={(event) => { if (event.key === "Enter") onConnect(host); }}
+      onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        onConnect(host);
+      } }}
       onMouseEnter={() => setHot(true)}
       onMouseLeave={() => setHot(false)}
       onFocus={() => setHot(true)}
@@ -184,7 +197,7 @@ function HostCard({
       <div className="flex h-9 w-9 shrink-0 items-center justify-center text-base" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}>
         <HostMark name={host.icon} />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 pr-12">
         <div className="flex min-w-0 items-center gap-2">
           <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{host.name}</div>
           {sessionLabel && (
@@ -198,7 +211,7 @@ function HostCard({
       </div>
       <div
         className="absolute inset-y-0 right-0 flex items-center pr-1.5"
-        style={{ opacity: hot ? 1 : 0, pointerEvents: hot ? "auto" : "none", background: "var(--pixo-hover)" }}
+        style={{ opacity: hot ? 1 : 0.65 }}
         onClick={(event) => event.stopPropagation()}
       >
         <Tooltip title={t("zdx.label.ssh.editHost")}>
@@ -218,7 +231,7 @@ function HostCard({
   );
 }
 
-const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" };
+const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 268px), 1fr))" };
 
 function HostMark({ name }: { name?: string | null }) {
   if (name === "cloud") return <CloudOutlined />;

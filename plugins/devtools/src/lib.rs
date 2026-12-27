@@ -229,6 +229,8 @@ mod abi_tests {
         let payload = CString::new("null").unwrap();
         let status = call("devtools.status", &payload);
         assert_eq!(status["enabled"], true);
+        let hits = call("devtools.search", &CString::new(r#"{"query":"jWt"}"#).unwrap());
+        assert_eq!(hits["items"][0]["hostId"], 6);
         let off = CString::new(r#"{"enabled":false}"#).unwrap();
         let disabled = call("devtools.set_enabled", &off);
         assert_eq!(disabled["enabled"], false);

@@ -36,6 +36,7 @@ export default function BrewPage() {
   const [view, setView] = useState<BrewView | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<BrewFilter>("all");
+  const [updatesView, setUpdatesView] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<BrewSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
@@ -57,6 +58,13 @@ export default function BrewPage() {
     : "";
 
   const checkAfterEnable = useRef(false);
+  useEffect(() => {
+    if (!isDesktop()) return;
+    const stop = listen("brew://enabled", ({ payload }) => {
+      if (typeof payload === "boolean") setView(current => current && ({ ...current, status: { ...current.status, enabled: payload } }));
+    });
+    return () => { void stop.then(unlisten => unlisten()); };
+  }, []);
 
   async function loadAndCheck(alive: () => boolean = () => true) {
     try {
@@ -155,6 +163,7 @@ export default function BrewPage() {
 
   useEffect(() => {
     if (!target || !view) return;
+    setUpdatesView(false);
     const keys = ancestorKeys(toTableRows(dependencyTree(view.packages, filterRef.current, queryRef.current)), target);
     setExpandedKeys((current) => [...new Set([...current, ...keys])]);
     setReveal(target);
@@ -287,6 +296,13 @@ export default function BrewPage() {
         )}
         {!view.status.missing && (
           <>
+            <Segmented className="shrink-0 self-start" aria-label={t("zdx.label.brew.viewMode")}
+              value={updatesView ? "updates" : "installed"} onChange={value => setUpdatesView(value === "updates")}
+              options={[
+                { value: "installed", label: t("zdx.label.brew.installedView", { count: view.packages.length }) },
+                { value: "updates", label: t("zdx.label.brew.updatesView", { count: updatable.length }) },
+              ]} />
+            {updatesView ? <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
             <section aria-label={t("zdx.label.brew.updatable")} className="shrink-0">
               <Flex justify="space-between" align="center" gap={12} className="mb-2">
                 <Flex align="center" gap={8}>
@@ -319,7 +335,7 @@ export default function BrewPage() {
                 </div>
               </section>
             )}
-            <section aria-label={t("zdx.label.brew.installed")} className="flex min-h-0 flex-1 flex-col gap-2">
+            </div> : <section aria-label={t("zdx.label.brew.installed")} className="flex min-h-0 flex-1 flex-col gap-2">
               <Flex justify="space-between" align="center" gap={12} wrap className="shrink-0">
                 <Flex align="center" gap={8}>
                   <Typography.Text style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{t("zdx.label.brew.installed")}</Typography.Text>
@@ -343,7 +359,12 @@ export default function BrewPage() {
                     value={query}
                     placeholder={t("zdx.placeholder.brew.search")}
                     aria-label={t("zdx.placeholder.brew.search")}
-                    onChange={(event) => setQuery(event.target.value)}
+                    onChange={(event) => {
+                      setHits([]);
+                      setSearching(Boolean(event.target.value.trim()));
+                      setSearchError("");
+                      setQuery(event.target.value);
+                    }}
                     style={{ width: 280 }}
                   />
                 </Flex>
@@ -369,7 +390,7 @@ export default function BrewPage() {
                   onInstall={(item) => void runItem(item.kind, item.name, () => brewInstall(item.kind, item.name, prompt))}
                 />
               )}
-            </section>
+            </section>}
             <div className="shrink-0">
               {checked && <div>{checked}</div>}
               <Typography.Text type="secondary">{t("zdx.text.brew.localHint")}</Typography.Text>
@@ -543,7 +564,7 @@ function UpdatableTable({
   const { t } = useTranslation();
   return (
     <div
-      className={items.length > 4 ? "max-h-48 overflow-auto" : "overflow-hidden"}
+      className="overflow-auto"
       style={{
         background: "var(--pixo-paper)",
         border: "1px solid var(--pixo-border)",

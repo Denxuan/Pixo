@@ -44,8 +44,9 @@ export type SurfaceResult = {
 
 const loaded = new Map<string, Promise<SurfaceResult>>();
 
-export function invalidatePluginSurfaces() {
-  loaded.clear();
+export function invalidatePluginSurfaces(id?: string) {
+  if (id) loaded.delete(id);
+  else loaded.clear();
 }
 
 const QUALIFIED_EVENT = /^[a-z][a-z0-9-]{0,31}:\/\/[a-z][a-z0-9_]{0,63}$/;

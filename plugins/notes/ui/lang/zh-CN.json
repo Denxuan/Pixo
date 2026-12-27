@@ -2,6 +2,8 @@
   "zdx": {
     "label": {
       "notes": {
+        "showFiles": "显示文件栏",
+        "hideFiles": "收起文件栏",
         "title": "笔记",
         "new": "新建",
         "blank": "空白笔记",
@@ -86,6 +88,7 @@
         "findCount": "{{current}} / {{total}}",
         "findNone": "没有找到",
         "outlineEmpty": "没有标题",
+        "unsaved": "尚未保存",
         "saved": "已保存",
         "saving": "正在保存",
         "enableTitle": "启用笔记？",

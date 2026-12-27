@@ -105,6 +105,9 @@ export default function DockerPage() {
     let stop: (() => void) | undefined;
     void listen<boolean>("docker://enabled", (event) => {
       setEnabled(event.payload);
+      if (event.payload) void reload().catch((caught: unknown) => {
+        if (caught instanceof DockerRequestError) setError(dockerErrorText(t, caught));
+      });
       if (!event.payload) {
         ticket.current += 1;
         setPhase("");
@@ -120,7 +123,7 @@ export default function DockerPage() {
       disposed = true;
       stop?.();
     };
-  }, []);
+  }, [reload, t]);
 
   const connectedRef = useRef<number | null>(null);
   connectedRef.current = connectedId;
@@ -342,7 +345,7 @@ export default function DockerPage() {
 
   return (
     <Page fill padded={false} title={t("zdx.label.docker.title")}>
-    <div className={openId === null ? "flex h-full min-h-0 w-full flex-1 flex-col px-8 pb-5 pt-5" : "flex h-full min-h-0 w-full flex-1 flex-col px-8 pb-5 pt-4"}>
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col px-5 pb-4 pt-4">
       <div className="flex min-h-0 w-full flex-1 flex-col">
         {openId === null ? (
           <EndpointList

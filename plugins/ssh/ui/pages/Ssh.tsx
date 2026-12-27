@@ -14,7 +14,7 @@ import SshSettingsPage from "./SshSettings";
 import { confirmToolChange, type ToolToggleCopy } from "@/utils/toolToggle";
 import type { SshHost, SshSessionEvent } from "@/types/ssh";
 import { isDesktop } from "@/utils/desktop";
-import { sshErrorText } from "@/utils/sshMessage";
+import { sshErrorText, sshPhaseText } from "@/utils/sshMessage";
 import { focusExistingSession, sshEndpoint, tabsAfterClose } from "@/utils/sshTabs";
 import { readOpenHosts, rememberHost, writeOpenHosts } from "@/utils/sshSessions";
 import { detachedHostId, openSshWindow } from "../lib/sshWindow";
@@ -30,6 +30,8 @@ type OpenTab = {
 
 function SessionDot({ phase }: { phase: string }) {
   const { token } = antdTheme.useToken();
+  const { t } = useTranslation();
+  const label = sshPhaseText(t, phase);
   const color = phase === "ready"
     ? token.colorSuccess
     : phase === "closed"
@@ -37,7 +39,7 @@ function SessionDot({ phase }: { phase: string }) {
       : phase === "idle"
         ? token.colorTextQuaternary
         : token.colorWarning;
-  return <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: color }} />;
+  return <Tooltip title={label}><span role="img" aria-label={label} className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: color }} /></Tooltip>;
 }
 
 let tabSerial = 0;
@@ -108,6 +110,20 @@ export default function SshPage() {
     });
     return () => { alive = false; };
   }, [desktop, loadHosts, t]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    const stop = listen<boolean>("ssh://enabled", event => {
+      setEnabled(event.payload);
+      if (event.payload) void loadHosts();
+      else {
+        setTabs([]);
+        setBoard(true);
+        setDecision(null);
+      }
+    });
+    return () => { void stop.then(unlisten => unlisten()); };
+  }, [desktop, loadHosts]);
 
   const sshToggle: ToolToggleCopy = {
     enableTitle: "zdx.text.ssh.enableTitle",

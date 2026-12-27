@@ -2,6 +2,8 @@
   "zdx": {
     "label": {
       "devtools": {
+        "searchTools": "Search developer tools",
+        "recentTools": "Recently used",
         "title": "Developer tools",
         "back": "All tools",
         "switch": "Switch tool",
@@ -160,6 +162,7 @@
     },
     "placeholder": {
       "devtools": {
+        "toolQuery": "Search by name, e.g. JSON…",
         "timestamp": {
           "input": "1704067200\n1704067200000\n2024-01-01 08:00:00"
         },
@@ -199,6 +202,7 @@
     },
     "text": {
       "devtools": {
+        "noTools": "No matching tools",
         "description": "Convert, generate, compare, and preview schedules on this computer. Nothing is uploaded.",
         "opening": "Opening…",
         "disabled": "Developer tools are off.",

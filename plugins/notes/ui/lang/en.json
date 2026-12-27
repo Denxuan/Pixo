@@ -2,6 +2,8 @@
   "zdx": {
     "label": {
       "notes": {
+        "showFiles": "Show files",
+        "hideFiles": "Hide files",
         "title": "Notes",
         "new": "New",
         "blank": "Blank note",
@@ -86,6 +88,7 @@
         "findCount": "{{current}} / {{total}}",
         "findNone": "No matches",
         "outlineEmpty": "No headings",
+        "unsaved": "Unsaved changes",
         "saved": "Saved",
         "saving": "Saving",
         "enableTitle": "Turn on notes?",

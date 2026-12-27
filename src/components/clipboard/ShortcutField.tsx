@@ -20,7 +20,14 @@ export default function ShortcutField({
   const [needsModifier, setNeedsModifier] = useState(false);
 
   function onKeyDown(event: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; preventDefault: () => void; stopPropagation: () => void }) {
-    if (!recording) return;
+    if (event.key === "Tab") return;
+    if (!recording) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        setRecording(true);
+      }
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const bareEscape = event.key === "Escape" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
@@ -48,11 +55,11 @@ export default function ShortcutField({
         className="text-center"
         value={recording ? (recordingText ?? t("zdx.text.clipboard.shortcutRecording")) : formatShortcut(value, macos)}
         aria-label={label ?? t("zdx.label.clipboard.shortcut")}
-        onFocus={() => {
+        onClick={() => {
           setRecording(true);
           setNeedsModifier(false);
         }}
-        onBlur={() => setRecording(false)}
+        onBlur={() => { setRecording(false); setNeedsModifier(false); }}
         onKeyDown={onKeyDown}
       />
       {needsModifier ? <Typography.Text type="secondary">{modifierText ?? t("zdx.text.clipboard.shortcutNeedModifier")}</Typography.Text> : null}

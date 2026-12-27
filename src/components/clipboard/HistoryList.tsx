@@ -1,4 +1,5 @@
 import { clipboardGet, clipboardImage, clipboardSourceIcon } from "@/api/clipboard";
+import { isApplePlatform } from "@/utils/shortcut";
 import Kbd from "@/components/Kbd";
 import type { ClipSummary } from "@/types/clipboard";
 import { thumbCacheKey } from "@/utils/clipboardGesture";
@@ -270,12 +271,14 @@ const ClipRow = memo(function ClipRow({
 }) {
   const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
+  const pinHint = item.pinKey ? (isApplePlatform() ? "⌘⌥" : "Ctrl+Alt+") + item.pinKey.toUpperCase() : "";
   const copiedAt = formatRelativeTime(item.lastCopiedAt, i18n.language);
   const size = formatBytes(item.sizeBytes, i18n.language);
   const copied = t("zdx.text.clipboard.copiedTimes", { count: item.copyCount });
   return (
     <List.Item
       id={`clip-${item.id}`}
+      tabIndex={onSelect ? 0 : undefined}
       aria-selected={active}
       onMouseDown={(event) => {
         if (!event.altKey || fromControl(event.target)) return;
@@ -290,7 +293,7 @@ const ClipRow = memo(function ClipRow({
         if (!onSelect || fromControl(event.target)) return;
         onSelect(item.id);
       }}
-      className={active ? "group pixo-clip-active outline-none" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
+      className={active ? "group pixo-clip-active focus-visible:ring-2" : "group outline-none hover:bg-black/[0.035] focus-visible:ring-2 dark:hover:bg-white/[0.05]"}
       style={{
         display: "block",
         background: active ? token.colorPrimary : undefined,
@@ -322,7 +325,7 @@ const ClipRow = memo(function ClipRow({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <div className={active ? "flex items-center" : "flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"}>
+          <div className={active ? "flex items-center" : "hidden items-center group-hover:flex group-focus-within:flex"}>
             <Button type="text" size="small" aria-label={item.pinned ? t("zdx.label.clipboard.unpin") : t("zdx.label.clipboard.pin")} aria-pressed={item.pinned} icon={item.pinned ? <PushpinFilled /> : <PushpinOutlined />} style={item.pinned ? { color: token.colorWarning } : { color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onPin(item.id, !item.pinned); }} />
             {item.kind === "image" && onStick && <Button type="text" size="small" loading={sticking} aria-label={t("zdx.label.clipboard.stick")} icon={<BorderOuterOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onStick(item.id); }} />}
             {item.kind === "files" && onReveal && <Button type="text" size="small" loading={revealing} aria-label={revealLabel || t("zdx.label.clipboard.reveal")} icon={<FolderOpenOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onReveal(item.id); }} />}
@@ -330,12 +333,14 @@ const ClipRow = memo(function ClipRow({
             <Button type="text" size="small" aria-label={t("zdx.label.clipboard.copy")} icon={<CopyOutlined />} style={{ color: token.colorTextSecondary }} onClick={(event) => { event.stopPropagation(); onCopy(item.id); }} />
             <Button type="text" size="small" danger aria-label={t("zdx.label.clipboard.delete")} icon={<DeleteOutlined />} onClick={(event) => { event.stopPropagation(); onDelete(item.id); }} />
           </div>
-          {item.pinKey ? <Kbd label={t("zdx.label.clipboard.pinKey", { key: item.pinKey })}>{item.pinKey.toUpperCase()}</Kbd> : null}
+          <div className={active ? "hidden items-center gap-1 min-[520px]:flex" : "flex items-center gap-1 group-hover:hidden group-focus-within:hidden"}>
+          {item.pinKey ? <Kbd label={t("zdx.label.clipboard.pinKey", { key: pinHint })}>{pinHint}</Kbd> : null}
           {rowNumber ? (
             <Tooltip title={t("zdx.text.clipboard.hintRow", rowNumber)}>
               <span className="inline-flex"><Kbd label={t("zdx.text.clipboard.hintRow", rowNumber)}>{rowNumber.copy}</Kbd></span>
             </Tooltip>
           ) : null}
+          </div>
         </div>
       </div>
       {editor ? (

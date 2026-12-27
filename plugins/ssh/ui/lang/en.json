@@ -2,6 +2,9 @@
   "zdx": {
     "label": {
       "ssh": {
+        "cards": "Cards",
+        "rows": "List",
+        "viewMode": "Connection layout",
         "title": "SSH",
         "enable": "Turn on",
         "disable": "Turn off SSH",

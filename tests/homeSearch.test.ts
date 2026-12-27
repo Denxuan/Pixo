@@ -1,4 +1,4 @@
-import { clipHit, rankHomeHits, readPluginHits, shotHit, toolHit } from "@/utils/homeSearch";
+import { collectSearchHits, visibleSearchHits, type SearchBatch, type HomeHit, clipHit, rankHomeHits, readPluginHits, shotHit, toolHit } from "@/utils/homeSearch";
 import { expect, test } from "vitest";
 
 test("recent hits sort by time, then clipboard before screenshots", () => {
@@ -44,4 +44,26 @@ test("plugin hits keep a host id and drop oversized rows", () => {
     hostId: 3,
     focus: undefined,
   }]);
+});
+
+test("late hits never apply to a different query, even when a plugin fails", async () => {
+  const batches: SearchBatch[] = [];
+  const first = toolHit("notes", "/notes", "Notes", "");
+  const second = toolHit("api", "/api", "API", "");
+  let finish: () => void = () => { throw new Error("source was not started"); };
+  const slow = new Promise<HomeHit[]>(resolve => { finish = () => resolve([second]); });
+  const result = collectSearchHits("old", [
+    async () => [first],
+    () => slow,
+    async () => { throw new Error("unavailable"); },
+  ], batch => batches.push(batch));
+  await Promise.resolve();
+  expect(batches[0].complete).toBe(false);
+  expect(visibleSearchHits("old", batches[0])).toEqual([first]);
+  finish();
+  await result;
+  const last = batches[batches.length - 1];
+  expect(last.complete).toBe(true);
+  expect(visibleSearchHits("old", last)).toEqual([first, second]);
+  expect(visibleSearchHits("new", last)).toEqual([]);
 });

@@ -5,6 +5,9 @@
         "brew": "Homebrew"
       },
       "brew": {
+        "viewMode": "软件包视图",
+        "updatesView": "可更新 ({{count}})",
+        "installedView": "已安装 ({{count}})",
         "title": "Homebrew",
         "trayOpen": "打开 Homebrew",
         "enable": "启用 Homebrew",

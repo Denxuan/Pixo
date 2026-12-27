@@ -1,10 +1,18 @@
+import { matchingTools } from "@plugins/devtools/ui/toolSearch";
 import { TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
 
 export default function ToolCards({ onOpen }: { onOpen: (id: ToolId) => void }) {
   const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const matches = matchingTools(TOOLS, query, key => t(key));
   return (
-    <div className="grid grid-cols-1 gap-2.5 pb-2 sm:grid-cols-2">
-      {TOOLS.map((tool) => (
+    <div className="flex flex-col gap-3">
+      <Input allowClear value={query} aria-label={t("zdx.label.devtools.searchTools")}
+        placeholder={t("zdx.placeholder.devtools.toolQuery")} onChange={event => setQuery(event.target.value)}
+        onPressEnter={event => { if (!event.nativeEvent.isComposing && matches[0]) onOpen(matches[0].id); }} />
+      {!matches.length && <Typography.Text type="secondary">{t("zdx.text.devtools.noTools")}</Typography.Text>}
+      <div className="grid gap-2.5 pb-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))" }}>
+      {matches.map((tool) => (
         <ToolCard
           key={tool.id}
           icon={tool.icon}
@@ -13,6 +21,7 @@ export default function ToolCards({ onOpen }: { onOpen: (id: ToolId) => void }) 
           onOpen={() => onOpen(tool.id)}
         />
       ))}
+      </div>
     </div>
   );
 }
@@ -40,7 +49,7 @@ function ToolCard({ icon: Icon, title, description, onOpen }: { icon: (typeof TO
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-semibold leading-5">{title}</span>
-        <span className="mt-0.5 line-clamp-2 block text-[12px] leading-4" style={{ color: token.colorTextSecondary }}>{description}</span>
+        <span className="mt-0.5 line-clamp-2 text-[12px] leading-4" style={{ color: token.colorTextSecondary }}>{description}</span>
       </span>
     </button>
   );

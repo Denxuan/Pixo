@@ -225,3 +225,47 @@ html[data-material="mica"] .pixo-sider-fill {
     background: var(--pixo-paper) !important;
   }
 }
+
+.pixo-launch-item {
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+}
+
+.pixo-launch-item:hover {
+  background: var(--pixo-hover);
+}
+
+.pixo-launch-item:focus-visible,
+.pixo-launch-search.ant-input-affix-wrapper:focus-within {
+  outline: 2px solid var(--pixo-primary);
+  outline-offset: 1px;
+}
+
+.pixo-launch-search.ant-input-affix-wrapper {
+  box-shadow: 0 2px 6px #00000008, 0 8px 26px #00000006 !important;
+}
+
+.pixo-launch-search .ant-input-prefix {
+  margin-inline-end: 10px;
+  color: var(--pixo-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pixo-launch-item > span:first-child {
+    transition: transform 140ms ease-out;
+  }
+  .pixo-launch-item:hover > span:first-child {
+    transform: translateY(-2px);
+  }
+  .pixo-launch-item:active > span:first-child {
+    transform: scale(.95);
+  }
+}
+
+.pixo-launch-search .ant-input::placeholder {
+  color: var(--pixo-muted);
+  opacity: 1;
+}
