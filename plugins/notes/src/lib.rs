@@ -184,7 +184,8 @@ impl App {
     fn create_file(&self, title: &str, body: &str, hint: Option<&str>) -> Result<Value, NotesError> {
         commands::require_enabled()?;
         let stem = file_stem(title);
-        let path = if let Some(folder) = self.lock().setting("workspace")? {
+        let workspace = self.lock().setting("workspace")?;
+        let path = if let Some(folder) = workspace {
             let dir = create_dir(&folder, hint)?;
             let file = files::untitled_path(&dir, &stem)?;
             files::write_new(&file, body)?;
@@ -264,8 +265,9 @@ impl App {
     fn recent_notes(&self) -> Result<Vec<store::NoteSummary>, NotesError> {
         let mut notes = Vec::new();
         for path in self.recent_paths()? {
-            if let Some(id) = self.lock().find_by_path(&path)? {
-                let note = self.lock().get(id)?;
+            let store = self.lock();
+            if let Some(id) = store.find_by_path(&path)? {
+                let note = store.get(id)?;
                 notes.push(store::NoteSummary {
                     id: note.id,
                     preview: note.title.clone(),
@@ -620,4 +622,27 @@ fn c_text(ptr: *const c_char) -> Option<String> {
         .to_str()
         .ok()
         .map(str::to_string)
+}
+
+#[test]
+fn recent_notes_returns_indexed_files_without_deadlocking() {
+    let dir = std::env::temp_dir().join(format!("pixo-notes-recent-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let app = App::open(dir.clone()).unwrap();
+    let note = app.lock().open_file("recent.md", "# Recent").unwrap();
+    app.remember_recent("recent.md").unwrap();
+    app.remember_recent("missing.md").unwrap();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        tx.send(app.recent_notes()).unwrap();
+    });
+    let notes = rx
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .expect("recent_notes blocked")
+        .unwrap();
+    worker.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].id, note.id);
 }
