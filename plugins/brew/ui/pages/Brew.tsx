@@ -1,3 +1,4 @@
+import WorkspaceMenu from "@/components/WorkspaceMenu";
 import type { TFunction } from "i18next";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
@@ -263,7 +264,7 @@ export default function BrewPage() {
 
   return (
     <Page
-      fill
+      fill padded={false}
       title={t("zdx.label.brew.title")}
       description={t("zdx.text.brew.description")}
       extra={view.status.missing ? undefined : (
@@ -282,7 +283,7 @@ export default function BrewPage() {
         </>
       )}
     >
-      <Flex vertical gap={16} className="min-h-0 w-full flex-1 overflow-hidden">
+      <Flex vertical gap={0} className="min-h-0 w-full flex-1 overflow-hidden">
         {error && <Alert className="shrink-0" type="error" showIcon message={error} />}
         {view.status.missing && (
           <Alert
@@ -296,12 +297,19 @@ export default function BrewPage() {
         )}
         {!view.status.missing && (
           <>
-            <Segmented className="shrink-0 self-start" aria-label={t("zdx.label.brew.viewMode")}
-              value={updatesView ? "updates" : "installed"} onChange={value => setUpdatesView(value === "updates")}
-              options={[
-                { value: "installed", label: t("zdx.label.brew.installedView", { count: view.packages.length }) },
-                { value: "updates", label: t("zdx.label.brew.updatesView", { count: updatable.length }) },
-              ]} />
+            <WorkspaceMenu label={t("zdx.label.brew.viewMode")} items={[
+              ...(["all","formula","cask"] as const).map(kind => ({
+                id:kind,
+                label:t(kind === "all" ? "zdx.label.brew.installed" : "zdx.label.brew."+kind),
+                count:view.packages.filter(item => allowsKind(kind,item.kind)).length,
+                selected:!updatesView && filter === kind,
+                select:() => {setFilter(kind); setUpdatesView(false);}
+              })),
+              {
+                id:"updates", label:t("zdx.label.brew.updatable"), count:updatable.length,
+                selected:updatesView, select:() => setUpdatesView(true)
+              }
+            ]}>
             {updatesView ? <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
             <section aria-label={t("zdx.label.brew.updatable")} className="shrink-0">
               <Flex justify="space-between" align="center" gap={12} className="mb-2">
@@ -338,22 +346,10 @@ export default function BrewPage() {
             </div> : <section aria-label={t("zdx.label.brew.installed")} className="flex min-h-0 flex-1 flex-col gap-2">
               <Flex justify="space-between" align="center" gap={12} wrap className="shrink-0">
                 <Flex align="center" gap={8}>
-                  <Typography.Text style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{t("zdx.label.brew.installed")}</Typography.Text>
+                  <Typography.Text style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{t(filter === "all" ? "zdx.label.brew.installed" : "zdx.label.brew." + filter)}</Typography.Text>
                   <Typography.Text type="secondary">{installedCount}</Typography.Text>
                 </Flex>
                 <Flex gap={8} wrap>
-                  <Segmented
-                    aria-label={t("zdx.label.brew.installed")}
-                    value={filter}
-                    onChange={(value) => {
-                      if (value === "all" || value === "formula" || value === "cask") setFilter(value);
-                    }}
-                    options={[
-                      { value: "all", label: t("zdx.label.brew.all") },
-                      { value: "formula", label: t("zdx.label.brew.formula") },
-                      { value: "cask", label: t("zdx.label.brew.cask") },
-                    ]}
-                  />
                   <Input
                     allowClear
                     value={query}
@@ -365,7 +361,7 @@ export default function BrewPage() {
                       setSearchError("");
                       setQuery(event.target.value);
                     }}
-                    style={{ width: 280 }}
+                    style={{ width: 320, maxWidth: "100%" }}
                   />
                 </Flex>
               </Flex>
@@ -391,10 +387,11 @@ export default function BrewPage() {
                 />
               )}
             </section>}
-            <div className="shrink-0">
-              {checked && <div>{checked}</div>}
+            <div className="shrink-0 pt-2 text-xs" style={{borderTop:"1px solid var(--pixo-border)",color:"var(--pixo-muted)"}}>
+              {checked && <span className="mr-4">{checked}</span>}
               <Typography.Text type="secondary">{t("zdx.text.brew.localHint")}</Typography.Text>
             </div>
+            </WorkspaceMenu>
           </>
         )}
       </Flex>
@@ -463,12 +460,14 @@ function InstalledTable({
     const measure = () => {
       const header = node.querySelector(".ant-table-header");
       const headerHeight = header instanceof HTMLElement ? header.offsetHeight : 39;
-      const next = Math.max(120, node.clientHeight - headerHeight);
+      const next = Math.max(64, node.clientHeight - headerHeight - 2);
       setBodyHeight((current) => current === next ? current : next);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
+    const header = node.querySelector(".ant-table-header");
+    if (header) observer.observe(header);
     return () => observer.disconnect();
   }, []);
   return (
@@ -487,7 +486,7 @@ function InstalledTable({
         pagination={false}
         dataSource={rows}
         locale={{ emptyText }}
-        scroll={{ x: 860, y: bodyHeight }}
+        scroll={{ x: 640, y: bodyHeight }}
         expandable={{
           expandedRowKeys,
           indentSize: 16,
@@ -503,11 +502,17 @@ function InstalledTable({
             title: t("zdx.label.brew.name"),
             dataIndex: ["item", "displayName"],
             ellipsis: true,
-            render: (_, row) => row.item.displayName,
+            render: (_, row) => (
+              <span title={row.item.displayName}>
+                {row.item.displayName}
+                {row.item.pinned && <Tag className="ml-2">{t("zdx.label.brew.pinned")}</Tag>}
+                {!row.item.requested && <Tag className="ml-2">{t("zdx.label.brew.pulledIn")}</Tag>}
+              </span>
+            ),
           },
           {
             title: t("zdx.label.brew.version"),
-            width: 168,
+            width: 156,
             ellipsis: true,
             render: (_, row) => <Typography.Text type="secondary" className="tabular-nums">{versionText(row.item)}</Typography.Text>,
           },
@@ -517,24 +522,14 @@ function InstalledTable({
             render: (_, row) => <Tag className="m-0">{t(`zdx.label.brew.kind.${row.item.kind}`)}</Tag>,
           },
           {
-            title: t("zdx.label.brew.status"),
-            width: 148,
-            render: (_, row) => (
-              <span className="inline-flex flex-wrap gap-1">
-                {row.item.pinned && <Tag className="m-0">{t("zdx.label.brew.pinned")}</Tag>}
-                {!row.item.requested && <Tag className="m-0">{t("zdx.label.brew.pulledIn")}</Tag>}
-              </span>
-            ),
-          },
-          {
             title: t("zdx.label.brew.actions"),
-            width: 236,
+            width: 204,
             align: "right",
             onCell: () => ({ style: { whiteSpace: "nowrap" } }),
             render: (_, row) => {
               const busy = itemBusy(row.item.kind, row.item.name);
               return (
-                <div className="inline-flex items-center justify-end gap-2">
+                <div className="inline-flex flex-wrap items-center justify-end gap-2">
                   {row.item.appName && <Button size="small" onClick={() => onOpen(row.item)}>{t("zdx.label.brew.open")}</Button>}
                   <Button size="small" disabled={busy} onClick={() => onPin(row.item)}>{t(row.item.pinned ? "zdx.label.brew.unpin" : "zdx.label.brew.pin")}</Button>
                   <Button size="small" danger disabled={busy} onClick={() => onUninstall(row.item)}>{t("zdx.label.brew.uninstall")}</Button>

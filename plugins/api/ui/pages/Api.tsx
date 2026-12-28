@@ -32,7 +32,7 @@ import {
   toApiError,
   apiCollections,
 } from "@plugins/api/ui/api";
-import CollectionPane from "@plugins/api/ui/components/CollectionPane";
+import CollectionPane, {protocolItems} from "@plugins/api/ui/components/CollectionPane";
 import { NameDialog, SettingsDialog, VariableDialog } from "@plugins/api/ui/components/Dialogs";
 import { EnvironmentDialog } from "@plugins/api/ui/components/EnvironmentDialog";
 import RequestEditor from "@plugins/api/ui/components/RequestEditor";
@@ -79,6 +79,20 @@ export default function ApiPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const launched = useRef("");
+  const [sideBySide, setSideBySide] = useState(() => {
+    try { return localStorage.getItem("pixo-api-horizontal") === "true"; }
+    catch { return false; }
+  });
+  const editorArea = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const area = editorArea.current;
+    if (!area) return;
+    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= 800));
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [status?.enabled, Boolean(settings)]);
+  const horizontal = wide && sideBySide;
   const [initialWidth] = useState(() => {
     try { return Math.max(196, Math.min(420, Number(localStorage.getItem("pixo-api-sidebar")) || 256)); }
     catch { return 256; }
@@ -601,7 +615,7 @@ export default function ApiPage() {
 
   return (
     <Page
-      fill
+      fill padded={false}
       title={t("zdx.label.api.title")}
       extra={
         <Space>
@@ -765,10 +779,17 @@ export default function ApiPage() {
         />
         </Splitter.Panel>
         <Splitter.Panel min={440}>
-        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col pl-3">
+        <div ref={editorArea} className="flex h-full min-h-0 min-w-0 flex-1 flex-col px-4 pb-3 pt-2" style={{boxSizing:"border-box"}}>
           {openTabs.length > 0 && (
             <Tabs
               className="shrink-0"
+              tabBarExtraContent={wide && <Segmented size="small" aria-label={t("zdx.label.api.arrange")}
+                value={horizontal ? "beside" : "below"}
+                options={["below","beside"].map(value => ({value,label:t("zdx.label.api."+value)}))}
+                onChange={value => {
+                  setSideBySide(value === "beside");
+                  try { localStorage.setItem("pixo-api-horizontal",String(value === "beside")); } catch { /* Session only */ }
+                }} />}
               type="editable-card"
               hideAdd
               size="small"
@@ -815,8 +836,8 @@ export default function ApiPage() {
             />
           )}
         {draft && activeTab ? (
-        <Splitter orientation="vertical" className="min-h-0 min-w-0 flex-1">
-          <Splitter.Panel defaultSize="46%" min={220} collapsible>
+        <Splitter orientation={horizontal ? "horizontal" : "vertical"} className="min-h-0 min-w-0 flex-1">
+          <Splitter.Panel defaultSize={horizontal ? "54%" : "46%"} min={horizontal ? 420 : 220} collapsible>
               <RequestEditor
                 key={activeTab}
                 draft={draft}
@@ -862,7 +883,7 @@ export default function ApiPage() {
                 }))}
               />
           </Splitter.Panel>
-          <Splitter.Panel min={160} collapsible>
+          <Splitter.Panel min={horizontal ? 320 : 160} collapsible>
             <ResponsePane
               key={activeTab ?? "empty"}
               view={view}
@@ -908,7 +929,18 @@ export default function ApiPage() {
         </Splitter>
         ) : (
           <div className="flex min-h-0 flex-1 items-center justify-center">
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.api.pickRequest")} />
+            <div className="flex w-full max-w-[480px] flex-col gap-4 p-5">
+              <Typography.Title level={4} style={{margin:0}}>{t("zdx.label.api.newRequest")}</Typography.Title>
+              <div className="grid grid-cols-2 gap-2">
+                {protocolItems(t,protocol => openRequest(null,null,protocol)).map(choice =>
+                  <Button key={choice.key} onClick={choice.onClick} style={{height:52,justifyContent:"start"}}>{choice.label}</Button>
+                )}
+                <Button style={{height:52}} icon={<ImportOutlined />} onClick={() => {setCurlError(""); setCurlOpen(true);}}>
+                  {t("zdx.label.api.importCurl")}
+                </Button>
+              </div>
+              <Typography.Text type="secondary">{t("zdx.text.api.pickRequest")}</Typography.Text>
+            </div>
           </div>
         )}
         </div>

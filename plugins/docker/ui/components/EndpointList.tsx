@@ -1,3 +1,4 @@
+import WorkspaceMenu from "@/components/WorkspaceMenu";
 import type { TFunction } from "i18next";
 import type { DockerEndpoint, DockerKind } from "@plugins/docker/ui/types";
 
@@ -24,15 +25,23 @@ export default function EndpointList({
   const [list, setList] = useState(() => {
     try { return localStorage.getItem("pixo-docker-list") === "true"; } catch { return false; }
   });
+  const [kind,setKind] = useState<"all" | DockerKind>("all");
   const needle = query.trim().toLowerCase();
   const visible = endpoints.filter((endpoint) => {
+    if (kind !== "all" && endpoint.kind !== kind) return false;
     if (!needle) return true;
     const haystack = [endpoint.name, endpoint.host, endpoint.socketPath, endpoint.remoteSocket].filter(Boolean).join(" ").toLowerCase();
     return haystack.includes(needle);
   });
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
+    <WorkspaceMenu label={t("zdx.label.docker.backToEndpoints")} items={
+      (["all","local","ssh"] as const).map(id => ({
+        id, label:id === "all" ? t("zdx.label.docker.backToEndpoints") : kindLabel(t,id),
+        count:endpoints.filter(item => id === "all" || item.kind === id).length,
+        selected:kind === id, select:() => setKind(id)
+      }))
+    }>
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
         <Input
           allowClear
@@ -69,6 +78,7 @@ export default function EndpointList({
           {visible.map((endpoint) => (
             <EndpointCard
               key={endpoint.id}
+              list={list}
               endpoint={endpoint}
               token={token}
               t={t}
@@ -79,13 +89,14 @@ export default function EndpointList({
           ))}
         </div>
       </div>
-    </div>
+    </WorkspaceMenu>
   );
 }
 
 const cardGrid = { gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 268px), 1fr))" };
 
 function EndpointCard({
+  list,
   endpoint,
   token,
   t,
@@ -93,6 +104,7 @@ function EndpointCard({
   onEdit,
   onDelete,
 }: {
+  list:boolean;
   endpoint: DockerEndpoint;
   token: { colorBgContainer: string; colorBorderSecondary: string; colorText: string; colorTextSecondary: string; colorTextTertiary: string; colorFillQuaternary: string; borderRadius: number; borderRadiusLG: number };
   t: TFunction;
@@ -108,8 +120,8 @@ function EndpointCard({
       role="button"
       tabIndex={0}
       aria-label={endpoint.name}
-      className="pixo-home-card relative flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left focus-visible:ring-2"
-      style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG }}
+      className={list ? "relative flex cursor-pointer items-center gap-3 px-3 py-3 text-left" : "pixo-home-card relative flex cursor-pointer flex-col items-start gap-3 p-4 text-left"}
+      style={{ background: hot ? token.colorFillQuaternary : token.colorBgContainer, border: list ? undefined : "1px solid "+token.colorBorderSecondary, borderBottom:"1px solid "+token.colorBorderSecondary, borderRadius: list ? 0 : token.borderRadiusLG }}
       onClick={() => onConnect(endpoint)}
       onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
@@ -123,15 +135,15 @@ function EndpointCard({
         if (!(next instanceof Node) || !event.currentTarget.contains(next)) setHot(false);
       }}
     >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center text-base" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}>
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center text-base" style={{ borderRadius: token.borderRadius, background: endpoint.kind === "local" ? "#2694f01a" : "#18ad901a", color: endpoint.kind === "local" ? "#328ddd" : "#1aa38d" }}>
         <CloudServerOutlined />
       </div>
-      <div className="min-w-0 flex-1 pr-12">
+      <div className={list ? "min-w-0 flex-1 pr-14" : "w-full min-w-0"}>
         <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{endpoint.name}</div>
-        <div className="truncate text-xs leading-4" style={{ color: token.colorTextTertiary }}>{subtitle}</div>
+        <div className="truncate text-xs leading-4" style={{ color: token.colorTextSecondary }}>{subtitle}</div>
       </div>
       <div
-        className="absolute inset-y-0 right-0 flex items-center pr-1.5"
+        className={list ? "absolute inset-y-0 right-0 flex items-center pr-1.5" : "absolute right-3 top-4 flex items-center"}
         style={{ opacity: hot ? 1 : 0.65 }}
         onClick={(event) => event.stopPropagation()}
       >

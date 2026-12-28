@@ -136,9 +136,10 @@ export async function sshTransferStart(
   progress: Channel<SshTransferEvent>,
   direction: "upload" | "download" = "upload",
   remotePaths?: string[],
+  target?: string,
 ) {
   const progressId = await openJson(progress);
-  return call<number>("ssh.transfer_start", { sessionId, token, progress: progressId, direction, remotePaths });
+  return call<number>("ssh.transfer_start", { sessionId, token, progress: progressId, direction, remotePaths, target });
 }
 
 export const sshTransferDecide = (taskId: number, policy: "overwrite" | "rename" | "skip", applyAll: boolean) =>
@@ -178,3 +179,9 @@ export type HostImportReport = {
 export const sshExportHosts = (title: string) => call<boolean>("ssh.export_hosts", { title });
 
 export const sshImportHosts = (title: string) => call<HostImportReport | null>("ssh.import_hosts", { title });
+
+export const sshProbe = (host: string, port: number) => call<boolean>("ssh.probe", {host,port});
+export const localList = (token: string, parts: string[]) =>
+  call<{name:string; dir:boolean}[]>("ssh.local_list", {token,parts});
+export const localGrant = (token: string, parts: string[], names: string[]) =>
+  call<SshUploadPick>("ssh.local_grant", {token,parts,names});

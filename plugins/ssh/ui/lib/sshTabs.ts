@@ -25,3 +25,16 @@ export function focusExistingSession(
   if (!existing) return null;
   return { key: existing.key, reconnect: existing.phase === "closed" || existing.phase === "idle" };
 }
+
+export function moveSession<T extends {key:string}>(tabs:T[], from:string, to:string) {
+  const start = tabs.findIndex(tab => tab.key === from);
+  const end = tabs.findIndex(tab => tab.key === to);
+  if (start < 0 || end < 0 || start === end) return tabs;
+  const next = tabs.slice();
+  next.splice(end, 0, ...next.splice(start, 1));
+  return next;
+}
+
+export function paneSize(value:number) {
+  return Math.max(20, Math.min(80, value));
+}

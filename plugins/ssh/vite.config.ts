@@ -70,6 +70,7 @@ export default defineConfig({
             "FontColorsOutlined",
             "ImportOutlined",
             "KeyOutlined",
+            "FolderOutlined",
             "PlusOutlined",
             "ReloadOutlined",
             "SearchOutlined",

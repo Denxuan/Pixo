@@ -31,6 +31,7 @@ type PluginRow = {
   category: string;
   icon: string;
   installed: boolean;
+  workspace?: boolean;
   ready: boolean;
   route: string;
 };
@@ -483,11 +484,11 @@ function PluginCatalogCard({
             {controls?.(item)}
             {canOpen && <Button onClick={() => onOpen?.(item.route)}>{t("zdx.label.plugin.open")}</Button>}
             {update && <Button type="primary" disabled={Boolean(download) || removing} onClick={() => onUpdate(item)}>{t("zdx.label.plugin.update")}</Button>}
-            <Dropdown trigger={["click"]} menu={{ items: [
+            {!item.workspace && <Dropdown trigger={["click"]} menu={{ items: [
               { key: "remove", danger: true, label: t("zdx.label.plugin.remove"), onClick: () => onRemove(item.id, item.name) },
             ] }}>
               <Button type="text" aria-label={t("zdx.label.nav.moreActions")} icon={<EllipsisOutlined />} disabled={Boolean(download) || removing} loading={removing} />
-            </Dropdown>
+            </Dropdown>}
           </>
         ) : (
           <Button type="primary" disabled={!desktop || Boolean(download)} onClick={() => onInstall?.(item.id)}>{t("zdx.label.plugin.install")}</Button>

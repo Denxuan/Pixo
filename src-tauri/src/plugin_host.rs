@@ -182,6 +182,7 @@ pub struct InstalledView {
     pub ui_path: String,
     pub ready: bool,
     pub search_command: String,
+    pub workspace: bool,
 }
 
 pub struct PluginHost {
@@ -490,7 +491,7 @@ pub async fn plugin_install(
     id: String,
     language: String,
 ) -> Result<InstalledView, String> {
-    if !valid_id(&id) {
+    if !valid_id(&id) || workspace::contains(&app, &id) {
         return Err("invalid_input".into());
     }
     let _claim = claim_install(&id)?;
@@ -677,17 +678,21 @@ fn stage_plugin(
     {
         return Err("invalid_archive".into());
     }
+    package_record(package, entry.order, entry.sha256.clone())
+}
+
+fn package_record(package: PackageManifest, order: u32, sha256: String) -> Result<InstalledRecord, String> {
     let record = InstalledRecord {
-        id: entry.id.clone(),
-        version: entry.version.clone(),
-        order: entry.order,
+        id: package.name,
+        version: package.version,
+        order,
         name_zh: package.display_zh,
         name_en: package.display_en,
         description_zh: package.description_zh,
         description_en: package.description_en,
         permissions: package.permissions,
         process: package.process,
-        sha256: entry.sha256.clone(),
+        sha256,
         ready: false,
         route: package.route,
         nav_group: package.group,
@@ -848,7 +853,7 @@ fn reactivate(app: &AppHandle, root: &Path, record: &InstalledRecord) {
 
 #[tauri::command]
 pub async fn plugin_remove(app: AppHandle, id: String) -> Result<(), String> {
-    if !valid_id(&id) {
+    if !valid_id(&id) || workspace::contains(&app, &id) {
         return Err("invalid_input".into());
     }
     tauri::async_runtime::spawn_blocking(move || remove_plugin(&app, &id))
@@ -915,13 +920,18 @@ fn remove_plugin_data(root: &Path, id: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn plugin_updates(app: AppHandle, language: String) -> Result<Vec<PluginUpdate>, String> {
-    let catalog = catalog_for(language).await?;
     let records = tauri::async_runtime::spawn_blocking(move || {
         let root = plugins_root(&app)?;
-        read_records(&root)
+        let mut records = read_records(&root)?;
+        records.retain(|record| !workspace::contains(&app, &record.id));
+        Ok::<_, String>(records)
     })
     .await
     .map_err(|_| "storage".to_string())??;
+    if records.is_empty() {
+        return Ok(Vec::new());
+    }
+    let catalog = catalog_for(language).await?;
     let installed: Vec<(String, String)> = records
         .into_iter()
         .map(|record| (record.id, record.version))
@@ -948,10 +958,17 @@ pub async fn plugin_installed(
 ) -> Result<Vec<InstalledView>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = plugins_root(&app)?;
-        let records = read_records(&root)?;
+        let records = workspace::records(&app, &root)?;
         Ok(records
             .iter()
-            .map(|record| view_record(&root, record, &language, record.ready))
+            .map(|record| {
+                let mut view = view_record(&root, record, &language, record.ready);
+                if workspace::contains(&app, &record.id) {
+                    view.workspace = true;
+                    view.ui_path = workspace_ui(&record.id).unwrap_or_default().to_string_lossy().into_owned();
+                }
+                view
+            })
             .collect())
     })
     .await
@@ -1017,17 +1034,24 @@ pub async fn plugin_ui(app: AppHandle, id: String) -> Result<Option<String>, Str
         .map_err(|_| "storage".to_string())?
 }
 
+mod workspace;
+
 pub fn load_installed(app: &AppHandle) {
     let Ok(root) = plugins_root(app) else {
         return;
     };
+    ensure_host(app);
+    workspace::load(app, &root);
     let Ok(records) = read_records(&root) else {
         return;
     };
-    ensure_host(app);
     let mut changed = false;
     let mut next = Vec::new();
     for mut record in records {
+        if workspace::contains(app, &record.id) {
+            next.push(record);
+            continue;
+        }
         recover_parked(&root, &record);
         let matched = archive_matches(&root, &record);
         let ready = matched
@@ -1217,7 +1241,7 @@ fn plugin_order(app: &AppHandle) -> Vec<(String, u32)> {
     app.path()
         .app_data_dir()
         .ok()
-        .and_then(|dir| read_records(&dir.join("plugins")).ok())
+        .and_then(|dir| workspace::records(app, &dir.join("plugins")).ok())
         .map(|records| {
             records
                 .into_iter()
@@ -1343,6 +1367,17 @@ fn ensure_host(app: &AppHandle) {
 fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Result<(), String> {
     let manifest = read_manifest(dir)?;
     let package = read_package(&manifest, std::env::consts::OS)?;
+    activate_package(app, dir, dir, id, permissions, package)
+}
+
+fn activate_package(
+    app: &AppHandle,
+    dir: &Path,
+    library_dir: &Path,
+    id: &str,
+    permissions: &[String],
+    package: PackageManifest,
+) -> Result<(), String> {
     if package.name != id
         || package
             .permissions
@@ -1359,7 +1394,7 @@ fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Re
     let root = dir.parent().ok_or_else(|| "load".to_string())?;
     // The installed file stays put so an update can replace it. The running image is a private copy:
     // macOS keeps a library mapped after dlclose, and a second start of that same image fails.
-    let (library, load_path) = open_plugin_library(root, id, &dir.join(&package.main))?;
+    let (library, load_path) = open_plugin_library(root, id, &library_dir.join(&package.main))?;
     let (start, call, free, stop) = match unsafe { plugin_symbols(&library) } {
         Ok(symbols) => symbols,
         Err(error) => {
@@ -1601,7 +1636,7 @@ fn unload(app: &AppHandle, id: &str) {
 }
 
 fn workspace_ui(id: &str) -> Option<std::path::PathBuf> {
-    if !cfg!(debug_assertions) || !valid_id(id) {
+    if !workspace::enabled() || !valid_id(id) {
         return None;
     }
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1618,9 +1653,8 @@ fn workspace_ui(id: &str) -> Option<std::path::PathBuf> {
 }
 
 fn read_ui(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
-    if let Some(path) = workspace_ui(id) {
-        // A debug build opens the UI compiled in this repo. The installed
-        // archive can still be an older package whose page unmounts the window.
+    if workspace::contains(app, id) {
+        let path = workspace_ui(id).ok_or_else(|| "storage".to_string())?;
         let text = fs::read_to_string(path).map_err(|_| "storage".to_string())?;
         if text.len() > MAX_BYTES {
             return Err("invalid_archive".into());
@@ -2548,6 +2582,7 @@ fn view_record(
             .into_owned(),
         ready,
         search_command: view_search(root, record),
+        workspace: false,
     }
 }
 
@@ -2616,7 +2651,7 @@ fn presented(root: &Path, record: &InstalledRecord, zh: bool) -> (String, String
 }
 
 fn workspace_manifest(id: &str) -> Option<serde_json::Value> {
-    if !cfg!(debug_assertions) || !valid_id(id) {
+    if !workspace::enabled() || !valid_id(id) {
         return None;
     }
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -3368,7 +3403,7 @@ mod tests {
         assert!(super::workspace_manifest_icon("../ssh").is_none());
         assert!(super::workspace_manifest_icon("ssh/../../ssh").is_none());
         assert!(super::workspace_manifest_icon("SSH").is_none());
-        if cfg!(debug_assertions) {
+        if super::workspace::enabled() {
             assert_eq!(
                 super::workspace_manifest_icon("ssh").as_deref(),
                 Some("CloudServerOutlined")

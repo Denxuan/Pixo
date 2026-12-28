@@ -2,6 +2,7 @@
   "zdx": {
     "label": {
       "devtools": {
+        "groups": {"generate": "Time & generators", "convert": "Text & formats", "security": "Cryptography"},
         "searchTools": "Search developer tools",
         "recentTools": "Recently used",
         "title": "Developer tools",

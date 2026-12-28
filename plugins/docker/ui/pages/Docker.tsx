@@ -345,7 +345,7 @@ export default function DockerPage() {
 
   return (
     <Page fill padded={false} title={t("zdx.label.docker.title")}>
-    <div className="flex h-full min-h-0 w-full flex-1 flex-col px-5 pb-4 pt-4">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col">
       <div className="flex min-h-0 w-full flex-1 flex-col">
         {openId === null ? (
           <EndpointList

@@ -57,7 +57,7 @@ export default function CollectionPane({
   const { token } = antdTheme.useToken();
   const needle = filter.trim().toLowerCase();
   return (
-    <div className="flex h-full min-w-0 flex-col gap-2 overflow-hidden pr-3" style={{ borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
+    <div className="flex h-full min-w-0 flex-col gap-3 overflow-hidden p-3" style={{ boxSizing:"border-box",background:token.colorFillQuaternary,borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
       <Flex gap={8}>
         <Input allowClear aria-label={t("zdx.label.api.filter")} placeholder={t("zdx.placeholder.api.filter")} value={filter} onChange={(event) => onFilter(event.target.value)} />
         <Dropdown
@@ -322,7 +322,7 @@ function FolderBranch({
   );
 }
 
-function protocolItems(t: (key: string) => string, onCreate: (protocol: RequestProtocol) => void) {
+export function protocolItems(t: (key: string) => string, onCreate: (protocol: RequestProtocol) => void) {
   return [
     { key: "http", label: <ProtocolChoice color="#eb2f96" mark="HTTP" label={t("zdx.label.api.protocolHttp")} />, onClick: () => onCreate("http") },
     { key: "sse", label: <ProtocolChoice color="#1677ff" mark="SSE" label={t("zdx.label.api.protocolSse")} />, onClick: () => onCreate("sse") },

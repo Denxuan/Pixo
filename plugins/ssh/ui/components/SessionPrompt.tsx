@@ -58,7 +58,7 @@ export default function SessionPrompt({
 
   return (
     <>
-      <Modal
+      <Modal centered width={460} mask={{closable:false}}
         title={t("zdx.text.ssh.hostkeyTitle", { name: decision?.hostName ?? "" })}
         open={hostkey !== null}
         okText={hostkey?.status === "unknown" ? t("zdx.label.ssh.trust") : t("zdx.label.ssh.confirm")}
@@ -85,14 +85,14 @@ export default function SessionPrompt({
           <Flex vertical gap={8}>
             <div>{hostkey.status === "unknown" ? t("zdx.text.ssh.hostkeyUnknown") : hostkey.revoked ? t("zdx.text.ssh.hostkeyRevoked") : t("zdx.text.ssh.hostkeyChanged")}</div>
             <Typography.Text code>{hostkey.algorithm}</Typography.Text>
-            <Typography.Text code>{hostkey.fingerprint}</Typography.Text>
+            <Typography.Text copyable className="break-all font-mono" code>{hostkey.fingerprint}</Typography.Text>
             {hostkey.previous && hostkey.previous !== hostkey.fingerprint && <Typography.Text code>{hostkey.previous}</Typography.Text>}
             {hostkey.source === "user" && <div>{t("zdx.text.ssh.hostkeyUserFile")}</div>}
             {error && <Alert type="error" showIcon message={error} />}
           </Flex>
         )}
       </Modal>
-      <Modal
+      <Modal centered width={460} mask={{closable:false}}
         title={promptHeading(t, prompt, decision?.hostName)}
         open={prompt !== null}
         okText={t("zdx.label.ssh.confirm")}

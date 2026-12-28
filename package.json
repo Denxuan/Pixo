@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:desktop": "node scripts/build-plugins.mjs --native && vite",
     "build": "tsc && vite build",
     "build:plugins": "node scripts/build-plugins.mjs",
     "preview": "vite preview",

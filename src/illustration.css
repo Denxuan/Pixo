@@ -269,3 +269,70 @@ html[data-material="mica"] .pixo-sider-fill {
   color: var(--pixo-muted);
   opacity: 1;
 }
+
+.pixo-workspace, .pixo-workspace-content {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.pixo-workspace-content {
+  flex-direction: column;
+  overflow: auto;
+  padding: 16px 20px;
+  gap: 12px;
+}
+.pixo-workspace-menu {
+  width: clamp(160px, 19vw, 216px);
+  flex: none;
+  overflow: auto;
+  padding: 14px 8px;
+  box-sizing: border-box;
+  background: var(--pixo-sider);
+  border-inline-end: 1px solid var(--pixo-border);
+}
+.pixo-workspace-menu select { display: none; }
+.pixo-workspace-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 9px;
+  margin-bottom: 3px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.pixo-workspace-menu button:hover { background: var(--pixo-hover); }
+.pixo-workspace-menu button[aria-pressed=true] {
+  color: var(--pixo-primary);
+  background: color-mix(in srgb, var(--pixo-primary) 12%, transparent);
+  font-weight: 600;
+}
+.pixo-workspace-menu small { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+@media (max-width: 820px) {
+  .pixo-workspace { flex-direction: column; }
+  .pixo-workspace-menu {
+    display: flex;
+    width: 100%;
+    padding: 6px 10px;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--pixo-border);
+  }
+  .pixo-workspace-menu button { display: none; }
+  .pixo-workspace-menu select {
+    display: block;
+    width: 100%;
+    padding: 6px;
+    font: inherit;
+    border: 0;
+    color: var(--pixo-ink);
+    background: var(--pixo-sider);
+  }
+  .pixo-workspace-content { padding: 12px; }
+}

@@ -22,6 +22,8 @@ type SshAppearanceState = {
   fontId: SshFontId;
   customFont: string;
   fontSize: number;
+  padding: number;
+  setPadding: (value:number) => void;
   lineHeight: number;
   letterSpacing: number;
   cursorStyle: SshCursorStyle;
@@ -53,6 +55,7 @@ const initial = {
   fontId: "system" as SshFontId,
   customFont: "",
   fontSize: 14,
+  padding: 12,
   lineHeight: 1,
   letterSpacing: 0,
   cursorStyle: "block" as SshCursorStyle,
@@ -72,6 +75,7 @@ export const useSshAppearanceStore = create<SshAppearanceState>()(persist((set) 
   setFontId: (fontId) => set({ fontId }),
   setCustomFont: (customFont) => set({ customFont: customFont.slice(0, 64) }),
   setFontSize: (fontSize) => set({ fontSize: clampFontSize(fontSize) }),
+  setPadding: value => set({padding:Math.max(0, Math.min(32, Math.round(value || 0)))}),
   setLineHeight: (lineHeight) => set({ lineHeight: clampLineHeight(lineHeight) }),
   setLetterSpacing: (letterSpacing) => set({ letterSpacing: clampLetterSpacing(letterSpacing) }),
   setCursorStyle: (cursorStyle) => set({ cursorStyle }),

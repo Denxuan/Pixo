@@ -121,6 +121,9 @@ export default function TerminalAppearance({ open, onClose }: { open: boolean; o
           <SettingRow label={t("zdx.label.ssh.fontSize")}>
             <InputNumber aria-label={t("zdx.label.ssh.fontSize")} min={11} max={24} value={appearance.fontSize} onChange={(value) => appearance.setFontSize(Number(value))} />
           </SettingRow>
+          <SettingRow label={t("zdx.label.ssh.padding")}>
+            <InputNumber aria-label={t("zdx.label.ssh.padding")} min={0} max={32} step={2} value={appearance.padding} onChange={value => appearance.setPadding(Number(value))} />
+          </SettingRow>
           <SettingRow label={t("zdx.label.ssh.lineHeight")}>
             <InputNumber aria-label={t("zdx.label.ssh.lineHeight")} min={1} max={2} step={0.1} value={appearance.lineHeight} onChange={(value) => appearance.setLineHeight(Number(value))} />
           </SettingRow>

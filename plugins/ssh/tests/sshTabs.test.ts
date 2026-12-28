@@ -1,5 +1,5 @@
 import { pushRecent } from "@/utils/sshSessions";
-import { focusExistingSession, sshEndpoint, tabsAfterClose } from "@/utils/sshTabs";
+import { moveSession, paneSize, focusExistingSession, sshEndpoint, tabsAfterClose } from "@/utils/sshTabs";
 import { expect, test } from "vitest";
 
 const tabs = [{ key: "a" }, { key: "b" }, { key: "c" }];
@@ -59,4 +59,13 @@ test("a connection string omits port 22 and brackets an ipv6 address", () => {
   expect(sshEndpoint({ username: "root", host: "10.0.0.8", port: 2222 })).toBe("root@10.0.0.8:2222");
   expect(sshEndpoint({ username: "root", host: "2001:db8::1", port: 22 })).toBe("root@[2001:db8::1]");
   expect(sshEndpoint({ username: "root", host: "[2001:db8::1]", port: 2222 })).toBe("root@[2001:db8::1]:2222");
+});
+
+test("reordering keeps session identity and ignores stale drags", () => {
+  const next = moveSession(tabs,"a","c");
+  expect(next.map(tab=>tab.key)).toEqual(["b","c","a"]);
+  expect(next[2]).toBe(tabs[0]);
+  expect(moveSession(tabs,"missing","b")).toBe(tabs);
+  expect(paneSize(-4)).toBe(20);
+  expect(paneSize(99)).toBe(80);
 });

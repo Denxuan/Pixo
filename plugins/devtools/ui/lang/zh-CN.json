@@ -2,6 +2,7 @@
   "zdx": {
     "label": {
       "devtools": {
+        "groups": {"generate": "时间与生成", "convert": "文本与格式", "security": "加密与摘要"},
         "searchTools": "搜索开发工具",
         "recentTools": "最近使用",
         "title": "开发者工具",

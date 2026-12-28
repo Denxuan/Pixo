@@ -183,6 +183,7 @@ mod abi_tests {
 
     #[test]
     fn tray_menu_lists_hosts_from_the_host_and_opens_one() {
+        let _guard = crate::state::TEST_STATE.lock().unwrap();
         assert_eq!(unsafe { super::pixo_plugin_start(std::ptr::null()) }, 1);
         let fns = HostFns {
             size: std::mem::size_of::<HostFns>(),

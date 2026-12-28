@@ -109,9 +109,9 @@ export default function ResponsePane({
   ];
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-2">
-        <div role="tablist" className="flex shrink-0 items-center gap-3 overflow-x-auto pt-1">
+        <div role="tablist" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 pt-1">
           {tabs.map((item) => {
             const selected = tab === item.key;
             return (
@@ -749,28 +749,14 @@ function ConsoleView({ view, redirects }: { view: ResponseView; redirects?: numb
 function Assertions({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
-  if (open) {
-    return (
-      <div className="flex w-64 shrink-0 flex-col gap-2 p-3" style={{ borderInlineStart: `1px solid ${token.colorBorderSecondary}` }}>
-        <Flex align="center" justify="space-between">
-          <Typography.Text strong>{t("zdx.label.api.assertions")}</Typography.Text>
-          <Button size="small" type="text" aria-label={t("zdx.label.api.assertions")} onClick={onToggle}>{"»"}</Button>
-        </Flex>
-        <Typography.Text type="secondary">{t("zdx.text.api.noAssertions")}</Typography.Text>
-      </div>
-    );
-  }
   return (
-    <button
-      type="button"
-      aria-expanded={false}
-      aria-label={t("zdx.label.api.assertions")}
-      className="flex shrink-0 cursor-pointer items-center justify-center bg-transparent px-1"
-      style={{ border: "none", borderInlineStart: `1px solid ${token.colorBorderSecondary}`, writingMode: "vertical-rl" }}
-      onClick={onToggle}
-    >
-      {`« ${t("zdx.label.api.assertions")}`}
-    </button>
+    <div className="shrink-0 px-2 py-1" style={{ borderTop: "1px solid " + token.colorBorderSecondary }}>
+      <Button size="small" type="text" aria-expanded={open} onClick={onToggle}>
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+        {t("zdx.label.api.assertions")}
+      </Button>
+      {open && <Typography.Text type="secondary">{t("zdx.text.api.noAssertions")}</Typography.Text>}
+    </div>
   );
 }
 

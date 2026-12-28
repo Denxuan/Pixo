@@ -1,3 +1,4 @@
+import WorkspaceMenu from "@/components/WorkspaceMenu";
 import { ArrowLeftOutlined, PoweroffOutlined } from "@ant-design/icons";
 import { listen } from "@tauri-apps/api/event";
 
@@ -17,7 +18,7 @@ import ToolCards from "@plugins/devtools/ui/components/ToolCards";
 import UuidTool from "@plugins/devtools/ui/components/UuidTool";
 import { devtoolsErrorText } from "@plugins/devtools/ui/message";
 import { confirmToolChange } from "@plugins/devtools/ui/toggle";
-import { TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
+import { toolGroups, TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
 import { useLocation } from "react-router";
 import Page from "@/components/Page";
 import ToolState from "@/components/ToolState";
@@ -41,6 +42,7 @@ export default function DevtoolsPage() {
   const { t } = useTranslation();
   const location = useLocation();
   const [status, setStatus] = useState<DevtoolsStatus | null>(null);
+  const [category, setCategory] = useState("all");
   const [tool, setTool] = useState<ToolId | null>(null);
   const [openedTools, setOpenedTools] = useState<ToolId[]>([]);
   const [error, setError] = useState("");
@@ -98,9 +100,20 @@ export default function DevtoolsPage() {
   const Pane = current ? PANES[current.id] : null;
 
   return (
-    <Page fill title={title} description={description} extra={extra}>
+    <Page fill padded={false} title={title} description={description} extra={extra}>
       {error && status ? <Alert type="error" showIcon message={error} /> : null}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <WorkspaceMenu label={t("zdx.label.devtools.switch")} items={!status?.enabled ? [] : [
+        {
+          id:"home", label:t("zdx.label.devtools.back"), icon:tool ? <ArrowLeftOutlined /> : undefined,
+          selected:!tool && category === "all", select:() => {setTool(null); setCategory("all");}
+        },
+        ...(tool ? TOOLS.map(entry => ({
+          id:entry.id, label:t(entry.labelKey), icon:<entry.icon />, selected:tool === entry.id, select:() => setTool(entry.id)
+        })) : toolGroups.map(group => ({
+          id:group.id, label:t("zdx.label.devtools.groups."+group.id), count:group.tools.length,
+          selected:category === group.id, select:() => setCategory(group.id)
+        })))
+      ]}>
         {!status && !error && <ToolState loading description={t("zdx.text.devtools.opening")} />}
         {!status && error ? <Alert type="error" showIcon message={error} /> : null}
         {status && !status.enabled && (
@@ -111,28 +124,20 @@ export default function DevtoolsPage() {
         )}
         {status?.enabled && !Pane && (
           <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-3">
-            {openedTools.length > 0 && <div className="flex flex-wrap items-center gap-2">
+            {category === "all" && openedTools.length > 0 && <div className="flex flex-wrap items-center gap-2">
               <Typography.Text type="secondary">{t("zdx.label.devtools.recentTools")}</Typography.Text>
               {openedTools.slice(0, 5).map(id => {
                 const entry = TOOLS.find(item => item.id === id);
                 return entry && <Button size="small" key={id} onClick={() => setTool(id)}>{t(entry.labelKey)}</Button>;
               })}
             </div>}
-            <ToolCards onOpen={setTool} />
+            <ToolCards category={category} onOpen={setTool} />
           </div>
         )}
         {status?.enabled && openedTools.length > 0 ? (
           <div className={Pane ? "flex flex-col gap-3" : "hidden"} hidden={!Pane} inert={!Pane || undefined} aria-hidden={!Pane}>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setTool(null)}>{t("zdx.label.devtools.back")}</Button>
-              <Select
-                aria-label={t("zdx.label.devtools.switch")}
-                showSearch={{ optionFilterProp: "label" }}
-                value={tool ?? undefined}
-                style={{ minWidth: 200 }}
-                options={TOOLS.map((item) => ({ value: item.id, label: t(item.labelKey) }))}
-                onChange={(value: ToolId) => setTool(value)}
-              />
+            <div className="flex flex-wrap items-center gap-2 pb-3" style={{borderBottom:"1px solid var(--pixo-border)"}}>
+              <Typography.Text type="secondary">{description}</Typography.Text>
             </div>
             {openedTools.map((id) => {
               const ToolPane = PANES[id];
@@ -145,7 +150,7 @@ export default function DevtoolsPage() {
             })}
           </div>
         ) : null}
-      </div>
+      </WorkspaceMenu>
     </Page>
   );
 }

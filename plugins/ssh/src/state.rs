@@ -30,6 +30,9 @@ pub fn with_state<T>(job: impl FnOnce(&SshState) -> Result<T, SshError>) -> Resu
 }
 
 #[cfg(test)]
+pub(crate) static TEST_STATE: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -39,6 +42,7 @@ mod tests {
 
     #[test]
     fn one_call_does_not_block_the_next() {
+        let _guard = super::TEST_STATE.lock().unwrap();
         let dir = std::env::temp_dir().join(format!("pixo-ssh-lock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         install(crate::engine::initialize(dir.clone()).expect("ssh state"));

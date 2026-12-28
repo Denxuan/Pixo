@@ -1,6 +1,8 @@
 import type { TFunction } from "i18next";
 import type { DragEvent } from "react";
 
+import { readRecentHosts } from "@/utils/sshSessions";
+import { sshEndpoint } from "@/utils/sshTabs";
 import type { SshHost } from "@/types/ssh";
 
 export default function HostList({
@@ -14,6 +16,7 @@ export default function HostList({
   onImport,
   onSettings,
   onReorder,
+  onResume,
   openIds = [],
 }: {
   hosts: SshHost[];
@@ -26,22 +29,38 @@ export default function HostList({
   onImport: () => void;
   onSettings: () => void;
   onReorder: (ids: number[]) => void;
+  onResume?: () => void;
   openIds?: number[];
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const [dragId, setDragId] = useState<number | null>(null);
-  const [list, setList] = useState(() => {
-    try { return localStorage.getItem("pixo-ssh-list") === "true"; } catch { return false; }
+  const [mode, setMode] = useState(() => {
+    try {
+      const value = localStorage.getItem("pixo-ssh-list");
+      return value === "false" ? "cards" : value === "tree" ? "tree" : "rows";
+    } catch { return "rows"; }
   });
+  const list = mode !== "cards";
+  const [filter, setFilter] = useState("allHosts");
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [sidebar, setSidebar] = useState(true);
+  const recent = readRecentHosts();
+  const groupsByName = [...new Set(hosts.map(host => host.groupName || ""))].sort();
+  const filters = ["allHosts", "recentHosts", "liveHosts", ...groupsByName.map(name => "/" + name)];
+  const scope = filters.includes(filter) ? filter : "allHosts";
   const needle = query.trim().toLocaleLowerCase();
   const visible = hosts.filter((host) => {
+    if (scope === "liveHosts" && !openIds.includes(host.id)) return false;
+    if (scope === "recentHosts" && !recent.includes(host.id)) return false;
+    if (scope.startsWith("/") && scope.slice(1) !== (host.groupName || "")) return false;
     if (!needle) return true;
     return [host.name, host.groupName ?? "", host.host, host.username, host.note ?? ""].some((value) => value.toLocaleLowerCase().includes(needle));
   });
+  if (scope === "recentHosts") visible.sort((a,b) => recent.indexOf(a.id) - recent.indexOf(b.id));
   const groups = new Map<string, SshHost[]>();
   for (const host of visible) {
-    const key = host.groupName ?? "";
+    const key = scope === "recentHosts" ? "" : host.groupName ?? "";
     const list = groups.get(key) ?? [];
     list.push(host);
     groups.set(key, list);
@@ -49,22 +68,37 @@ export default function HostList({
   const sections = [...groups.entries()].sort((left, right) => left[0].localeCompare(right[0]));
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 w-full min-w-0 flex-1">
+      {sidebar && <aside className="w-[19%] max-w-52 shrink-0 overflow-auto px-2 py-4" style={{ background: token.colorFillQuaternary, borderRight: "1px solid " + token.colorBorderSecondary }}>
+        {filters.map((key, index) => (
+          <div key={key}>
+            {index === 3 && <div className="mb-2 mt-6 px-3 text-xs" style={{color: token.colorTextSecondary}}>{t("zdx.label.ssh.group")}</div>}
+            <Button block type="text" aria-pressed={scope === key} onClick={() => setFilter(key)}
+              style={{ justifyContent: "start", marginBottom: 3, background: scope === key ? token.colorPrimaryBg : undefined, color: scope === key ? token.colorPrimary : undefined }}
+              icon={index === 0 ? <CloudServerOutlined /> : index === 1 ? <ReloadOutlined /> : index === 2 ? <DesktopOutlined /> : <FolderOutlined />}>
+              <span className="truncate">{key.startsWith("/") ? key.slice(1) || t("zdx.text.ssh.ungrouped") : t("zdx.label.ssh." + key)}</span>
+            </Button>
+          </div>
+        ))}
+      </aside>}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-3 pt-4">
+        <Button type="text" aria-label={t("zdx.label.ssh.showGroups")} aria-pressed={sidebar} icon={<FolderOutlined />} onClick={() => setSidebar(!sidebar)} />
+        {onResume && <Button onClick={onResume}>{t("zdx.label.ssh.activeTabs")}</Button>}
         <Input
           allowClear
-          className="min-w-48 max-w-sm flex-1"
+          className="min-w-36 max-w-sm flex-1"
           aria-label={t("zdx.label.ssh.search")}
           placeholder={t("zdx.placeholder.ssh.search")}
           prefix={<SearchOutlined />}
           value={query}
           onChange={(event) => onQuery(event.target.value)}
         />
-        <Segmented aria-label={t("zdx.label.ssh.viewMode")} value={list ? "rows" : "cards"}
-          options={["cards", "rows"].map(value => ({ value, label: t("zdx.label.ssh." + value) }))}
+        <Segmented aria-label={t("zdx.label.ssh.viewMode")} value={mode}
+          options={["rows", "cards", "tree"].map(value => ({ value, label: t("zdx.label.ssh." + value) }))}
           onChange={value => {
-            setList(value === "rows");
-            try { localStorage.setItem("pixo-ssh-list", String(value === "rows")); } catch { /* Session only. */ }
+            setMode(value);
+            try { localStorage.setItem("pixo-ssh-list", value === "tree" ? value : String(value === "rows")); } catch { /* Session only. */ }
           }} />
         <span className="flex-1" />
         <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>{t("zdx.label.ssh.newHost")}</Button>
@@ -82,9 +116,13 @@ export default function HostList({
           </div>
         )}
         {sections.map(([group, items]) => (
-          <section key={group || "ungrouped"} className="mb-4">
-            <div className="px-0.5 pb-1.5 text-xs font-semibold" style={{ color: token.colorTextSecondary }}>{group || t("zdx.text.ssh.ungrouped")}</div>
-            <div className={list ? "grid grid-cols-1 gap-1" : "grid gap-2"} style={list ? undefined : cardGrid}>
+          <section key={group} className="mb-4">
+            <button type="button" className="mb-2 flex cursor-pointer items-center gap-2 border-0 bg-transparent py-1 text-xs font-semibold"
+              style={{ color: token.colorTextSecondary }} aria-expanded={!collapsed.includes(group)}
+              onClick={() => setCollapsed(old => old.includes(group) ? old.filter(name => name !== group) : [...old, group])}>
+              {collapsed.includes(group) ? "▸" : "▾"} {scope === "recentHosts" ? t("zdx.label.ssh.recentHosts") : group || t("zdx.text.ssh.ungrouped")} · {items.length}
+            </button>
+            <div className={list ? "grid grid-cols-1" : "grid gap-3"} style={{...(!list ? cardGrid : {}), display: collapsed.includes(group) ? "none" : "grid", paddingLeft: mode === "tree" ? 16 : 0, borderLeft:mode === "tree" ? "1px solid " + token.colorBorderSecondary : undefined}}>
             {items.map((host) => (
               <HostCard
                 key={host.id}
@@ -92,7 +130,8 @@ export default function HostList({
                 token={token}
                 t={t}
                 openCount={openIds.filter((id) => id === host.id).length}
-                draggable
+                mode={mode}
+                draggable={!needle && scope !== "liveHosts" && scope !== "recentHosts"}
                 dragging={dragId === host.id}
                 onConnect={onConnect}
                 onEdit={onEdit}
@@ -113,7 +152,7 @@ export default function HostList({
                 onDrop={(event) => {
                   event.preventDefault();
                   const from = Number(event.dataTransfer.getData("text/plain"));
-                  if (!Number.isInteger(from) || from === host.id) return;
+                  if (from !== dragId || !Number.isInteger(from) || from === host.id) return;
                   const ids = items.map((item) => item.id);
                   const fromIndex = ids.indexOf(from);
                   const toIndex = ids.indexOf(host.id);
@@ -130,10 +169,12 @@ export default function HostList({
         ))}
       </div>
     </div>
+    </div>
   );
 }
 
 function HostCard({
+  mode,
   host,
   token,
   t,
@@ -148,6 +189,7 @@ function HostCard({
   onDragOver,
   onDrop,
 }: {
+  mode: string;
   host: SshHost;
   token: { colorBgContainer: string; colorBorderSecondary: string; colorSuccess: string; colorText: string; colorTextSecondary: string; colorTextTertiary: string; colorFillQuaternary: string; borderRadius: number; borderRadiusLG: number };
   t: TFunction;
@@ -162,6 +204,9 @@ function HostCard({
   onDragOver?: (event: DragEvent<HTMLDivElement>) => void;
   onDrop?: (event: DragEvent<HTMLDivElement>) => void;
 }) {
+  const { i18n } = useTranslation();
+  const [confirm, setConfirm] = useState(false);
+  const accent = hostAccent(host.id);
   const [hot, setHot] = useState(false);
   const sessionLabel = openCount > 0 ? t("zdx.text.ssh.openSession", { count: openCount }) : "";
   const subtitle = [
@@ -170,13 +215,20 @@ function HostCard({
     host.note ?? "",
   ].filter(Boolean).join(" · ");
   return (
+    <Dropdown trigger={["contextMenu"]} menu={{ items: [
+      {key:"connect", label:t("zdx.label.ssh.connect"), onClick:() => onConnect(host)},
+      {key:"copy", label:t("zdx.label.ssh.copyConnection"), onClick:() => void navigator.clipboard.writeText(sshEndpoint(host))},
+      {key:"edit", label:t("zdx.label.ssh.editHost"), onClick:() => onEdit(host)},
+      {key:"delete", danger:true, label:t("zdx.label.ssh.deleteHost"), onClick:() => setConfirm(true)},
+    ]}}>
     <div
       role="button"
       aria-label={sessionLabel ? `${host.name}. ${sessionLabel}` : host.name}
+      title={mode === "tree" ? subtitle : undefined}
       tabIndex={0}
       draggable={draggable}
-      className="pixo-home-card relative flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left focus-visible:ring-2"
-      style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG, opacity: dragging ? 0.55 : 1 }}
+      className="relative flex cursor-pointer items-center gap-2.5 px-3 text-left focus-visible:ring-2"
+      style={{ paddingBlock: mode === "tree" ? 4 : mode === "cards" ? 16 : 10, background: hot ? token.colorFillQuaternary : mode === "cards" ? token.colorBgContainer : undefined, border: mode === "cards" ? "1px solid " + token.colorBorderSecondary : undefined, borderBottom: "1px solid " + token.colorBorderSecondary, borderRadius: mode === "cards" ? token.borderRadiusLG : 0, opacity: dragging ? 0.55 : 1 }}
       onClick={() => onConnect(host)}
       onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
@@ -194,10 +246,10 @@ function HostCard({
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center text-base" style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}>
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center text-base" style={{ width:mode === "tree" ? 24 : 36, height:mode === "tree" ? 24 : 36, borderRadius: token.borderRadius, background: accent + "1c", color: accent }}>
         <HostMark name={host.icon} />
       </div>
-      <div className="min-w-0 flex-1 pr-12">
+      <div className="min-w-0 flex-1 pr-14">
         <div className="flex min-w-0 items-center gap-2">
           <div className="truncate text-sm leading-5 font-medium" style={{ color: token.colorText }}>{host.name}</div>
           {sessionLabel && (
@@ -207,8 +259,11 @@ function HostCard({
             </span>
           )}
         </div>
-        <div className="truncate text-xs leading-4" style={{ color: token.colorTextTertiary }}>{subtitle}</div>
+        {mode !== "tree" && <div className="truncate text-xs leading-4" title={subtitle} style={{ color: token.colorTextSecondary }}>{subtitle}</div>}
       </div>
+      {mode === "rows" && host.lastUsedAt > 0 && <span className="mr-14 shrink-0 text-xs" style={{color: token.colorTextSecondary}} title={t("zdx.label.ssh.lastAccess")}>
+        {new Date(host.lastUsedAt < 1e12 ? host.lastUsedAt * 1000 : host.lastUsedAt).toLocaleString(i18n.language, {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"})}
+      </span>}
       <div
         className="absolute inset-y-0 right-0 flex items-center pr-1.5"
         style={{ opacity: hot ? 1 : 0.65 }}
@@ -217,7 +272,7 @@ function HostCard({
         <Tooltip title={t("zdx.label.ssh.editHost")}>
           <Button type="text" size="small" aria-label={t("zdx.label.ssh.editHost")} icon={<EditOutlined />} onClick={() => onEdit(host)} />
         </Tooltip>
-        <Popconfirm
+        <Popconfirm open={confirm} onOpenChange={setConfirm}
           title={t("zdx.text.ssh.deleteConfirm", { name: host.name })}
           okText={t("zdx.label.ssh.deleteHost")}
           cancelText={t("zdx.label.ssh.cancel")}
@@ -228,6 +283,7 @@ function HostCard({
         </Popconfirm>
       </div>
     </div>
+    </Dropdown>
   );
 }
 
@@ -239,4 +295,10 @@ function HostMark({ name }: { name?: string | null }) {
   if (name === "code") return <CodeOutlined />;
   if (name === "desktop") return <DesktopOutlined />;
   return <CloudServerOutlined />;
+}
+
+
+function hostAccent(id: number) {
+  try { return localStorage.getItem("pixo-ssh-color-" + id) || "#6292dc"; }
+  catch { return "#6292dc"; }
 }

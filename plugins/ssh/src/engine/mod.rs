@@ -23,6 +23,6 @@ mod tunnel;
 mod x11;
 
 pub(crate) use error::SshError;
-pub(crate) use grant::{issue as issue_grant, release as grant_release};
+pub(crate) use grant::{local, issue as issue_grant, release as grant_release};
 pub(crate) use session::SshState;
 pub use session::initialize;

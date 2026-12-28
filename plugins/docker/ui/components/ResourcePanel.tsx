@@ -1,3 +1,4 @@
+import WorkspaceMenu from "@/components/WorkspaceMenu";
 import type { TFunction } from "i18next";
 import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -717,8 +718,13 @@ export default function ResourcePanel({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+    <WorkspaceMenu label={t("zdx.label.docker.title")} items={
+      (["overview","containers","images","networks","compose"] as const).map(id => ({
+        id, label:t("zdx.label.docker."+id), selected:tab === id, select:() => setTab(id),
+        count:id === "containers" ? engine.containers : id === "images" ? engine.images : undefined
+      }))
+    }>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3" style={{borderBottom:"1px solid "+token.colorBorderSecondary}}>
         <Space wrap>
           {onBack && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>{t("zdx.label.docker.backToEndpoints")}</Button>}
           {endpointName && <span title={endpointName} className="block max-w-[240px] truncate text-sm font-medium">{endpointName}</span>}
@@ -746,17 +752,6 @@ export default function ResourcePanel({
       </div>
       {error && <Alert type="error" showIcon message={error} />}
       {notice && <Alert type="success" showIcon closable message={notice} onClose={() => setNotice("")} />}
-      <Tabs
-        activeKey={tab}
-        onChange={(key) => setTab(key as TabKey)}
-        items={[
-          { key: "overview", label: t("zdx.label.docker.overview") },
-          { key: "containers", label: t("zdx.label.docker.containers") },
-          { key: "images", label: t("zdx.label.docker.images") },
-          { key: "networks", label: t("zdx.label.docker.networks") },
-          { key: "compose", label: t("zdx.label.docker.compose") },
-        ]}
-      />
       {tab === "overview" && <Overview summary={engine} />}
       {tab === "containers" && (
         <TableFrame>
@@ -1204,7 +1199,7 @@ export default function ResourcePanel({
         }}
         onError={report}
       />
-    </div>
+    </WorkspaceMenu>
   );
 }
 
@@ -1245,11 +1240,11 @@ function Overview({ summary }: { summary: EngineSummary }) {
     ...(summary.socket ? [[t("zdx.label.docker.socket"), summary.socket]] : []),
   ];
   return (
-    <dl className="m-0 overflow-hidden" style={{ background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadiusLG }}>
-      {items.map(([label, value], index) => (
-        <div key={label} className="flex items-start justify-between gap-6 px-3.5 py-2.5" style={{ borderTop: index === 0 ? undefined : `1px solid ${token.colorBorderSecondary}` }}>
+    <dl className="m-0 grid overflow-auto" style={{ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,320px),1fr))",gap:12 }}>
+      {items.map(([label, value]) => (
+        <div key={label} className="flex min-w-0 flex-col gap-1 px-4 py-3" style={{background:token.colorFillQuaternary,borderRadius:token.borderRadiusLG}}>
           <dt className="shrink-0" style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>{label}</dt>
-          <dd className="m-0 min-w-0 break-all text-right" style={{ color: token.colorText }}>{value}</dd>
+          <dd className="m-0 min-w-0 break-all font-medium" style={{ color: token.colorText }}>{value}</dd>
         </div>
       ))}
     </dl>

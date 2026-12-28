@@ -16,3 +16,9 @@ export const TOOLS = [
 ] as const;
 
 export type ToolId = (typeof TOOLS)[number]["id"];
+
+export const toolGroups: { id: string; accent: string; tools: ToolId[] }[] = [
+  {id:"generate", accent:"#2983d2", tools:["timestamp","cron","uuid","password"]},
+  {id:"convert", accent:"#159679", tools:["json","regex","base64","jwt"]},
+  {id:"security", accent:"#9868dc", tools:["cipher","hmac","rsa","bcrypt"]},
+];

@@ -59,6 +59,7 @@ export default function RemoteFiles({
   sessionId,
   followPath,
   refreshKey,
+  onPath,
   onHide,
   onDownload,
   onInsert,
@@ -66,6 +67,7 @@ export default function RemoteFiles({
   sessionId: number;
   followPath: string;
   refreshKey: number;
+  onPath: (path:string) => void;
   onHide: () => void;
   onDownload: (paths: string[]) => void;
   onInsert: (path: string) => void;
@@ -82,6 +84,10 @@ export default function RemoteFiles({
   const [reload, setReload] = useState(0);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; entry: SshRemoteEntry | null } | null>(null);
+  useEffect(() => {
+    onPath(busy || error ? "" : listing?.path || "");
+    return () => onPath("");
+  },[listing,busy,error,onPath]);
   const adopted = useRef(false);
 
   useEffect(() => {
@@ -256,9 +262,13 @@ export default function RemoteFiles({
   const insertPath = selected.length === 1 ? selected[0] : listing?.path;
 
   return (
-    <aside className="flex h-full min-h-0 w-full flex-col rounded-lg" style={{ background: token.colorBgContainer }} aria-label={t("zdx.label.ssh.files")}>
+    <aside className="flex min-h-0 w-full flex-1 flex-col" style={{ background: token.colorBgContainer }} aria-label={t("zdx.label.ssh.files")}>
       <div className="flex shrink-0 items-center gap-1 px-3 py-2.5">
-        <span className="min-w-0 flex-1 truncate text-xs" title={listing?.path || directory}>{listing?.path || directory}</span>
+        <div className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-xs" title={listing?.path || directory}>
+          <Button size="small" type="text" onClick={() => openDir("/")}>/</Button>
+          {(listing?.path || directory).split("/").filter(Boolean).map((part,i,parts) =>
+            <Button key={i} size="small" type="text" onClick={() => openDir("/"+parts.slice(0,i+1).join("/"))}>{part} /</Button>)}
+        </div>
         <Tooltip title={t("zdx.label.ssh.followDir")}>
           <Button
             size="small"
@@ -280,6 +290,7 @@ export default function RemoteFiles({
         <Button size="small" disabled={!listing?.parent} onClick={() => listing?.parent && openDir(listing.parent)}>{t("zdx.label.ssh.parentDir")}</Button>
         <Button size="small" icon={<FolderAddOutlined />} onClick={() => setNaming({ mode: "mkdir", value: "" })}>{t("zdx.label.ssh.mkdir")}</Button>
         <Button size="small" icon={<FileAddOutlined />} onClick={() => setNaming({ mode: "file", value: "" })}>{t("zdx.label.ssh.newFile")}</Button>
+        {selected.length > 0 && <>
         <Button size="small" icon={<EditOutlined />} disabled={!canEdit} onClick={() => chosen && void edit(chosen.path)}>{t("zdx.label.ssh.editFile")}</Button>
         <Button size="small" disabled={!canMode} onClick={() => {
           if (!chosen) return;
@@ -291,6 +302,7 @@ export default function RemoteFiles({
           setNaming({ mode: "rename", value: from.slice(from.lastIndexOf("/") + 1), from });
         }}>{t("zdx.label.ssh.rename")}</Button>
         <Button size="small" danger disabled={selected.length === 0} onClick={() => removePaths(selected)}>{t("zdx.label.ssh.deletePath")}</Button>
+        </>}
         <Button size="small" disabled={!insertPath} onClick={() => insertPath && onInsert(insertPath)}>{t("zdx.label.ssh.insertPath")}</Button>
         <Button size="small" type="primary" disabled={selected.length === 0} onClick={() => onDownload(selected)}>{t("zdx.label.ssh.download")}</Button>
       </div>
@@ -314,7 +326,8 @@ export default function RemoteFiles({
               ? t("zdx.label.ssh.kindLink")
               : formatBytes(entry.size, i18n.language);
           return (
-            <div key={entry.path} data-ssh-entry="" className="flex items-center gap-1 py-1" onContextMenu={(event) => showMenu(event, entry)}>
+            <div key={entry.path} data-ssh-entry="" draggable={!linked}
+              onDragStart={event => event.dataTransfer.setData("application/x-pixo-remote-"+sessionId,entry.path)} className="flex items-center gap-1 py-1" onContextMenu={(event) => showMenu(event, entry)}>
               <Checkbox
                 aria-label={entry.name}
                 disabled={linked}

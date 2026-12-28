@@ -664,6 +664,7 @@ function NotesSurface({
             onChange={(event) => onQuery(event.target.value)}
           />
           <div className="pixo-notes-sidebar-actions">
+            <strong className="min-w-0 flex-1 truncate pl-1 text-xs">{workspace.workspace?.split(/[/\\]/).pop() || (workspace.pending.length ? t("zdx.label.notes.title") : recentLabel)}</strong>
             <Tooltip title={openFolderLabel}>
               <Button type="text" icon={<FolderOpenOutlined />} aria-label={openFolderLabel} onClick={onOpenFolder} />
             </Tooltip>
@@ -682,7 +683,7 @@ function NotesSurface({
             </Tooltip>
           </div>
         </div>
-        {workspace.workspace && <div className="pixo-notes-workspace" title={workspace.workspace}>{workspace.workspace.split(/[/\\]/).pop()}</div>}
+
         <div className="pixo-notes-list">
           {workspace.pending.length > 0 && (
             <section className="pixo-notes-group">
@@ -700,7 +701,7 @@ function NotesSurface({
             )
           ) : (
             <>
-              <div className="pixo-notes-group-head"><span>{recentLabel}</span></div>
+              {workspace.pending.length > 0 && <div className="pixo-notes-group-head"><span>{recentLabel}</span></div>}
               {recent.length === 0 && workspace.pending.length === 0 && <div className="pixo-notes-empty">{empty}</div>}
               {recent.map((note) => (
                 <Dropdown
@@ -735,22 +736,18 @@ function NotesSurface({
               <Typography.Text className="min-w-0 max-w-[32%]" ellipsis strong>{noteTitle(current.title, untitled)}</Typography.Text>
               <div className="pixo-notes-modes">
                 <Tooltip title={liveLabel}>
-                  <Button type="text" size="small" icon={<EyeOutlined />} aria-label={liveLabel} aria-pressed={mode === "live"} onClick={() => onMode("live")} />
+                  <Button type="text" size="small" icon={<EyeOutlined />} aria-label={liveLabel} aria-pressed={mode === "live"} onClick={() => onMode("live")}>{t("zdx.label.notes.writing")}</Button>
                 </Tooltip>
                 <Tooltip title={sourceLabel}>
-                  <Button type="text" size="small" icon={<CodeOutlined />} aria-label={sourceLabel} aria-pressed={mode === "source"} onClick={() => onMode("source")} />
+                  <Button type="text" size="small" icon={<CodeOutlined />} aria-label={sourceLabel} aria-pressed={mode === "source"} onClick={() => onMode("source")}>{t("zdx.label.notes.markdown")}</Button>
                 </Tooltip>
               </div>
-              <Tooltip title={savedLabel}>
-                <span className="pixo-notes-save" role="status" title={savedLabel} aria-label={savedLabel}>{saving ? <LoadingOutlined spin /> : current && normalizeNoteBody(current.body) !== draft ? <span>{savedLabel}</span> : <CheckOutlined />}</span>
-              </Tooltip>
               <Tooltip title={t("zdx.label.notes.find")}>
                 <Button type="text" size="small" icon={<SearchOutlined />} aria-label={t("zdx.label.notes.find")} aria-pressed={findOpen} onClick={() => setFindOpen((open) => !open)} />
               </Tooltip>
               <Tooltip title={t("zdx.label.notes.outline")}>
                 <Button type="text" size="small" icon={<UnorderedListOutlined />} aria-label={t("zdx.label.notes.outline")} aria-pressed={outlineOpen} onClick={() => setOutlineOpen((open) => !open)} />
               </Tooltip>
-              <span className="pixo-notes-count">{t("zdx.text.notes.wordCount", { count: wordCount })}</span>
               <Tooltip title={deleteLabel}>
                 <Button className="pixo-notes-delete" type="text" size="small" danger icon={<DeleteOutlined />} aria-label={deleteLabel} onClick={() => onDelete()} />
               </Tooltip>
@@ -865,9 +862,21 @@ function NotesSurface({
               </nav>
             )}
             </div>
+            <footer className="pixo-notes-status">
+              <Tooltip title={savedLabel}>
+                <span className="pixo-notes-save" role="status" title={savedLabel} aria-label={savedLabel}>{saving ? <LoadingOutlined spin /> : current && normalizeNoteBody(current.body) !== draft ? <span>{savedLabel}</span> : <CheckOutlined />}</span>
+              </Tooltip>
+              <span className="truncate" title={current.path || undefined}>{current.path || noteTitle(current.title,untitled)}</span>
+              <span className="pixo-notes-count">{t("zdx.text.notes.wordCount", { count: wordCount })}</span>
+            </footer>
           </>
         ) : (
-          <div className="pixo-notes-empty">{empty}</div>
+          <div className="pixo-notes-start">
+            <Typography.Title level={4} style={{margin:0}}>{t("zdx.label.notes.title")}</Typography.Title>
+            <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>{blankLabel}</Button>
+            <Button icon={<FileTextOutlined />} onClick={onImport}>{openFileLabel}</Button>
+            <Button icon={<FolderOpenOutlined />} onClick={onOpenFolder}>{openFolderLabel}</Button>
+          </div>
         )}
       </section>
     </div>

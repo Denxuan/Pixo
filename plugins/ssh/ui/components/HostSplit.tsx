@@ -27,6 +27,7 @@ export default function HostSplit({
   labelKey = "zdx.label.ssh.resizeHosts",
   defaultWidth = DEFAULT_HOST_PANE,
   showStart = true,
+  balanced = false,
 }: {
   start: ReactNode;
   end: ReactNode;
@@ -34,6 +35,7 @@ export default function HostSplit({
   labelKey?: string;
   defaultWidth?: number;
   showStart?: boolean;
+  balanced?: boolean;
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
@@ -51,18 +53,19 @@ export default function HostSplit({
   useEffect(() => {
     const node = paneRef.current;
     if (!node) return;
+    savedWidth.current = storedHostPane(storageKey, balanced ? 0 : defaultWidth);
     const apply = () => {
       const container = node.getBoundingClientRect().width;
       if (container < 1) return;
       setContainerWidth(container);
       if (drag.current) return;
-      setPaneWidth(clampHostPane(savedWidth.current, container));
+      setPaneWidth(clampHostPane(savedWidth.current || container/2, container));
     };
     apply();
     const observer = new ResizeObserver(apply);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [storageKey, balanced, defaultWidth]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -104,7 +107,7 @@ export default function HostSplit({
     const start = drag.current;
     const container = paneRef.current?.getBoundingClientRect().width ?? 0;
     if (!start || start.pointerId !== event.pointerId || container < 1) return;
-    setPaneWidth(clampHostPane(start.width + event.clientX - start.x, container));
+    setPaneWidth(clampHostPane(start.width + start.x - event.clientX, container));
   }
 
   function endDrag(event: React.PointerEvent<HTMLDivElement>) {
@@ -117,14 +120,14 @@ export default function HostSplit({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     if (Math.abs(event.clientX - start.x) < 2) return;
-    commit(start.width + event.clientX - start.x);
+    commit(start.width + start.x - event.clientX);
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     const current = asideRef.current?.getBoundingClientRect().width ?? paneWidth;
     const step = event.shiftKey ? 48 : 16;
-    if (event.key === "ArrowLeft") commit(current - step);
-    else if (event.key === "ArrowRight") commit(current + step);
+    if (event.key === "ArrowLeft") commit(current + step);
+    else if (event.key === "ArrowRight") commit(current - step);
     else if (event.key === "Home") commit(bounds.min);
     else if (event.key === "End") commit(bounds.max);
     else return;
@@ -132,7 +135,7 @@ export default function HostSplit({
   }
 
   return (
-    <div ref={paneRef} className="flex h-full min-h-0 min-w-0 flex-1">
+    <div ref={paneRef} className="flex flex-row-reverse h-full min-h-0 min-w-0 flex-1">
       {showStart && (
         <>
           <aside ref={asideRef} className="flex h-full min-h-0 shrink-0 flex-col overflow-hidden" style={{ width: paneWidth }}>
@@ -162,7 +165,7 @@ export default function HostSplit({
               onPointerMove={onPointerMove}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
-              onDoubleClick={() => commit(defaultWidth)}
+              onDoubleClick={() => commit(balanced ? containerWidth / 2 : defaultWidth)}
               onKeyDown={onKeyDown}
             />
           </div>

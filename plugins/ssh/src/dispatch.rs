@@ -139,6 +139,29 @@ pub fn handle(state: &SshState, command: &str, payload: &Value) -> Result<Value,
             state.disconnect(u64_arg(payload, "sessionId")?)?;
             Ok(Value::Null)
         }
+        "ssh.local_list" | "ssh.local_grant" => {
+            let parts: Vec<String> = serde_json::from_value(payload["parts"].clone())
+                .map_err(|_| SshError::new("invalid_input"))?;
+            let names = if command == "ssh.local_grant" {
+                Some(serde_json::from_value(payload["names"].clone()).map_err(|_| SshError::new("invalid_input"))?)
+            } else { None };
+            crate::engine::local(&text(payload, "token")?, &parts, names)
+        }
+        "ssh.probe" => {
+            let host = text(payload, "host")?;
+            let port = u16_arg(payload, "port")?;
+            if host.is_empty() || host.len() > 255 || port == 0 { return Err(SshError::new("invalid_input")); }
+            let reachable = crate::runtime::block(async {
+                tokio::time::timeout(std::time::Duration::from_secs(6), async {
+                    use tokio::io::AsyncReadExt;
+                    let mut stream = tokio::net::TcpStream::connect((host.as_str(), port)).await?;
+                    let mut prefix = [0; 4];
+                    stream.read_exact(&mut prefix).await?;
+                    Ok::<_,std::io::Error>(&prefix == b"SSH-")
+                }).await
+            });
+            Ok(json!(matches!(reachable, Ok(Ok(true)))))
+        }
         "ssh.pick_upload" => pick_upload(payload),
         "ssh.release_upload" => {
             let token = text(payload, "token")?;
@@ -284,7 +307,13 @@ fn transfer_start(state: &SshState, payload: &Value) -> Result<Value, SshError> 
         .map_err(|_| SshError::new("invalid_input"))?;
         state.download(session_id, token, remote, progress)?
     } else {
-        state.upload(session_id, token, progress)?
+        let target = match payload.get("target") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(path)) => Some(crate::engine::remote::normalize_absolute(path)
+                .ok_or_else(|| SshError::new("invalid_input"))?),
+            _ => return Err(SshError::new("invalid_input")),
+        };
+        state.upload(session_id, token, progress, target)?
     };
     Ok(json!(id))
 }

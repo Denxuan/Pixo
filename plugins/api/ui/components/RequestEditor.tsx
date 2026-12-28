@@ -81,20 +81,20 @@ export default function RequestEditor({
           placeholder={t("zdx.placeholder.api.name")}
           value={draft.name}
           onChange={(event) => onDraft({ ...draft, name: event.target.value })}
-          style={{ flex: "1 1 140px", minWidth: 120 }}
+          style={{ flex: "1 1 104px", minWidth: 96 }}
         />
         <Select
           aria-label={t("zdx.label.api.collection")}
           value={draft.collectionId ?? undefined}
           placeholder={t("zdx.label.api.collection")}
-          style={{ width: 148 }}
+          style={{ flex: "0 1 31%", minWidth: 92 }}
           options={collections.map((item) => ({ value: item.id, label: item.name }))}
           onChange={(collectionId) => onDraft({ ...draft, collectionId, folderId: null })}
         />
         <Select
           aria-label={t("zdx.label.api.folder")}
           value={draft.folderId ?? 0}
-          style={{ width: 132 }}
+          style={{ flex: "0 1 26%", minWidth: 88 }}
           options={[
             { value: 0, label: t("zdx.label.api.folderRoot") },
             ...(collection?.folders ?? []).map((folder) => ({ value: folder.id, label: folderPath(collection?.folders ?? [], folder.id) })),

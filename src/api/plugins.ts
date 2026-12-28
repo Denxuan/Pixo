@@ -37,6 +37,7 @@ export type InstalledPlugin = {
   category: string;
   icon: string;
   uiPath: string;
+  workspace?: boolean;
   ready: boolean;
   searchCommand?: string;
 };

@@ -2,6 +2,9 @@
   "zdx": {
     "label": {
       "api": {
+        "arrange": "请求与响应布局",
+        "below": "上下",
+        "beside": "左右",
         "title": "接口",
         "enable": "启用",
         "disable": "关闭",

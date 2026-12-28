@@ -2,6 +2,8 @@
   "zdx": {
     "label": {
       "notes": {
+        "writing": "Write",
+        "markdown": "Source",
         "showFiles": "Show files",
         "hideFiles": "Hide files",
         "title": "Notes",

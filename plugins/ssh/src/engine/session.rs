@@ -36,7 +36,7 @@ const REPLAY_LIMIT: usize = 32;
 
 #[derive(Clone)]
 enum TransferPlan {
-    Upload { paths: Vec<PathBuf> },
+    Upload { paths: Vec<PathBuf>, target: Option<String> },
     Download { root: PathBuf, remote: Vec<String> },
 }
 
@@ -758,9 +758,10 @@ impl SshState {
         session_id: u64,
         token: String,
         progress: JsonPort,
+        target: Option<String>,
     ) -> Result<u64, SshError> {
         let paths = grant::take(&token)?;
-        self.launch_upload(session_id, paths, progress)
+        self.launch_upload(session_id, paths, progress, target)
     }
 
     fn launch_upload(
@@ -768,6 +769,7 @@ impl SshState {
         session_id: u64,
         paths: Vec<PathBuf>,
         progress: JsonPort,
+        target: Option<String>,
     ) -> Result<u64, SshError> {
         let control = control(&self.inner, session_id)?;
         let task_id = self.inner.next_task.fetch_add(1, Ordering::Relaxed);
@@ -775,6 +777,7 @@ impl SshState {
             task_id,
             TransferPlan::Upload {
                 paths: paths.clone(),
+                target: target.clone(),
             },
         );
         let (cancel, cancel_rx) = watch::channel(false);
@@ -794,6 +797,7 @@ impl SshState {
             let outcome = run_upload(
                 handle,
                 cwd,
+                target,
                 paths,
                 task_id,
                 progress.clone(),
@@ -1010,7 +1014,7 @@ impl SshState {
             .map(|replay| replay.plan.clone())
             .ok_or_else(|| SshError::new("not_found"))?;
         let new_id = match plan {
-            TransferPlan::Upload { paths } => self.launch_upload(session_id, paths, progress)?,
+            TransferPlan::Upload { paths, target } => self.launch_upload(session_id, paths, progress, target)?,
             TransferPlan::Download { root, remote } => {
                 self.launch_download(session_id, root, remote, progress)?
             }
@@ -1612,6 +1616,7 @@ async fn open_sftp(
 async fn run_upload(
     handle: Arc<AsyncMutex<Option<client::Handle<ClientHandler>>>>,
     cwd: Arc<Mutex<CwdState>>,
+    destination: Option<String>,
     paths: Vec<std::path::PathBuf>,
     task_id: u64,
     progress: JsonPort,
@@ -1625,7 +1630,10 @@ async fn run_upload(
         return Err(SshError::new("cancelled"));
     }
     let sftp = open_sftp(&handle).await?;
-    let target = transfer::resolve_target(&sftp, &cwd).await?;
+    let target = match destination {
+        Some(path) => path,
+        None => transfer::resolve_target(&sftp, &cwd).await?,
+    };
     let mut files = 0usize;
     let mut total_bytes = 0u64;
     for node in &nodes {

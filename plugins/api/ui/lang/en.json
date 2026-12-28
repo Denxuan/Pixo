@@ -2,6 +2,9 @@
   "zdx": {
     "label": {
       "api": {
+        "arrange": "Request and response layout",
+        "below": "Stacked",
+        "beside": "Side by side",
         "title": "API",
         "enable": "Enable",
         "disable": "Turn off",

@@ -1,20 +1,23 @@
 import { matchingTools } from "@plugins/devtools/ui/toolSearch";
-import { TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
+import { toolGroups, TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
 
-export default function ToolCards({ onOpen }: { onOpen: (id: ToolId) => void }) {
+export default function ToolCards({ category, onOpen }: { category:string; onOpen: (id: ToolId) => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const matches = matchingTools(TOOLS, query, key => t(key));
+  const group = toolGroups.find(entry => entry.id === category);
+  const available = TOOLS.filter(tool => !group || group.tools.includes(tool.id));
+  const matches = matchingTools(available, query, key => t(key));
   return (
     <div className="flex flex-col gap-3">
-      <Input allowClear value={query} aria-label={t("zdx.label.devtools.searchTools")}
+      <Input size="large" allowClear value={query} aria-label={t("zdx.label.devtools.searchTools")}
         placeholder={t("zdx.placeholder.devtools.toolQuery")} onChange={event => setQuery(event.target.value)}
         onPressEnter={event => { if (!event.nativeEvent.isComposing && matches[0]) onOpen(matches[0].id); }} />
       {!matches.length && <Typography.Text type="secondary">{t("zdx.text.devtools.noTools")}</Typography.Text>}
-      <div className="grid gap-2.5 pb-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))" }}>
+      <div className="grid gap-3 pb-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))" }}>
       {matches.map((tool) => (
         <ToolCard
           key={tool.id}
+          accent={toolGroups.find(entry => entry.tools.includes(tool.id))?.accent || "#2983d2"}
           icon={tool.icon}
           title={t(tool.labelKey)}
           description={t(tool.textKey)}
@@ -26,12 +29,12 @@ export default function ToolCards({ onOpen }: { onOpen: (id: ToolId) => void }) 
   );
 }
 
-function ToolCard({ icon: Icon, title, description, onOpen }: { icon: (typeof TOOLS)[number]["icon"]; title: string; description: string; onOpen: () => void }) {
+function ToolCard({ accent, icon: Icon, title, description, onOpen }: { accent:string; icon: (typeof TOOLS)[number]["icon"]; title: string; description: string; onOpen: () => void }) {
   const { token } = antdTheme.useToken();
   return (
     <button
       type="button"
-      className="pixo-home-card flex min-h-[76px] w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left"
+      className="pixo-home-card flex min-h-[94px] w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left"
       style={{
         background: token.colorBgContainer,
         border: `1px solid ${token.colorBorderSecondary}`,
@@ -43,7 +46,7 @@ function ToolCard({ icon: Icon, title, description, onOpen }: { icon: (typeof TO
     >
       <span
         className="flex h-9 w-9 shrink-0 items-center justify-center text-[16px]"
-        style={{ borderRadius: token.borderRadius, background: token.colorFillQuaternary, color: token.colorTextSecondary }}
+        style={{ borderRadius: token.borderRadius, background: accent+"1a", color: accent }}
       >
         <Icon />
       </span>

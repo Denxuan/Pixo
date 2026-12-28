@@ -1,4 +1,4 @@
-import { SshRequestError, sshForgetKey, sshGenerateKey, sshPickKey, sshSaveHost } from "@/api/ssh";
+import { SshRequestError, sshForgetKey, sshGenerateKey, sshPickKey, sshProbe, sshSaveHost } from "@/api/ssh";
 import HostForwards from "./HostForwards";
 import type { SshAuth, SshHost, SshHostDraft } from "@/types/ssh";
 import { isSshAuth } from "@/types/ssh";
@@ -68,7 +68,7 @@ export default function HostForm({
   keyringAvailable: boolean;
   agentAvailable: boolean;
   onClose: () => void;
-  onSaved: (host: SshHost) => void;
+  onSaved: (host: SshHost, connect?: boolean) => void;
   zIndex?: number;
 }) {
   const { t } = useTranslation();
@@ -77,10 +77,21 @@ export default function HostForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("general");
+  const connectAfter = useRef(false);
+  const [accent,setAccent] = useState("");
+  const [probe,setProbe] = useState<boolean | null>(null);
+  const testGeneration = useRef(0);
+  const [testing,setTesting] = useState(false);
   const auth = Form.useWatch("auth", form);
 
   useEffect(() => {
+    testGeneration.current++;
+    setTesting(false);
     if (!open) return;
+    setProbe(null);
+    connectAfter.current = false;
+    try { setAccent(host ? localStorage.getItem("pixo-ssh-color-" + host.id) || "" : ""); }
+    catch { setAccent(""); }
     setError("");
     setTab("general");
     form.setFieldsValue({
@@ -169,7 +180,8 @@ export default function HostForm({
     setError("");
     try {
       const saved = await sshSaveHost(draft);
-      onSaved(saved);
+      try { localStorage.setItem("pixo-ssh-color-" + saved.id,accent); } catch { /* Optional local preference */ }
+      onSaved(saved,connectAfter.current);
       onClose();
     } catch (caught) {
       if (caught instanceof SshRequestError) setError(sshErrorText(t, caught));
@@ -182,7 +194,27 @@ export default function HostForm({
     <Modal
       title={host ? t("zdx.label.ssh.editHost") : t("zdx.label.ssh.newHost")}
       open={open}
-      width={600}
+      width={720}
+      footer={(_, {CancelBtn, OkBtn}) => <div className="flex flex-wrap items-center gap-2">
+        <Button loading={testing} disabled={busy} onClick={async () => {
+          setTab("general");
+          const values = await form.validateFields(["host","port"]).catch(() => null);
+          if (!values) return;
+          setTesting(true);
+          const generation = ++testGeneration.current;
+          try {
+            const result = await sshProbe(values.host.trim(),values.port);
+            if (generation === testGeneration.current) setProbe(result);
+          } catch (error) {
+            if (generation === testGeneration.current && error instanceof SshRequestError) setError(sshErrorText(t,error));
+          }
+          finally { setTesting(false); }
+        }}>{t("zdx.label.ssh.probe")}</Button>
+        <span className="flex-1" />
+        <CancelBtn /><OkBtn />
+        <Button type="primary" loading={busy} onClick={() => {connectAfter.current=true;form.submit();}}>{t("zdx.label.ssh.saveConnect")}</Button>
+      </div>}
+      okButtonProps={{type:"default"}}
       zIndex={zIndex}
       centered
       confirmLoading={busy}
@@ -203,12 +235,13 @@ export default function HostForm({
         footer: { flexShrink: 0 },
       }}
       onCancel={onClose}
-      onOk={() => form.submit()}
+      onOk={() => {connectAfter.current=false;form.submit();}}
     >
       <Form
         className="flex min-h-0 flex-1 flex-col"
         form={form}
         layout="vertical"
+        onValuesChange={() => {testGeneration.current++; setProbe(null);}}
         requiredMark={(label, { required }) => (
           <>
             {label}
@@ -217,12 +250,15 @@ export default function HostForm({
         )}
         onFinish={(values) => void submit(values)}
         onFinishFailed={(info) => {
+          connectAfter.current = false;
           const field = info.errorFields[0]?.name?.[0];
           if (typeof field === "string") setTab(fieldTab[field] ?? "general");
         }}
       >
         {error && <Alert type="error" showIcon className="mb-3 shrink-0" message={error} />}
+        {probe !== null && <Alert type={probe ? "success" : "warning"} message={t(probe ? "zdx.label.ssh.reachable" : "zdx.label.ssh.unreachable")} />}
         <Tabs
+          tabPlacement="start"
           activeKey={tab}
           destroyOnHidden={false}
           className="min-h-0 flex-1"
@@ -241,7 +277,13 @@ export default function HostForm({
                     <Form.Item className="min-w-0 flex-1" name="groupName" label={t("zdx.label.ssh.group")}>
                       <Input placeholder={t("zdx.placeholder.ssh.group")} />
                     </Form.Item>
-                    <Form.Item className="w-36" name="icon" label={t("zdx.label.ssh.icon")}>
+                    <Form.Item className="w-28" label={t("zdx.label.ssh.accent")}>
+                      <Select value={accent} onChange={setAccent} aria-label={t("zdx.label.ssh.accent")}
+                        options={[["","hostColor"],["#4889e8","colorBlue"],["#d99635","colorAmber"],["#28ab88","colorGreen"],["#9575db","colorPurple"]].map(([value,key]) => ({
+                          value,label:<span><span style={{color:value || token.colorPrimary}}>● </span>{t("zdx.label.ssh."+key)}</span>
+                        }))} />
+                    </Form.Item>
+                    <Form.Item className="w-32" name="icon" label={t("zdx.label.ssh.icon")}>
                       <Select
                         aria-label={t("zdx.label.ssh.icon")}
                         options={[
@@ -375,6 +417,14 @@ export default function HostForm({
                   <Form.Item name="x11Forward" valuePropName="checked" extra={t("zdx.text.ssh.x11")}>
                     <Checkbox>{t("zdx.label.ssh.x11")}</Checkbox>
                   </Form.Item>
+                </div>
+              ),
+            },
+            {
+              key: "forwards",
+              label: t("zdx.label.ssh.forwards"),
+              children: (
+                <div className="overflow-y-auto pt-1" style={tabPaneStyle}>
                   {host ? <HostForwards hostId={host.id} /> : <Typography.Paragraph type="secondary">{t("zdx.text.ssh.forwardsAfterSave")}</Typography.Paragraph>}
                 </div>
               ),

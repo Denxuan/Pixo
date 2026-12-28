@@ -6,8 +6,9 @@ import { Terminal } from "@xterm/xterm";
 import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 
 import { clipboardIgnoreNext } from "@/api/clipboard";
-import { SshRequestError, sshAck, sshConnect, sshDisconnect, sshInterrupt, sshPickDownloadDir, sshPickUpload, sshReleaseUpload, sshResize, sshTransferCancel, sshTransferDecide, sshTransferForget, sshTransferRetry, sshTransferStart, sshWrite } from "@/api/ssh";
+import { localGrant, SshRequestError, sshAck, sshConnect, sshDisconnect, sshInterrupt, sshPickDownloadDir, sshPickUpload, sshReleaseUpload, sshResize, sshTransferCancel, sshTransferDecide, sshTransferForget, sshTransferRetry, sshTransferStart, sshWrite } from "@/api/ssh";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import LocalFiles, {type LocalFolder} from "@/components/ssh/LocalFiles";
 import HostSplit from "./HostSplit";
 import RemoteFiles from "./RemoteFiles";
 import SessionExtras from "./SessionExtras";
@@ -104,6 +105,7 @@ export default function TerminalView({
   const contrast = useSshAppearanceStore((state) => state.contrast);
   const scrollback = useSshAppearanceStore((state) => state.scrollback);
   const palette = resolvePalette(themeId, customPalette, dark);
+  const padding = useSshAppearanceStore(state => state.padding);
   const fontFamily = terminalFontFamily(fontId, customFont);
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -139,7 +141,21 @@ export default function TerminalView({
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesTick, setFilesTick] = useState(0);
-  const revealedFiles = useRef(false);
+  const [dual,setDual] = useState(false);
+  const [options,setOptions] = useState(false);
+  const [finding,setFinding] = useState(false);
+  const [folder,setFolder] = useState<LocalFolder|null>(null);
+  const [target,setTarget] = useState("");
+  const {token:colors} = antdTheme.useToken();
+  function showSearch() {
+    setFinding(true);
+    requestAnimationFrame(() => searchInputRef.current?.focus());
+  }
+  function closeFiles() {
+    setFilesOpen(false);
+    setDual(false);
+    setFolder(null);
+  }
   const [cwd, setCwd] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState("");
@@ -244,6 +260,7 @@ export default function TerminalView({
       onEventRef.current(id, event);
     };
     events.onmessage = (event) => {
+      if (cancelled) return;
       if (!sessionId) pending.push(event);
       else handle(sessionId, event);
     };
@@ -287,7 +304,7 @@ export default function TerminalView({
       event.preventDefault();
       if (action === "leave") term.blur();
       if (action === "copy") void copySelection(term);
-      if (action === "find") searchInputRef.current?.focus();
+      if (action === "find") showSearch();
       return false;
     });
     let copyTimer = 0;
@@ -330,6 +347,7 @@ export default function TerminalView({
       }).catch((error) => {
         if (cancelled) return;
         setPhase("closed");
+        onEventRef.current(0,{type:"closed",code:error instanceof SshRequestError ? error.code : "unknown"});
         setClosed(error instanceof SshRequestError ? sshErrorText(translateRef.current, error) : translateRef.current("zdx.text.ssh.error.unknown"));
       });
     } else {
@@ -339,6 +357,7 @@ export default function TerminalView({
     }
     return () => {
       cancelled = true;
+      sessionRef.current = 0;
       outputAck.close();
       window.clearTimeout(copyTimer);
       selectionWatch.dispose();
@@ -354,9 +373,7 @@ export default function TerminalView({
   }, [autoConnect, connectKey, host.id]);
 
   useEffect(() => {
-    if (phase !== "ready" || revealedFiles.current) return;
-    revealedFiles.current = true;
-    setFilesOpen(true);
+    if (phase !== "ready") closeFiles();
   }, [phase]);
 
   useEffect(() => {
@@ -375,12 +392,13 @@ export default function TerminalView({
           : [...current, { taskId: event.taskId, name: event.name }]);
         return;
       }
+      if (event.type === "finished") setFilesTick(tick => tick + 1);
       if (event.type === "finished" && event.failed === 0) void sshTransferForget(event.taskId);
       setTasks((current) => reduceTransfer(current, event));
     };
   }
 
-  async function beginTransfer(token: string, direction: "upload" | "download" = "upload", remotePaths?: string[]) {
+  async function beginTransfer(token: string, direction: "upload" | "download" = "upload", remotePaths?: string[], destination?:string) {
     const sessionId = sessionRef.current;
     if (!sessionId || phaseRef.current !== "ready") {
       void sshReleaseUpload(token);
@@ -391,21 +409,35 @@ export default function TerminalView({
     const progress = new Channel<SshTransferEvent>();
     attachProgress(progress);
     try {
-      await sshTransferStart(sessionId, token, progress, direction, remotePaths);
+      await sshTransferStart(sessionId, token, progress, direction, remotePaths, destination);
     } catch (error) {
       setNotice(error instanceof SshRequestError ? sshErrorText(t, error) : t("zdx.text.ssh.error.unknown"));
     }
   }
 
   async function beginUpload(token: string) {
-    await beginTransfer(token);
+    if (filesOpen && !target) {
+      void sshReleaseUpload(token);
+      setNotice(t("zdx.text.ssh.dropNotReady"));
+      return;
+    }
+    await beginTransfer(token,"upload",undefined,filesOpen ? target : undefined);
+  }
+
+  async function uploadLocal(names:string[]) {
+    if (!folder || !target || !names.length) return;
+    try {
+      const picked = await localGrant(folder.pick.token,folder.parts,names);
+      await beginUpload(picked.token);
+    } catch (error) {
+      setNotice(error instanceof SshRequestError ? sshErrorText(t,error) : t("zdx.text.ssh.error.unknown"));
+    }
   }
 
   async function downloadPaths(paths: string[]) {
     try {
-      const picked = await sshPickDownloadDir(t("zdx.label.ssh.downloadTo"));
+      const picked = dual && folder ? await localGrant(folder.pick.token,folder.parts,[]) : await sshPickDownloadDir(t("zdx.label.ssh.downloadTo"));
       if (!picked) return;
-      setFilesOpen(false);
       await beginTransfer(picked.token, "download", paths);
     } catch (error) {
       setNotice(error instanceof SshRequestError ? sshErrorText(t, error) : t("zdx.text.ssh.error.unknown"));
@@ -486,10 +518,9 @@ export default function TerminalView({
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-col gap-2 px-8 py-3">
+      <div className="flex shrink-0 flex-col gap-1 px-2 py-1.5" style={{borderBottom:"1px solid "+colors.colorBorderSecondary}}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs" style={{ opacity: 0.7 }}>{closed || sshPhaseText(t, phase)}</span>
-          <span className="max-w-72 truncate text-xs" style={{ opacity: 0.7 }}>{cwd ? t("zdx.text.ssh.uploadTarget", { path: cwd }) : t("zdx.text.ssh.uploadTargetPending")}</span>
+          <Button size="small" type="text" aria-label={t("zdx.label.ssh.searchOutput")} icon={<SearchOutlined />} onClick={() => finding ? setFinding(false) : showSearch()} />
           <Dropdown
             menu={{
               items: [
@@ -501,8 +532,12 @@ export default function TerminalView({
             <Button size="small" aria-label={t("zdx.label.ssh.upload")} icon={<UploadOutlined />} disabled={phase !== "ready"} />
           </Dropdown>
           <Tooltip title={t("zdx.label.ssh.files")}>
-            <Button size="small" type={filesOpen ? "primary" : "default"} aria-pressed={filesOpen} aria-label={t("zdx.label.ssh.files")} icon={<FileOutlined />} disabled={phase !== "ready"} onClick={() => setFilesOpen((open) => !open)} />
+            <Button size="small" type={filesOpen ? "primary" : "default"} aria-pressed={filesOpen} aria-label={t("zdx.label.ssh.files")} icon={<FileOutlined />} disabled={phase !== "ready"} onClick={() => filesOpen ? closeFiles() : setFilesOpen(true)}>{t("zdx.label.ssh.files")}</Button>
           </Tooltip>
+          <Button size="small" type={dual ? "primary" : "text"} disabled={phase !== "ready"}
+            onClick={() => {if (dual) closeFiles(); else {setDual(true);setFilesOpen(true);}}}>
+            {t(dual ? "zdx.label.ssh.openTerminal" : "zdx.label.ssh.dualFiles")}
+          </Button>
           <SessionExtras
             sessionId={sessionLive}
             ready={phase === "ready"}
@@ -512,6 +547,9 @@ export default function TerminalView({
               fanOutRef.current(new TextEncoder().encode(text));
             }}
           />
+          <span className="flex-1" />
+          <Button size="small" type="text" aria-label={t("zdx.label.ssh.extraTools")} aria-pressed={options} icon={<SettingOutlined />} onClick={() => setOptions(!options)} />
+          {options && <div className="flex basis-full flex-wrap items-center gap-2 py-1">
           <Select
             size="small"
             aria-label={t("zdx.label.ssh.theme")}
@@ -541,8 +579,10 @@ export default function TerminalView({
               if (sessionRef.current) void sshDisconnect(sessionRef.current);
             }} />
           </Tooltip>
+          </div>}
         </div>
-        <Input
+        {finding && <Input
+          onKeyDown={event => {if(event.key === "Escape"){setFinding(false);termRef.current?.focus();}}}
           ref={searchInputRef}
           size="small"
           allowClear
@@ -556,21 +596,32 @@ export default function TerminalView({
           onPressEnter={() => {
             if (query) searchRef.current?.findNext(query);
           }}
-        />
+        />}
       </div>
       {notice && <Alert className="mx-8" type="warning" showIcon closable message={notice} onClose={() => setNotice("")} />}
-      <div className="flex min-h-0 flex-1 px-8 pb-5">
+      <div className="flex min-h-0 flex-1">
+
         <HostSplit
           showStart={filesOpen}
-          storageKey="pixo-ssh-files-pane"
+          balanced={dual}
+          storageKey={dual ? "pixo-ssh-file-manager" : "pixo-ssh-files-pane"}
           labelKey="zdx.label.ssh.resizeFiles"
           defaultWidth={DEFAULT_FILES_PANE}
           start={(
+            <div className="flex h-full min-h-0 flex-col"
+              onDragOver={event => {if (dual && event.dataTransfer.types.includes("application/x-pixo-local-"+sessionLive)) event.preventDefault();}}
+              onDrop={event => {
+                event.preventDefault();
+                const name = event.dataTransfer.getData("application/x-pixo-local-"+sessionLive);
+                if (dual && name) void uploadLocal([name]);
+              }}>
+            <strong className="px-3 pt-2 text-xs">{t("zdx.label.ssh.remoteSide")}</strong>
             <RemoteFiles
               sessionId={sessionLive}
               followPath={cwd}
               refreshKey={filesTick}
-              onHide={() => setFilesOpen(false)}
+              onPath={setTarget}
+              onHide={closeFiles}
               onDownload={(paths) => void downloadPaths(paths)}
               onInsert={(path) => {
                 const quoted = shellSingleQuote(path);
@@ -578,11 +629,18 @@ export default function TerminalView({
                 fanOutRef.current(new TextEncoder().encode(quoted));
               }}
             />
+            </div>
           )}
           end={(
-            <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg" style={{ background: palette.background }}>
+            <>
+            {dual && <>
+              <strong className="px-3 pt-2 text-xs">{t("zdx.label.ssh.localSide")}</strong>
+              <LocalFiles sessionId={sessionLive} folder={folder} change={setFolder} ready={!!target} tick={filesTick}
+                upload={names => void uploadLocal(names)} download={path => void downloadPaths([path])} />
+            </>}
+            <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ display:dual ? "none" : "flex", background: palette.background }}>
               <div className="relative min-h-0 flex-1" style={{ background: palette.background }} title={t("zdx.text.ssh.pointerHint")}>
-                <div ref={containerRef} className="h-full w-full overflow-hidden px-3 py-2" aria-label={t("zdx.label.ssh.terminal", { name: host.name })} />
+                <div ref={containerRef} className="h-full w-full overflow-hidden" style={{padding,boxSizing:"border-box"}} aria-label={t("zdx.label.ssh.terminal", { name: host.name })} />
                 {menuAt && (
                   <Dropdown
                     open
@@ -623,7 +681,7 @@ export default function TerminalView({
                         if (key === "paste") pasteInto(term);
                         if (key === "selectAll") term.selectAll();
                         if (key === "clear") term.clear();
-                        if (key === "search") searchInputRef.current?.focus();
+                        if (key === "search") showSearch();
                         if (key === "uploadFiles") void pickUpload("files");
                         if (key === "uploadFolder") void pickUpload("folder");
                       },
@@ -650,8 +708,14 @@ export default function TerminalView({
                   </div>
                 )}
               </div>
+            </div>
+            </>
+          )}
+        />
+      </div>
               {tasks.length > 0 && (
                 <div className="max-h-28 shrink-0 overflow-auto px-3 py-2">
+                  <strong className="text-xs">{t("zdx.label.ssh.queueTitle")} · {tasks.length}</strong>
                   {tasks.map((task) => {
                     const percent = transferPercent(task.done, task.total);
                     const text = transferText(t, i18n.language, task);
@@ -688,9 +752,11 @@ export default function TerminalView({
                   })}
                 </div>
               )}
-            </div>
-          )}
-        />
+      <div className="flex h-7 shrink-0 items-center gap-3 px-3 text-xs" style={{background:colors.colorFillQuaternary,color:colors.colorTextSecondary}}>
+        <span style={{color:phase === "ready" ? colors.colorSuccess : colors.colorTextSecondary}}>{sshPhaseText(t,phase)}</span>
+        <span className="truncate font-mono">{sshEndpoint(host)}</span>
+        <span className="min-w-0 flex-1 truncate" title={cwd}>{cwd}</span>
+        <span className="truncate" style={{color:colors.colorWarning}}>{host.groupName}</span>
       </div>
       <Modal
         open={Boolean(conflict)}
