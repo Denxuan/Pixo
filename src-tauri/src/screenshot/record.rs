@@ -634,8 +634,9 @@ fn unix_free_space(path: &Path) -> Option<u64> {
 #[cfg(windows)]
 fn windows_free_space(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    use windows::core::PCWSTR;
+    // `windows` in this module is the overlay helper. The Win32 crate is at the root.
+    use ::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use ::windows::core::PCWSTR;
     let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     wide.push(0);
     let mut free = 0u64;
