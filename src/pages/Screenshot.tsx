@@ -201,7 +201,7 @@ export default function ScreenshotPage() {
       )}
       {ready && notice && <Alert type="error" showIcon message={notice} />}
       {ready && desktop && enabled === true && (
-        <div className="grid shrink-0 grid-cols-2 gap-3 min-[900px]:grid-cols-4">
+        <div className="grid shrink-0 grid-cols-2 gap-3 min-[980px]:grid-cols-4">
           {([
             { mode: "capture" as const, icon: <ScissorOutlined />, title: t("zdx.label.screenshot.cardCapture"), description: t("zdx.text.screenshot.cardCapture"), disabled: blocked },
             { mode: "record" as const, icon: <VideoCameraOutlined />, title: t("zdx.label.screenshot.cardRecord"), description: t("zdx.text.screenshot.cardRecord"), disabled: blocked || !status?.canRecord },

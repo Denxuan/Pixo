@@ -35,7 +35,7 @@ export default function EndpointList({
   });
 
   return (
-    <WorkspaceMenu label={t("zdx.label.docker.backToEndpoints")} items={
+    <WorkspaceMenu storageKey="docker-endpoints" toggleLabel={t("zdx.label.docker.toggleSidebar")} label={t("zdx.label.docker.backToEndpoints")} items={
       (["all","local","ssh"] as const).map(id => ({
         id, label:id === "all" ? t("zdx.label.docker.backToEndpoints") : kindLabel(t,id),
         count:endpoints.filter(item => id === "all" || item.kind === id).length,

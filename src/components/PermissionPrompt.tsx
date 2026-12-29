@@ -99,7 +99,7 @@ export default function PermissionPrompt() {
       open={open}
       title={t("zdx.label.permission.title")}
       onCancel={() => setDismissed(true)}
-      maskClosable={false}
+      mask={{closable:false}}
       footer={<Button autoInsertSpace={false} onClick={() => setDismissed(true)}>{t("zdx.label.permission.later")}</Button>}
     >
       <Flex vertical gap={16}>

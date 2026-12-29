@@ -5,6 +5,8 @@
         "brew": "Homebrew"
       },
       "brew": {
+        "dependencies": "Dependencies ({{count}})",
+        "toggleSidebar": "Toggle sidebar",
         "viewMode": "Package view",
         "updatesView": "Updates ({{count}})",
         "installedView": "Installed ({{count}})",
@@ -69,6 +71,7 @@
         "disabled": "Homebrew is off.",
         "missing": "Homebrew was not found on this Mac.",
         "missingHelp": "Pixo only looks in /opt/homebrew and /usr/local. It does not install Homebrew for you.",
+        "processingPackages": "Processing packages…",
         "localHint": "Opening this page checks for updates over the network.",
         "treeHint": "The top level is software nothing else installed depends on. The next level is what it directly depends on.",
         "checkedAt": "Last read: {{time}}",

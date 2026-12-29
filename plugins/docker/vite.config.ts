@@ -95,6 +95,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
+      { find: "@/components/PaneGrip", replacement: path.join(pluginRoot, "../../src/components/PaneGrip.tsx") },
       { find: "@/components/WorkspaceMenu", replacement: path.join(pluginRoot, "../../src/components/WorkspaceMenu.tsx") },
       { find: /^react$/, replacement: shim("react.ts") },
       { find: /^react\/jsx-runtime$/, replacement: shim("jsx-runtime.ts") },

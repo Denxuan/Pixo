@@ -10,7 +10,7 @@
 
 .pixo-notes-sidebar {
   display: flex;
-  width: clamp(196px, 20vw, 280px);
+  box-sizing: border-box;
   flex-shrink: 0;
   flex-direction: column;
   border-right: 1px solid var(--notes-line);
@@ -323,7 +323,7 @@
 }
 
 .pixo-notes-outline {
-  width: 180px;
+  box-sizing: border-box;
   flex-shrink: 0;
   overflow: auto;
   padding: 8px;
@@ -354,6 +354,8 @@
 .pixo-notes-stage {
   min-width: 0;
   min-height: 0;
+  max-width: 820px;
+  margin-inline: auto;
   flex: 1;
   overflow: hidden;
 }
@@ -467,6 +469,7 @@
 }
 
 .pixo-notes-status {
+  min-height: 26px;
   display: flex;
   align-items: center;
   gap: 8px;

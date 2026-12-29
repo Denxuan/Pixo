@@ -752,7 +752,7 @@ export default function TerminalView({
                   })}
                 </div>
               )}
-      <div className="flex h-7 shrink-0 items-center gap-3 px-3 text-xs" style={{background:colors.colorFillQuaternary,color:colors.colorTextSecondary}}>
+      <div className="flex h-[26px] shrink-0 items-center gap-3 px-3 text-xs" style={{background:colors.colorFillQuaternary,color:colors.colorTextSecondary}}>
         <span style={{color:phase === "ready" ? colors.colorSuccess : colors.colorTextSecondary}}>{sshPhaseText(t,phase)}</span>
         <span className="truncate font-mono">{sshEndpoint(host)}</span>
         <span className="min-w-0 flex-1 truncate" title={cwd}>{cwd}</span>

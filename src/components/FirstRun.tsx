@@ -117,7 +117,7 @@ export default function FirstRun() {
   const title = step === "tools" ? t("zdx.label.intro.tools") : step === "access" ? t("zdx.label.intro.access") : t("zdx.label.intro.ready");
 
   return (
-    <Modal open={open} title={title} footer={null} closable={step !== "access"} onCancel={() => finish()} maskClosable={false} width={520}>
+    <Modal open={open} title={title} footer={null} closable={step !== "access"} onCancel={() => finish()} mask={{closable:false}} centered width={520} styles={{body:{maxHeight:"calc(100vh - 136px)",overflowY:"auto"}}}>
       {notice && <Alert className="mb-3" type="warning" showIcon message={notice} />}
       {step === "tools" && (
         <Flex vertical gap={12}>

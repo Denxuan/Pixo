@@ -2,6 +2,8 @@
   "zdx": {
     "label": {
       "api": {
+        "expandResponse": "放大响应",
+        "restoreEditor": "恢复编辑",
         "arrange": "请求与响应布局",
         "below": "上下",
         "beside": "左右",

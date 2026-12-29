@@ -1,19 +1,26 @@
 import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
-import { screenshotRecordClose, screenshotRecordCopy, screenshotRecordDownload, screenshotRecordPause, screenshotRecordPreview, screenshotRecordResume, screenshotRecordStop, toScreenshotError } from "@/api/screenshot";
+import { screenshotRecordClose, screenshotRecordCopy, screenshotRecordDiscard, screenshotRecordDownload, screenshotRecordMeta, screenshotRecordPause, screenshotRecordPreview, screenshotRecordResume, screenshotRecordStop, toScreenshotError } from "@/api/screenshot";
 import { PreviewViewport, ZoomButtons, usePreviewZoom } from "@/components/PreviewZoom";
+import { RECORD_SEEK_SECONDS, clampSeek, formatRecordBytes, ignoreRecordRepeat } from "@/utils/recordUi";
 import { draggedOrigin } from "@/utils/screenshotGeometry";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 
 type RecordPhase = "recording" | "paused" | "exporting" | "saved" | "error";
 type RecordFormat = "gif" | "mp4";
+type LeaveAsk = "close" | null;
 
 type RecordPayload = {
   phase?: RecordPhase;
   format?: RecordFormat;
   code?: string;
   params?: Record<string, unknown>;
+  generation?: number;
+  bytes?: number;
+  mic?: number;
+  progress?: number;
+  interrupted?: boolean;
 };
 
 function isFormat(value: unknown): value is RecordFormat {
@@ -51,15 +58,24 @@ export default function ScreenshotRecorder() {
   const [mediaUrl, setMediaUrl] = useState("");
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [bytes, setBytes] = useState(0);
+  const [mic, setMic] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const [leaveAsk, setLeaveAsk] = useState<LeaveAsk>(null);
+  const [playing, setPlaying] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [current, setCurrent] = useState(0);
+  const [duration, setDuration] = useState(0);
   const phaseRef = useRef<RecordPhase>("recording");
   const elapsedBaseRef = useRef(0);
   const runStartedRef = useRef(Date.now());
+  const generationRef = useRef<number | undefined>(undefined);
   const zoom = usePreviewZoom();
   phaseRef.current = phase;
 
   useEffect(() => {
     rootRef.current?.focus();
-  }, [phase]);
+  }, [phase, leaveAsk]);
 
   useEffect(() => {
     let alive = true;
@@ -73,8 +89,7 @@ export default function ScreenshotRecorder() {
     };
     const showMedia = (token: number, bytes: Uint8Array, kind: RecordFormat) => {
       if (!alive || token !== generation) return;
-      const copy = new Uint8Array(bytes);
-      const url = URL.createObjectURL(new Blob([copy], { type: kind === "mp4" ? "video/mp4" : "image/gif" }));
+      const url = URL.createObjectURL(new Blob([bytes.slice()], { type: kind === "mp4" ? "video/mp4" : "image/gif" }));
       if (mediaRef.current) URL.revokeObjectURL(mediaRef.current);
       mediaRef.current = url;
       formatRef.current = kind;
@@ -85,20 +100,35 @@ export default function ScreenshotRecorder() {
       zoom.reset();
     };
     const loadMedia = (token: number, kind: RecordFormat | undefined, reportError: boolean) => {
-      void screenshotRecordPreview().then((bytes) => {
-        showMedia(token, bytes, kind ?? sniffFormat(bytes));
+      void screenshotRecordPreview(generationRef.current).then((next) => {
+        showMedia(token, next, kind ?? sniffFormat(next));
       }).catch((error) => {
         if (!alive || token !== generation || !reportError) return;
         setNotice(screenshotErrorText(tRef.current, toScreenshotError(error)));
       });
+      void screenshotRecordMeta().then((meta) => {
+        if (!alive || token !== generation) return;
+        setBytes(meta.bytes);
+        generationRef.current = meta.generation;
+      }).catch(() => undefined);
     };
     const rememberFormat = (value: unknown) => {
       if (!isFormat(value)) return;
       formatRef.current = value;
       setFormat(value);
     };
+    const acceptGeneration = (value: unknown) => {
+      if (typeof value !== "number" || !Number.isFinite(value)) return true;
+      if (generationRef.current == null) generationRef.current = value;
+      return value === generationRef.current;
+    };
     void listen<RecordPayload>("screenshot://record", (event) => {
       const payload = event.payload;
+      if (!acceptGeneration(payload.generation) && payload.phase !== "recording") return;
+      if (typeof payload.generation === "number") generationRef.current = payload.generation;
+      if (typeof payload.bytes === "number") setBytes(payload.bytes);
+      if (typeof payload.mic === "number") setMic(payload.mic);
+      if (typeof payload.progress === "number") setProgress(payload.progress);
       if (payload.phase === "paused") {
         if (phaseRef.current === "recording") {
           const next = elapsedBaseRef.current + (Date.now() - runStartedRef.current);
@@ -120,9 +150,13 @@ export default function ScreenshotRecorder() {
         setPhase("recording");
         setMessage("");
         setNotice("");
+        setLeaveAsk(null);
         elapsedBaseRef.current = 0;
         runStartedRef.current = Date.now();
         setElapsed(0);
+        setBytes(0);
+        setMic(0);
+        setProgress(0);
         return;
       }
       if (payload.phase === "exporting") {
@@ -134,7 +168,7 @@ export default function ScreenshotRecorder() {
         const token = generation;
         rememberFormat(payload.format);
         setPhase("saved");
-        setNotice("");
+        setNotice(payload.interrupted ? tRef.current("zdx.text.screenshot.recordInterrupted") : "");
         loadMedia(token, isFormat(payload.format) ? payload.format : formatRef.current, true);
         return;
       }
@@ -158,12 +192,28 @@ export default function ScreenshotRecorder() {
     if (phase !== "saved" || format !== "mp4") return;
     const video = videoRef.current;
     if (!video) return;
-    video.muted = false;
+    video.muted = muted;
+    const sync = () => {
+      setCurrent(video.currentTime);
+      setDuration(Number.isFinite(video.duration) ? video.duration : 0);
+      setPlaying(!video.paused);
+    };
+    video.addEventListener("timeupdate", sync);
+    video.addEventListener("loadedmetadata", sync);
+    video.addEventListener("play", sync);
+    video.addEventListener("pause", sync);
     void video.play().catch(() => {
       video.muted = true;
+      setMuted(true);
       void video.play().catch(() => undefined);
     });
-  }, [phase, format, mediaUrl]);
+    return () => {
+      video.removeEventListener("timeupdate", sync);
+      video.removeEventListener("loadedmetadata", sync);
+      video.removeEventListener("play", sync);
+      video.removeEventListener("pause", sync);
+    };
+  }, [phase, format, mediaUrl, muted]);
 
   useEffect(() => {
     if (phase !== "recording") return;
@@ -174,32 +224,92 @@ export default function ScreenshotRecorder() {
   }, [phase]);
 
   function togglePause() {
-    if (phase === "recording") void screenshotRecordPause().catch((error) => setNotice(screenshotErrorText(t, toScreenshotError(error))));
-    if (phase === "paused") void screenshotRecordResume().catch((error) => setNotice(screenshotErrorText(t, toScreenshotError(error))));
+    if (phase === "recording") void screenshotRecordPause(generationRef.current).catch((error) => setNotice(screenshotErrorText(t, toScreenshotError(error))));
+    if (phase === "paused") void screenshotRecordResume(generationRef.current).catch((error) => setNotice(screenshotErrorText(t, toScreenshotError(error))));
+  }
+
+  function askLeave() {
+    setLeaveAsk("close");
+  }
+
+  async function saveAndClose() {
+    try {
+      const saved = await screenshotRecordDownload(generationRef.current);
+      setNotice(t("zdx.text.screenshot.saved", { path: saved.path }));
+      await screenshotRecordClose(generationRef.current);
+    } catch (error) {
+      setNotice(screenshotErrorText(t, toScreenshotError(error)));
+    }
+  }
+
+  function discardAndClose() {
+    void screenshotRecordDiscard().catch((error) => setNotice(screenshotErrorText(t, toScreenshotError(error))));
+  }
+
+  function togglePlay() {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => undefined);
+    else video.pause();
+  }
+
+  function seekBy(delta: number) {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = clampSeek(video.currentTime, video.duration || 0, delta);
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (zoom.onKeyDown(event)) return;
+    if (leaveAsk) {
+      if (event.key === "Escape" && !ignoreRecordRepeat(event)) {
+        event.preventDefault();
+        setLeaveAsk(null);
+      }
+      return;
+    }
     if ((event.key === " " || event.key === "Spacebar") && (phase === "recording" || phase === "paused")) {
       event.preventDefault();
-      togglePause();
+      if (!ignoreRecordRepeat(event)) togglePause();
       return;
+    }
+    if (phase === "saved" && format === "mp4") {
+      if (event.key === " " || event.key === "Spacebar") {
+        event.preventDefault();
+        if (!ignoreRecordRepeat(event)) togglePlay();
+        return;
+      }
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        seekBy(-RECORD_SEEK_SECONDS);
+        return;
+      }
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        seekBy(RECORD_SEEK_SECONDS);
+        return;
+      }
+      if (event.key === "m" || event.key === "M") {
+        event.preventDefault();
+        setMuted((value) => !value);
+        return;
+      }
     }
     if (event.key === "Escape" && (phase === "recording" || phase === "paused")) {
       event.preventDefault();
-      void screenshotRecordStop();
+      if (!ignoreRecordRepeat(event)) void screenshotRecordStop(generationRef.current);
       return;
     }
     if (event.key === "Escape" && phase === "saved") {
       event.preventDefault();
-      void screenshotRecordClose();
+      if (!ignoreRecordRepeat(event)) askLeave();
     }
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     if (event.button !== 0) return;
-    if (target.closest("button") && !target.closest("[data-drag-handle]")) return;
+    if (target.closest("button, input") && !target.closest("[data-drag-handle]")) return;
     event.preventDefault();
     const surface = event.currentTarget;
     surface.setPointerCapture(event.pointerId);
@@ -261,7 +371,7 @@ export default function ScreenshotRecorder() {
 
   async function downloadFile() {
     try {
-      const saved = await screenshotRecordDownload();
+      const saved = await screenshotRecordDownload(generationRef.current);
       setNotice(t("zdx.text.screenshot.saved", { path: saved.path }));
     } catch (error) {
       setNotice(screenshotErrorText(t, toScreenshotError(error)));
@@ -270,12 +380,25 @@ export default function ScreenshotRecorder() {
 
   async function copyFile() {
     try {
-      await screenshotRecordCopy();
-      await screenshotRecordClose();
+      await screenshotRecordCopy(generationRef.current);
+      await screenshotRecordClose(generationRef.current);
     } catch (error) {
       setNotice(screenshotErrorText(t, toScreenshotError(error)));
     }
   }
+
+  const leaveDialog = leaveAsk ? (
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 p-3" onPointerDown={(event) => event.stopPropagation()}>
+      <div role="dialog" aria-label={t("zdx.text.screenshot.recordLeaveTitle")} className="flex w-full max-w-xs flex-col gap-2 rounded-lg p-3 text-sm" style={{ background: "rgba(28, 28, 28, 0.96)" }}>
+        <p>{t("zdx.text.screenshot.recordLeaveTitle")}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="h-8 rounded-lg border-0 bg-[#3B82F6] px-3 text-white" onClick={() => void saveAndClose()}>{t("zdx.label.screenshot.recordSave")}</button>
+          <button type="button" className="h-8 rounded-lg border-0 bg-transparent px-3 text-white hover:bg-white/15" onClick={() => discardAndClose()}>{t("zdx.label.screenshot.recordDiscard")}</button>
+          <button type="button" className="h-8 rounded-lg border-0 bg-transparent px-3 text-white hover:bg-white/15" onClick={() => setLeaveAsk(null)}>{t("zdx.label.screenshot.cancel")}</button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   if (phase === "saved") {
     return (
@@ -287,10 +410,11 @@ export default function ScreenshotRecorder() {
         className={dragging ? "relative h-screen w-screen cursor-grabbing overflow-hidden bg-black text-white outline-none" : "relative h-screen w-screen cursor-grab overflow-hidden bg-black text-white outline-none"}
         onKeyDown={onKeyDown}
         onPointerDown={onPointerDown}
+        onContextMenu={(event) => event.preventDefault()}
       >
         {mediaUrl && format === "mp4" ? (
           <PreviewViewport zoom={zoom}>
-            <video ref={videoRef} src={mediaUrl} aria-label={t("zdx.label.screenshot.recordPreview")} className="pointer-events-none h-full w-full object-contain" autoPlay loop playsInline />
+            <video ref={videoRef} src={mediaUrl} aria-label={t("zdx.label.screenshot.recordPreview")} className="pointer-events-none h-full w-full object-contain" playsInline />
           </PreviewViewport>
         ) : mediaUrl ? (
           <PreviewViewport zoom={zoom}>
@@ -307,25 +431,52 @@ export default function ScreenshotRecorder() {
           <PreviewButton label={t("zdx.label.screenshot.copy")} onClick={() => void copyFile()}>
             <PreviewGlyph name="copy" />
           </PreviewButton>
-          <PreviewButton label={t("zdx.label.screenshot.recordClose")} onClick={() => void screenshotRecordClose()}>
+          <PreviewButton label={t("zdx.label.screenshot.recordClose")} onClick={() => askLeave()}>
             <PreviewGlyph name="close" />
           </PreviewButton>
         </div>
-        {notice && <div className="absolute bottom-2 left-2 right-2 rounded bg-black/80 px-2 py-1 text-xs text-white">{notice}</div>}
+        {format === "mp4" && mediaUrl ? (
+          <div className="absolute right-2 bottom-2 left-2 flex cursor-default items-center gap-2 rounded-lg px-2 py-1" style={{ background: "rgba(28, 28, 28, 0.92)" }} onPointerDown={(event) => event.stopPropagation()}>
+            <PreviewButton label={playing ? t("zdx.label.screenshot.recordPause") : t("zdx.label.screenshot.recordPlay")} placement="top" onClick={() => togglePlay()}>
+              <PreviewGlyph name={playing ? "pause" : "play"} />
+            </PreviewButton>
+            <input
+              type="range"
+              min={0}
+              max={duration || 0}
+              step={0.1}
+              value={Math.min(current, duration || 0)}
+              aria-label={t("zdx.label.screenshot.recordSeek")}
+              className="min-w-0 flex-1"
+              onChange={(event) => {
+                const video = videoRef.current;
+                if (!video) return;
+                video.currentTime = Number(event.target.value);
+              }}
+            />
+            <span className="shrink-0 text-xs tabular-nums">{formatClock(current * 1000)} / {formatClock(duration * 1000)}</span>
+            <PreviewButton label={muted ? t("zdx.label.screenshot.recordUnmute") : t("zdx.label.screenshot.recordMute")} placement="top" onClick={() => setMuted((value) => !value)}>
+              <PreviewGlyph name={muted ? "muted" : "sound"} />
+            </PreviewButton>
+          </div>
+        ) : null}
+        {bytes > 0 ? <div className="absolute bottom-12 left-2 rounded bg-black/80 px-2 py-1 text-xs text-white">{formatRecordBytes(bytes)}</div> : null}
+        {notice && <div className="absolute bottom-12 left-2 right-2 rounded bg-black/80 px-2 py-1 text-xs text-white">{notice}</div>}
+        {leaveDialog}
       </div>
     );
   }
 
   const status = phase === "exporting"
-    ? t("zdx.text.screenshot.recordExporting", { format: formatLabel(format) })
+    ? t("zdx.text.screenshot.recordExportProgress", { format: formatLabel(format), progress })
     : phase === "error"
       ? message
       : phase === "paused"
-        ? t("zdx.text.screenshot.recordPaused", { time: formatClock(elapsed) })
-        : t("zdx.text.screenshot.recordClock", { time: formatClock(elapsed) });
+        ? t("zdx.text.screenshot.recordPausedSize", { time: formatClock(elapsed), size: formatRecordBytes(bytes) })
+        : t("zdx.text.screenshot.recordClockSize", { time: formatClock(elapsed), size: formatRecordBytes(bytes) });
 
   return (
-    <div className="box-border flex h-full w-full items-center justify-center" style={{ padding: "64px 20px" }}>
+    <div className="box-border flex h-full w-full items-center justify-center" style={{ padding: "64px 20px" }} onContextMenu={(event) => event.preventDefault()}>
       <div
         ref={rootRef}
         tabIndex={0}
@@ -353,16 +504,18 @@ export default function ScreenshotRecorder() {
         {phase === "paused" ? <span className="ml-1 h-2 w-2 shrink-0 rounded-full bg-[#F5A524]" /> : null}
         <span className="min-w-0 flex-1 truncate px-1 text-sm tabular-nums">{status}</span>
         {phase === "recording" || phase === "paused" ? (
+          <span className="mx-1 h-2 w-8 shrink-0 overflow-hidden rounded-full bg-white/15" aria-label={t("zdx.label.screenshot.recordMicLevel")} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={mic}>
+            <span className="block h-full bg-[#30D158]" style={{ width: `${Math.max(0, Math.min(100, mic))}%` }} />
+          </span>
+        ) : null}
+        {notice && phase !== "error" ? <span className="max-w-24 truncate text-xs text-white/80">{notice}</span> : null}
+        {phase === "recording" || phase === "paused" ? (
           <>
             <Tooltip title={phase === "paused" ? t("zdx.label.screenshot.recordResume") : t("zdx.label.screenshot.recordPause")} placement="top" mouseEnterDelay={0.2}>
               <button
                 type="button"
                 aria-label={phase === "paused" ? t("zdx.label.screenshot.recordResume") : t("zdx.label.screenshot.recordPause")}
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  togglePause();
-                }}
+                onClick={() => togglePause()}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent p-0 text-white hover:bg-white/15"
               >
                 {phase === "paused" ? <RecordGlyph name="resume" /> : <RecordGlyph name="pause" />}
@@ -372,11 +525,7 @@ export default function ScreenshotRecorder() {
               <button
                 type="button"
                 aria-label={t("zdx.label.screenshot.recordStop")}
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  void screenshotRecordStop();
-                }}
+                onClick={() => void screenshotRecordStop(generationRef.current)}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent p-0 text-[#FF453A] hover:bg-white/15"
               >
                 <span className="block h-2.5 w-2.5 rounded-sm bg-[#FF453A]" />
@@ -443,12 +592,16 @@ function RecordGlyph({ name }: { name: "pause" | "resume" }) {
   );
 }
 
-function PreviewGlyph({ name }: { name: "copy" | "close" | "download" }) {
+function PreviewGlyph({ name }: { name: "copy" | "close" | "download" | "play" | "pause" | "sound" | "muted" }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
       {name === "download" && <path d="M12 4 v10 M8 10 l4 4 4-4 M5 19 h14" />}
       {name === "copy" && <path d="M8 8 h10 v12 H8 z M6 16 H5 V4 h10 v2" />}
       {name === "close" && <path d="M7 7 l10 10 M17 7 L7 17" />}
+      {name === "play" && <path d="M8 5.5 v13 l11 -6.5 z" fill="currentColor" stroke="none" />}
+      {name === "pause" && <path d="M8 5 h3 v14 H8 z M13 5 h3 v14 h-3 z" fill="currentColor" stroke="none" />}
+      {name === "sound" && <path d="M4 10 h4 l5-4 v12 l-5-4 H4 z M16 9 a4 4 0 0 1 0 6" />}
+      {name === "muted" && <path d="M4 10 h4 l5-4 v12 l-5-4 H4 z M16 10 l5 5 M21 10 l-5 5" />}
     </svg>
   );
 }

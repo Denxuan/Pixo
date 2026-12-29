@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS shot_meta (
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryItem {
+    pub can_delete_file: bool,
     pub id: i64,
     pub kind: String,
     pub path: String,
@@ -78,26 +79,6 @@ impl Library {
             )
             .map_err(storage)?;
         Ok(())
-    }
-
-    pub fn note_recent(&self, text: &str, within_ms: i64) -> Result<bool, ScreenshotError> {
-        let Some(stored) = clip_text(Some(text)) else {
-            return Ok(false);
-        };
-        let changed = self
-            .conn
-            .execute(
-                "UPDATE shot_files SET text = ?1
-                 WHERE id = (
-                   SELECT id FROM shot_files
-                   WHERE kind = 'image' AND created_at >= ?2
-                   ORDER BY created_at DESC, id DESC
-                   LIMIT 1
-                 )",
-                params![stored, now_millis().saturating_sub(within_ms)],
-            )
-            .map_err(storage)?;
-        Ok(changed > 0)
     }
 
     pub fn list(
@@ -155,13 +136,13 @@ impl Library {
             .ok_or_else(|| ScreenshotError::new("not_found"))
     }
 
-    pub fn set_text(&self, id: i64, text: &str) -> Result<(), ScreenshotError> {
+    pub fn set_text(&self, id: i64, path: &str, text: &str) -> Result<(), ScreenshotError> {
         let stored = clip_text(Some(text)).ok_or_else(|| ScreenshotError::new("invalid_input"))?;
         let changed = self
             .conn
             .execute(
-                "UPDATE shot_files SET text = ?1 WHERE id = ?2 AND kind = 'image'",
-                params![stored, id],
+                "UPDATE shot_files SET text = ?1 WHERE id = ?2 AND kind = 'image' AND path = ?3",
+                params![stored, id, path],
             )
             .map_err(storage)?;
         if changed == 0 {
@@ -170,25 +151,37 @@ impl Library {
         Ok(())
     }
 
-    pub fn delete(&self, id: i64, save_dir: &Path) -> Result<(), ScreenshotError> {
-        let path: String = self
-            .conn
-            .query_row(
-                "SELECT path FROM shot_files WHERE id = ?1",
-                params![id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(storage)?
-            .ok_or_else(|| ScreenshotError::new("not_found"))?;
-        let file = PathBuf::from(&path);
-        if file.is_file() && inside_dir(save_dir, &file) {
-            fs::remove_file(&file).map_err(|_| ScreenshotError::new("storage"))?;
+    // Removing history is metadata-only. Never allow bulk disk deletion.
+    pub fn delete(
+        &self,
+        targets: &[(i64, String)],
+        delete_file: bool,
+        save_dir: &Path,
+    ) -> Result<(), ScreenshotError> {
+        if targets.is_empty() || targets.len() > 200 || (delete_file && targets.len() != 1) {
+            return Err(ScreenshotError::new("invalid_input"));
         }
-        self.conn
-            .execute("DELETE FROM shot_files WHERE id = ?1", params![id])
-            .map_err(storage)?;
-        Ok(())
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        for (id, path) in targets {
+            // A stale selection must not delete a different file after SQLite reuses an id.
+            let count = tx
+                .execute(
+                    "DELETE FROM shot_files WHERE id = ?1 AND path = ?2",
+                    params![id, path],
+                )
+                .map_err(storage)?;
+            if count != 1 {
+                return Err(ScreenshotError::new("not_found"));
+            }
+            if delete_file {
+                let file = Path::new(path);
+                if !file.is_file() || !inside_dir(save_dir, file) {
+                    return Err(ScreenshotError::new("invalid_input"));
+                }
+                fs::remove_file(file).map_err(storage)?;
+            }
+        }
+        tx.commit().map_err(storage)
     }
 
     fn adopt_save_dir(&self, save_dir: &Path) -> Result<(), ScreenshotError> {
@@ -256,6 +249,7 @@ fn map_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<LibraryItem> {
         .unwrap_or_else(|| path.clone());
     let text: Option<String> = row.get(5)?;
     Ok(LibraryItem {
+        can_delete_file: false,
         id: row.get(0)?,
         kind: row.get(1)?,
         path,
@@ -300,7 +294,7 @@ fn matches_shot(path: &str, text: Option<&str>, query: Option<&str>) -> bool {
     name.contains(&needle) || text.is_some_and(|value| value.to_lowercase().contains(&needle))
 }
 
-fn inside_dir(root: &Path, file: &Path) -> bool {
+pub(super) fn inside_dir(root: &Path, file: &Path) -> bool {
     let Ok(root) = root.canonicalize() else {
         return false;
     };
@@ -327,6 +321,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn batch_removal_is_atomic_and_never_deletes_files() {
+        let root = std::env::temp_dir().join(format!(
+            "pixo-batch-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        let save = root.join("Pixo");
+        fs::create_dir_all(&save).unwrap();
+        let a = save.join("a.png");
+        let b = root.join("b.png");
+        fs::write(&a, b"a").unwrap();
+        fs::write(&b, b"b").unwrap();
+        let db = Library::open(&root.join("library.db"), &save).unwrap();
+        db.remember(&b, None).unwrap();
+        let rows = db.list(None, 20).unwrap();
+        let targets: Vec<_> = rows.iter().map(|row| (row.id, row.path.clone())).collect();
+        assert_eq!(targets.len(), 2);
+        assert!(db.delete(&targets, true, &save).is_err());
+        let outside = targets
+            .iter()
+            .find(|(_, path)| Path::new(path) == b)
+            .unwrap();
+        assert!(
+            db.delete(std::slice::from_ref(outside), true, &save)
+                .is_err()
+        );
+        assert!(db.set_text(targets[0].0, &targets[1].1, "wrong").is_err());
+        db.set_text(targets[0].0, &targets[0].1, "correct").unwrap();
+        assert_eq!(db.list(Some("correct"), 20).unwrap()[0].id, targets[0].0);
+        let mut stale = targets.clone();
+        stale[1].1.push('x');
+        assert!(db.delete(&stale, false, &save).is_err());
+        assert_eq!(db.list(None, 20).unwrap().len(), 2);
+        db.delete(&targets, false, &save).unwrap();
+        assert!(db.list(None, 20).unwrap().is_empty());
+        assert!(a.exists() && b.exists());
+        drop(db);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn remembers_lists_and_deletes_inside_the_save_dir() {
         let root = std::env::temp_dir().join(format!(
             "pixo-shots-{}-{}",
@@ -344,7 +379,9 @@ mod tests {
         library.remember(&picture, Some("hello")).unwrap();
         let found = library.list(Some("hello"), 20).unwrap();
         assert_eq!(found.len(), 1);
-        library.delete(found[0].id, &save).unwrap();
+        library
+            .delete(&[(found[0].id, found[0].path.clone())], true, &save)
+            .unwrap();
         assert!(!picture.exists());
         assert!(library.list(None, 20).unwrap().is_empty());
         let _ = fs::remove_dir_all(root);

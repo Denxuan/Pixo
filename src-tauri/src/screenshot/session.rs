@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -11,7 +11,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use super::bytes::{decode_base64, decode_rgba_png, encode_jpeg};
 use super::capture::{self, CapturedMonitor};
-use super::clock::unique_file;
+use super::clock::local_stamp;
 use super::error::ScreenshotError;
 use super::frame;
 use super::library::{Library, LibraryItem};
@@ -86,6 +86,7 @@ struct HiddenWindow {
 }
 
 struct LiveSession {
+    saved_path: Option<PathBuf>,
     id: u64,
     frames: Vec<Vec<u8>>,
     monitors: Vec<MonitorInfo>,
@@ -111,10 +112,10 @@ struct Inner {
     shortcut: Mutex<Option<String>>,
     record_shortcut: Mutex<Option<String>>,
     library: Mutex<Option<Library>>,
-    ocr_note: Mutex<Option<(String, Instant)>>,
     app: AppHandle,
     next_id: AtomicU64,
     starting: AtomicBool,
+    last_scroll: Mutex<Option<(u64, u32, f64, f64, f64, f64)>>,
 }
 
 pub struct ScreenshotState {
@@ -141,10 +142,10 @@ pub fn initialize(app: AppHandle) -> Result<ScreenshotState, ScreenshotError> {
             shortcut: Mutex::new(None),
             record_shortcut: Mutex::new(None),
             library: Mutex::new(library),
-            ocr_note: Mutex::new(None),
             app: app.clone(),
             next_id: AtomicU64::new(1),
             starting: AtomicBool::new(false),
+            last_scroll: Mutex::new(None),
         }),
     };
     if let Some(cache) = cache_root(&app) {
@@ -358,6 +359,7 @@ impl ScreenshotState {
 
     pub fn start_record(
         &self,
+        session_id: u64,
         monitor_index: u32,
         x: f64,
         y: f64,
@@ -382,6 +384,12 @@ impl ScreenshotState {
         if super::record::is_active() {
             return Err(ScreenshotError::new("busy"));
         }
+        if super::record::has_held() {
+            return Err(ScreenshotError::with_params(
+                "busy",
+                serde_json::json!({ "reason": "held" }),
+            ));
+        }
         if !x.is_finite()
             || !y.is_finite()
             || !width.is_finite()
@@ -401,6 +409,7 @@ impl ScreenshotState {
             .unwrap_or_else(|error| error.into_inner());
         let live = session
             .as_ref()
+            .filter(|session| session.id == session_id)
             .ok_or_else(|| ScreenshotError::new("cancelled"))?;
         let monitor = live
             .monitors
@@ -412,6 +421,7 @@ impl ScreenshotState {
             return Err(ScreenshotError::new("invalid_input"));
         }
         let plan = super::record::RecordPlan {
+            session_id: live.id,
             monitor_index: monitor_index as usize,
             x: x.round().max(0.0) as u32,
             y: y.round().max(0.0) as u32,
@@ -498,7 +508,7 @@ impl ScreenshotState {
             .ok_or_else(|| ScreenshotError::new("cancelled"))
     }
 
-    pub fn frame(&self, index: u32) -> Result<Vec<u8>, ScreenshotError> {
+    pub fn frame(&self, session_id: u64, index: u32) -> Result<Vec<u8>, ScreenshotError> {
         let session = self
             .inner
             .session
@@ -506,6 +516,7 @@ impl ScreenshotState {
             .unwrap_or_else(|error| error.into_inner());
         let session = session
             .as_ref()
+            .filter(|session| session.id == session_id)
             .ok_or_else(|| ScreenshotError::new("cancelled"))?;
         session
             .frames
@@ -516,7 +527,7 @@ impl ScreenshotState {
 
     pub fn scroll_capture(
         &self,
-        label: &str,
+        session_id: u64,
         monitor_index: u32,
         x: f64,
         y: f64,
@@ -544,6 +555,7 @@ impl ScreenshotState {
                 .unwrap_or_else(|error| error.into_inner());
             let session = session
                 .as_ref()
+                .filter(|session| session.id == session_id)
                 .ok_or_else(|| ScreenshotError::new("cancelled"))?;
             let monitor = session
                 .monitors
@@ -562,12 +574,17 @@ impl ScreenshotState {
         };
         super::scroll::clear_stop();
         super::scroll::set_auto(scroll_auto);
+        *self
+            .inner
+            .last_scroll
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) =
+            Some((session_id, monitor_index, x, y, width, height));
         let app = &self.inner.app;
-        let _ = label;
         let generation = super::scroll::next_generation();
         let _ = app.emit(
             "screenshot://scroll-begin",
-            serde_json::json!({ "generation": generation }),
+            serde_json::json!({ "sessionId": session_id, "generation": generation }),
         );
         let parked = park_scroll_hud(app, &monitor, area);
         let mut restored = ScrollRestore {
@@ -580,7 +597,8 @@ impl ScreenshotState {
         }
         let cursor = scroll_cursor(&monitor, area);
         let app_handle = app.clone();
-        let strip = super::scroll::capture_strip(
+        let status_handle = app.clone();
+        let captured = super::scroll::capture_strip(
             monitor_index as usize,
             area.0,
             area.1,
@@ -594,14 +612,31 @@ impl ScreenshotState {
                 let _ = app_handle.emit(
                     "screenshot://scroll",
                     serde_json::json!({
-                        "generation": generation,
+                        "sessionId": session_id, "generation": generation,
                         "height": height,
                         "preview": preview,
                     }),
                 );
             },
+            move |tick| {
+                let _ = status_handle.emit(
+                    "screenshot://scroll-status",
+                    serde_json::json!({
+                        "sessionId": session_id,
+                        "generation": generation,
+                        "auto": tick.auto,
+                        "driving": tick.driving,
+                        "permission": tick.permission,
+                        "pointerOut": tick.pointer_out,
+                        "matchLost": tick.match_lost,
+                        "speed": tick.speed,
+                    }),
+                );
+            },
         );
-        let strip = strip?;
+        let captured = captured?;
+        let end = captured.end;
+        let strip = captured.strip;
         let encoded = frame::encode(strip.width, strip.height, &strip.rgba)?;
         let mut slot = self
             .inner
@@ -610,6 +645,7 @@ impl ScreenshotState {
             .unwrap_or_else(|error| error.into_inner());
         let session = slot
             .as_mut()
+            .filter(|session| session.id == session_id)
             .ok_or_else(|| ScreenshotError::new("cancelled"))?;
         let index = monitor_index as usize;
         if index >= session.frames.len() || index >= session.content.len() {
@@ -647,18 +683,34 @@ impl ScreenshotState {
         let _ = app.emit(
             "screenshot://scroll-result",
             serde_json::json!({
-                "generation": generation,
+                "sessionId": session_id, "generation": generation,
                 "preview": preview,
                 "width": strip.width,
                 "height": strip.height,
+                "reason": end.as_str(),
             }),
         );
         restored.retain = true;
         Ok(())
     }
 
+    pub fn scroll_retry(&self, session_id: u64) -> Result<(), ScreenshotError> {
+        let job = self
+            .inner
+            .last_scroll
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+            .ok_or_else(|| ScreenshotError::new("not_found"))?;
+        if job.0 != session_id {
+            return Err(ScreenshotError::new("cancelled"));
+        }
+        self.scroll_capture(job.0, job.1, job.2, job.3, job.4, job.5)
+    }
+
     pub fn commit(
         &self,
+        session_id: u64,
         base_version: u64,
         document: EditorDocument,
     ) -> Result<SessionView, ScreenshotError> {
@@ -669,6 +721,7 @@ impl ScreenshotState {
             .unwrap_or_else(|error| error.into_inner());
         let session = slot
             .as_mut()
+            .filter(|session| session.id == session_id)
             .ok_or_else(|| ScreenshotError::new("cancelled"))?;
         if let Some(signature) = capture::monitor_signature() {
             if signature != session.signature {
@@ -698,21 +751,16 @@ impl ScreenshotState {
         Ok(view)
     }
 
-    pub fn undo(&self) -> Result<SessionView, ScreenshotError> {
-        self.step(true)
+    pub fn undo(&self, session_id: u64) -> Result<SessionView, ScreenshotError> {
+        self.step(session_id, true)
     }
 
-    pub fn redo(&self) -> Result<SessionView, ScreenshotError> {
-        self.step(false)
+    pub fn redo(&self, session_id: u64) -> Result<SessionView, ScreenshotError> {
+        self.step(session_id, false)
     }
 
     pub fn cancel(&self) -> Result<(), ScreenshotError> {
-        super::scroll::request_stop();
-        super::ocr::cancel_recognition();
-        cancel_capture_delay();
-        self.finish_session(false)?;
-        self.emit_session("cancelled", None);
-        Ok(())
+        self.end_session(None, true)
     }
 
     fn wait_capture_delay(&self, mode: &str) -> Result<(), ScreenshotError> {
@@ -736,19 +784,19 @@ impl ScreenshotState {
             if DELAY_CANCEL.load(Ordering::SeqCst) {
                 return Err(ScreenshotError::new("cancelled"));
             }
-            let _ = self.inner.app.emit(
-                "screenshot://delay",
-                serde_json::json!({ "seconds": left }),
-            );
+            let _ = self
+                .inner
+                .app
+                .emit("screenshot://delay", serde_json::json!({ "seconds": left }));
             for _ in 0..5 {
                 if DELAY_CANCEL.load(Ordering::SeqCst) {
                     return Err(ScreenshotError::new("cancelled"));
                 }
                 std::thread::sleep(Duration::from_millis(200));
-                let _ = self.inner.app.emit(
-                    "screenshot://delay",
-                    serde_json::json!({ "seconds": left }),
-                );
+                let _ = self
+                    .inner
+                    .app
+                    .emit("screenshot://delay", serde_json::json!({ "seconds": left }));
             }
         }
         if DELAY_CANCEL.load(Ordering::SeqCst) {
@@ -762,18 +810,18 @@ impl ScreenshotState {
         Ok(CopyResult { history })
     }
 
-    pub fn copy_frame(&self) -> Result<CopyResult, ScreenshotError> {
-        let png = self.frame_png()?;
+    pub fn copy_frame(&self, session_id: u64) -> Result<CopyResult, ScreenshotError> {
+        let png = self.frame_png(session_id)?;
         let history = self.store_png(&png)?;
         Ok(CopyResult { history })
     }
 
-    pub fn save_frame(&self) -> Result<SaveResult, ScreenshotError> {
-        let png = self.frame_png()?;
-        self.save_encoded(&png, None)
+    pub fn save_frame(&self, session_id: u64) -> Result<SaveResult, ScreenshotError> {
+        let png = self.frame_png(session_id)?;
+        self.save_encoded(&png, None, None)
     }
 
-    fn frame_png(&self) -> Result<Vec<u8>, ScreenshotError> {
+    fn frame_png(&self, session_id: u64) -> Result<Vec<u8>, ScreenshotError> {
         let rgba = {
             let slot = self
                 .inner
@@ -782,6 +830,7 @@ impl ScreenshotState {
                 .unwrap_or_else(|error| error.into_inner());
             let session = slot
                 .as_ref()
+                .filter(|session| session.id == session_id)
                 .ok_or_else(|| ScreenshotError::new("cancelled"))?;
             let index = session.editor.document().monitor_index as usize;
             let bytes = session
@@ -794,46 +843,79 @@ impl ScreenshotState {
         super::bytes::encode_png(rgba.0, rgba.1, &rgba.2)
     }
 
+    pub fn check_session(&self, id: u64) -> Result<(), ScreenshotError> {
+        let slot = self
+            .inner
+            .session
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if slot.as_ref().is_some_and(|session| session.id == id) {
+            Ok(())
+        } else {
+            Err(ScreenshotError::new("cancelled"))
+        }
+    }
+
+    pub fn reveal_saved(&self, id: u64) -> Result<(), ScreenshotError> {
+        use tauri_plugin_opener::OpenerExt;
+        let path = self
+            .inner
+            .session
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_ref()
+            .filter(|session| session.id == id)
+            .and_then(|session| session.saved_path.clone())
+            .ok_or_else(|| ScreenshotError::new("not_found"))?;
+        self.inner
+            .app
+            .opener()
+            .reveal_item_in_dir(path)
+            .map_err(|_| ScreenshotError::new("storage"))
+    }
+
     pub fn save_png(
         &self,
+        id: u64,
         png_base64: &str,
         directory: Option<&str>,
+        note: Option<&str>,
     ) -> Result<SaveResult, ScreenshotError> {
+        self.check_session(id)?;
         let bytes = decode_base64(png_base64)?;
-        self.save_encoded(&bytes, directory)
+        let result = self.save_encoded(&bytes, directory, note)?;
+        let mut slot = self
+            .inner
+            .session
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(session) = slot.as_mut().filter(|session| session.id == id) {
+            session.saved_path = Some(PathBuf::from(&result.path));
+        }
+        Ok(result)
     }
 
     fn save_encoded(
         &self,
         bytes: &[u8],
         directory: Option<&str>,
+        note: Option<&str>,
     ) -> Result<SaveResult, ScreenshotError> {
         let (width, height, rgba) = decode_rgba_png(bytes)?;
-        let settings = self.lock_settings();
+        let settings = self.settings();
         let directory = resolve_save_directory(directory, &settings.save_dir)?;
         fs::create_dir_all(&directory).map_err(|error| {
             eprintln!("screenshot directory: {error}");
             ScreenshotError::new("storage")
         })?;
         let path = if settings.format == "jpeg" {
-            let path = unique_file(&directory, "jpg");
             let encoded = encode_jpeg(width, height, &rgba, settings.jpeg_quality)?;
-            fs::write(&path, encoded).map_err(|error| {
-                eprintln!("screenshot save: {error}");
-                ScreenshotError::new("storage")
-            })?;
-            path
+            write_new_image(&directory, &local_stamp(), "jpg", &encoded)?
         } else {
-            let path = unique_file(&directory, "png");
-            fs::write(&path, bytes).map_err(|error| {
-                eprintln!("screenshot save: {error}");
-                ScreenshotError::new("storage")
-            })?;
-            path
+            write_new_image(&directory, &local_stamp(), "png", bytes)?
         };
         let saved = path.to_string_lossy().into_owned();
-        let note = self.take_ocr_note();
-        self.remember_file(Path::new(&saved), note.as_deref());
+        self.remember_file(Path::new(&saved), note);
         Ok(SaveResult { path: saved })
     }
 
@@ -848,43 +930,29 @@ impl ScreenshotState {
         self.notify_library();
     }
 
-    pub fn note_ocr(&self, text: &str) {
-        let clipped: String = text.trim().chars().take(8_000).collect();
-        if clipped.is_empty() {
-            return;
-        }
-        let attached = self
-            .with_library(|library| library.note_recent(&clipped, 120_000))
-            .and_then(Result::ok)
-            .unwrap_or(false);
-        let mut note = self
-            .inner
-            .ocr_note
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        *note = if attached {
-            None
-        } else {
-            Some((clipped, Instant::now()))
-        };
-        if attached {
-            self.notify_library();
-        }
-    }
-
     fn notify_library(&self) {
         let _ = self.inner.app.emit("screenshot://library", ());
     }
 
     pub fn library_list(&self, query: Option<&str>) -> Vec<LibraryItem> {
-        self.with_library(|library| library.list(query, 80))
+        let mut items = self
+            .with_library(|library| library.list(query, 80))
             .and_then(Result::ok)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let root = PathBuf::from(&self.lock_settings().save_dir);
+        for item in &mut items {
+            item.can_delete_file = super::library::inside_dir(&root, Path::new(&item.path));
+        }
+        items
     }
 
-    pub fn library_delete(&self, id: i64) -> Result<(), ScreenshotError> {
+    pub fn library_delete(
+        &self,
+        targets: &[(i64, String)],
+        delete_file: bool,
+    ) -> Result<(), ScreenshotError> {
         let save_dir = PathBuf::from(&self.lock_settings().save_dir);
-        self.with_library(|library| library.delete(id, &save_dir))
+        self.with_library(|library| library.delete(targets, delete_file, &save_dir))
             .ok_or_else(|| ScreenshotError::new("storage"))??;
         self.notify_library();
         Ok(())
@@ -941,19 +1009,6 @@ impl ScreenshotState {
         Ok(())
     }
 
-    fn take_ocr_note(&self) -> Option<String> {
-        let mut note = self
-            .inner
-            .ocr_note
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let (text, at) = note.take()?;
-        if at.elapsed() > Duration::from_secs(120) {
-            return None;
-        }
-        Some(text)
-    }
-
     fn with_library<T>(&self, apply: impl FnOnce(&Library) -> T) -> Option<T> {
         let library = self
             .inner
@@ -1002,7 +1057,7 @@ impl ScreenshotState {
             super::bytes::encode_png(width, height, &rgba)?
         };
         let text = super::ocr::recognize_png(&png)?;
-        self.with_library(|library| library.set_text(id, &text.text))
+        self.with_library(|library| library.set_text(id, &item.path, &text.text))
             .ok_or_else(|| ScreenshotError::new("storage"))??;
         self.notify_library();
         Ok(text)
@@ -1178,10 +1233,12 @@ impl ScreenshotState {
         Ok(())
     }
 
-    pub fn finish(&self) -> Result<(), ScreenshotError> {
-        self.finish_session(true)?;
-        self.emit_session("finished", None);
-        Ok(())
+    pub fn finish(&self, id: u64) -> Result<(), ScreenshotError> {
+        self.end_session(Some(id), false)
+    }
+
+    pub fn cancel_session(&self, id: u64) -> Result<(), ScreenshotError> {
+        self.end_session(Some(id), true)
     }
 
     fn start_live(&self, hide_self: bool, mode: &str) -> Result<SessionView, ScreenshotError> {
@@ -1243,6 +1300,7 @@ impl ScreenshotState {
             }
         }
         let session = LiveSession {
+            saved_path: None,
             id,
             frames,
             monitors: monitors.clone(),
@@ -1396,6 +1454,7 @@ impl ScreenshotState {
             scale_factor: layout.scale_factor,
         };
         let session = LiveSession {
+            saved_path: None,
             id,
             frames: vec![frame_bytes],
             monitors: vec![monitor],
@@ -1426,7 +1485,7 @@ impl ScreenshotState {
         Ok(view)
     }
 
-    fn step(&self, undo: bool) -> Result<SessionView, ScreenshotError> {
+    fn step(&self, session_id: u64, undo: bool) -> Result<SessionView, ScreenshotError> {
         let mut slot = self
             .inner
             .session
@@ -1434,6 +1493,7 @@ impl ScreenshotState {
             .unwrap_or_else(|error| error.into_inner());
         let session = slot
             .as_mut()
+            .filter(|session| session.id == session_id)
             .ok_or_else(|| ScreenshotError::new("cancelled"))?;
         if undo {
             session.editor.undo();
@@ -1466,17 +1526,30 @@ impl ScreenshotState {
         }
     }
 
-    fn finish_session(&self, _keep_pins: bool) -> Result<(), ScreenshotError> {
-        let session = self
+    fn end_session(&self, expected: Option<u64>, cancel: bool) -> Result<(), ScreenshotError> {
+        let mut slot = self
             .inner
             .session
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take();
-        let Some(session) = session else {
+            .unwrap_or_else(|error| error.into_inner());
+        if !matches_session(expected, slot.as_ref().map(|session| session.id)) {
             return Ok(());
-        };
-        self.end_overlays(session.hidden, session.previous_app);
+        }
+        if cancel {
+            super::scroll::request_stop();
+            super::ocr::cancel_recognition();
+            cancel_capture_delay();
+        }
+        let session = slot.take();
+        drop(slot);
+        if let Some(session) = session {
+            self.end_overlays(session.hidden, session.previous_app);
+            let phase = if cancel { "cancelled" } else { "finished" };
+            let _ = self.inner.app.emit(
+                "screenshot://session",
+                serde_json::json!({"phase":phase, "id":session.id, "code":null}),
+            );
+        }
         Ok(())
     }
 
@@ -1558,6 +1631,68 @@ impl LiveSession {
             mode: self.mode.clone(),
         }
     }
+}
+
+fn write_new_image(
+    directory: &Path,
+    stamp: &str,
+    extension: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, ScreenshotError> {
+    use std::io::Write;
+    for index in 1..=1000 {
+        let suffix = if index == 1 {
+            String::new()
+        } else {
+            format!("-{index}")
+        };
+        let path = directory.join(format!("Pixo_{stamp}{suffix}.{extension}"));
+        let mut file = match fs::File::create_new(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err(ScreenshotError::new("storage")),
+        };
+        if file.write_all(bytes).is_err() {
+            drop(file);
+            if let Err(error) = fs::remove_file(&path) {
+                eprintln!("screenshot partial file cleanup: {error}");
+            }
+            return Err(ScreenshotError::new("storage"));
+        }
+        return Ok(path);
+    }
+    Err(ScreenshotError::new("storage"))
+}
+
+#[test]
+fn simultaneous_image_names_do_not_overwrite() {
+    let dir = std::env::temp_dir().join(format!(
+        "pixo-save-{}-{:?}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    let a = write_new_image(&dir, "same", "png", b"first").unwrap();
+    let b = write_new_image(&dir, "same", "png", b"second").unwrap();
+    assert_ne!(a, b);
+    assert_eq!(fs::read(a).unwrap(), b"first");
+    assert_eq!(fs::read(b).unwrap(), b"second");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn matches_session(expected: Option<u64>, current: Option<u64>) -> bool {
+    expected.is_none() || expected == current
+}
+
+#[test]
+fn delayed_completion_cannot_close_a_new_capture() {
+    assert!(!matches_session(Some(1), Some(2)));
+    assert!(!matches_session(Some(1), None));
+    assert!(matches_session(Some(2), Some(2)));
+    assert!(matches_session(None, Some(2)));
 }
 
 fn bounded_device(value: &str, limit: usize) -> Result<String, ScreenshotError> {

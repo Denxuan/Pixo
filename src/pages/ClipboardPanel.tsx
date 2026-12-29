@@ -43,7 +43,6 @@ export default function ClipboardPanel() {
   const clearOpenRef = useRef(false);
   const composingRef = useRef(false);
   const moveRef = useRef<(delta: number) => void>(() => {});
-  const arrowDelivery = useRef({ source: null as "dom" | "native" | null, at: 0 });
   const indexRef = useRef(0);
   const itemsRef = useRef(history.items);
   const copyOnSelectRef = useRef(true);
@@ -95,7 +94,13 @@ export default function ClipboardPanel() {
   }, history.reload);
 
   useEffect(() => {
-    void history.loadSettings();
+    if (history.error) {
+      setMessageTone("warning");
+      setMessage(clipboardErrorText(t, history.error));
+    }
+  }, [history.error, t]);
+
+  useEffect(() => {
     return () => window.clearTimeout(copyTimer.current);
   }, []);
 
@@ -116,7 +121,6 @@ export default function ClipboardPanel() {
       panelSession.current += 1;
       copySeq.current += 1;
       window.clearTimeout(copyTimer.current);
-      arrowDelivery.current = { source: null, at: 0 };
       history.clearQuery();
       history.setFilter("all");
       selectedId.current = null;
@@ -164,14 +168,14 @@ export default function ClipboardPanel() {
       if (clipboardArrowAction(event.target, { composing: event.isComposing || composingRef.current, dialogOpen: clearOpenRef.current }) === "ignore") return;
       event.preventDefault();
       event.stopPropagation();
-      if (!takeArrowMove("dom", arrowDelivery.current, performance.now())) return;
+      if (!takeArrowMove("dom", document.documentElement.hasAttribute("data-native-arrows"))) return;
       moveRef.current(delta);
     };
     const onMove = (event: Event) => {
       const delta = (event as CustomEvent<number>).detail;
       if (delta !== 1 && delta !== -1) return;
       if (clipboardArrowAction(document.activeElement, { composing: composingRef.current, dialogOpen: clearOpenRef.current }) === "ignore") return;
-      if (!takeArrowMove("native", arrowDelivery.current, performance.now())) return;
+      if (!takeArrowMove("native", document.documentElement.hasAttribute("data-native-arrows"))) return;
       moveRef.current(delta);
     };
     window.addEventListener("compositionstart", onCompositionStart);
@@ -273,7 +277,6 @@ export default function ClipboardPanel() {
     const seq = ++copySeq.current;
     const session = panelSession.current;
     try {
-      history.suppressChanged();
       const result = await history.copyItem(id, { plain: mode === "plain", paste: mode !== "copy", reorder: dismiss });
       if (seq !== copySeq.current || session !== panelSession.current) return;
       const problem = clipCopyProblem(t, result);

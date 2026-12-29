@@ -1,3 +1,4 @@
+import PaneGrip, { usePaneWidth } from "@/components/PaneGrip";
 import { createSaveQueue } from "@plugins/notes/ui/saveQueue";
 import {
   CaretRightOutlined,
@@ -568,7 +569,15 @@ function NotesSurface({
   const [findCurrent, setFindCurrent] = useState(0);
   const [findTotal, setFindTotal] = useState(0);
   const [editorRevision, setEditorRevision] = useState(0);
+  const files = usePaneWidth("notes-files", 208, 180, 320);
+  const outlinePane = usePaneWidth("notes-outline", 192, 160, 280);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  useEffect(() => {
+    const narrow = window.matchMedia("(max-width: 999px)");
+    const close = () => { if (narrow.matches) setOutlineOpen(false); };
+    narrow.addEventListener("change", close);
+    return () => narrow.removeEventListener("change", close);
+  }, []);
   const outline = useMemo(() => noteOutline(draft), [draft]);
   const wordCount = noteCharCount(draft);
   const tree = useMemo(() => filterTree(workspace.tree, query), [workspace.tree, query]);
@@ -653,7 +662,7 @@ function NotesSurface({
         ["--notes-selected" as string]: token.colorFillSecondary,
       }}
     >
-      <aside className="pixo-notes-sidebar" style={focusMode && current ? { display: "none" } : undefined}>
+      <aside className="pixo-notes-sidebar" style={focusMode && current ? { display: "none" } : { width: files.width }}>
         <div className="pixo-notes-sidebar-head">
           <Input
             className="pixo-notes-search"
@@ -724,6 +733,7 @@ function NotesSurface({
           )}
         </div>
       </aside>
+      {!(focusMode && current) && <PaneGrip pane={files} label={t("zdx.label.notes.showFiles")} />}
       <section className="pixo-notes-main">
         {current ? (
           <>
@@ -846,7 +856,8 @@ function NotesSurface({
               </div>
             </Dropdown>
             {outlineOpen && (
-              <nav className="pixo-notes-outline" aria-label={t("zdx.label.notes.outline")}>
+              <><PaneGrip right pane={outlinePane} label={t("zdx.label.notes.outline")} />
+              <nav style={{width:outlinePane.width}} className="pixo-notes-outline" aria-label={t("zdx.label.notes.outline")}>
                 {outline.length === 0 && <div className="pixo-notes-empty">{t("zdx.text.notes.outlineEmpty")}</div>}
                 {outline.map((heading, index) => (
                   <button
@@ -859,7 +870,7 @@ function NotesSurface({
                     {heading.text}
                   </button>
                 ))}
-              </nav>
+              </nav></>
             )}
             </div>
             <footer className="pixo-notes-status">

@@ -83,7 +83,8 @@ export async function selectionPng(source: ImageData, editor: EditorDocument, pl
   const scale = plain && longest > OCR_LONGEST_EDGE ? OCR_LONGEST_EDGE / longest : 1;
   const width = scale === 1 ? bounds.w : Math.max(1, Math.round(bounds.w * scale));
   const height = scale === 1 ? bounds.h : Math.max(1, Math.round(bounds.h * scale));
-  const mosaiced = plain ? source : mosaicFrame(source, editor.marks);
+  // OCR omits annotations but must not index text underneath a mosaic.
+  const mosaiced = mosaicFrame(source, editor.marks);
   const canvas = globalThis.document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;

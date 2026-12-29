@@ -1,7 +1,10 @@
 //! Microphone and speaker capture for MP4 recordings.
-//! Both sources are mixed to 48 kHz stereo PCM.
+//! Both sources are mixed to 48 kHz stereo PCM and written to disk in chunks.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cpal::SizedSample;
@@ -13,7 +16,9 @@ use screencapturekit::cm::AudioBufferList;
 use screencapturekit::prelude::*;
 
 const RATE: u32 = 48_000;
+const CHUNK_FRAMES: usize = 1024;
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static MIC_LEVEL: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn set_paused(paused: bool) {
     PAUSED.store(paused, Ordering::SeqCst);
@@ -23,15 +28,70 @@ fn paused() -> bool {
     PAUSED.load(Ordering::SeqCst)
 }
 
+pub(crate) fn mic_level() -> u32 {
+    MIC_LEVEL.load(Ordering::Relaxed)
+}
+
+struct PcmSink {
+    writer: Mutex<BufWriter<File>>,
+    path: PathBuf,
+    microphone: bool,
+}
+
+impl PcmSink {
+    fn create(directory: &Path, name: &str, microphone: bool) -> Result<Arc<Self>, String> {
+        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        let path = directory.join(format!("{name}-{}.f32", std::process::id()));
+        let file = File::create(&path).map_err(|error| error.to_string())?;
+        Ok(Arc::new(Self {
+            writer: Mutex::new(BufWriter::new(file)),
+            path,
+            microphone,
+        }))
+    }
+
+    fn push(&self, stereo: &[f32]) {
+        if stereo.is_empty() || paused() {
+            return;
+        }
+        if self.microphone {
+            MIC_LEVEL.store(level_of(stereo), Ordering::Relaxed);
+        }
+        let mut writer = self.writer.lock().unwrap_or_else(|error| error.into_inner());
+        for sample in stereo {
+            if writer.write_all(&sample.to_le_bytes()).is_err() {
+                return;
+            }
+        }
+        let _ = writer.flush();
+    }
+
+    fn finish(&self) -> PathBuf {
+        let mut writer = self.writer.lock().unwrap_or_else(|error| error.into_inner());
+        let _ = writer.flush();
+        self.path.clone()
+    }
+}
+
+fn level_of(stereo: &[f32]) -> u32 {
+    if stereo.is_empty() {
+        return 0;
+    }
+    let mut peak = 0.0f32;
+    for sample in stereo {
+        peak = peak.max(sample.abs());
+    }
+    (peak.clamp(0.0, 1.0) * 100.0).round() as u32
+}
+
 pub(crate) struct AudioCapture {
     microphone_stream: Option<cpal::Stream>,
     speaker_stream: Option<cpal::Stream>,
     #[cfg(target_os = "macos")]
     speaker_screen: Option<SCStream>,
-    microphone_pcm: Arc<Mutex<Vec<f32>>>,
-    speaker_pcm: Arc<Mutex<Vec<f32>>>,
-    microphone: bool,
-    speaker: bool,
+    microphone_pcm: Option<Arc<PcmSink>>,
+    speaker_pcm: Option<Arc<PcmSink>>,
+    mixed: PathBuf,
 }
 
 impl AudioCapture {
@@ -40,29 +100,36 @@ impl AudioCapture {
         microphone: bool,
         speaker_name: &str,
         microphone_name: &str,
+        directory: &Path,
     ) -> Result<Self, String> {
-        let microphone_pcm = Arc::new(Mutex::new(Vec::new()));
-        let speaker_pcm = Arc::new(Mutex::new(Vec::new()));
-        let microphone_stream = if microphone {
-            Some(open_microphone(
-                microphone_name,
-                Arc::clone(&microphone_pcm),
-            )?)
+        MIC_LEVEL.store(0, Ordering::Relaxed);
+        let microphone_pcm = if microphone {
+            Some(PcmSink::create(directory, "mic", true)?)
+        } else {
+            None
+        };
+        let speaker_pcm = if speaker {
+            Some(PcmSink::create(directory, "spk", false)?)
+        } else {
+            None
+        };
+        let microphone_stream = if let Some(sink) = microphone_pcm.as_ref() {
+            Some(open_microphone(microphone_name, Arc::clone(sink))?)
         } else {
             None
         };
         #[cfg(target_os = "macos")]
-        let speaker_screen = if speaker {
+        let speaker_screen = if let Some(sink) = speaker_pcm.as_ref() {
             // ScreenCaptureKit records the computer's playback, not one output device.
-            Some(open_speaker_screen(Arc::clone(&speaker_pcm))?)
+            Some(open_speaker_screen(Arc::clone(sink))?)
         } else {
             None
         };
         #[cfg(target_os = "macos")]
         let speaker_stream = None;
         #[cfg(not(target_os = "macos"))]
-        let speaker_stream = if speaker {
-            Some(open_speaker_cpal(speaker_name, Arc::clone(&speaker_pcm))?)
+        let speaker_stream = if let Some(sink) = speaker_pcm.as_ref() {
+            Some(open_speaker_cpal(speaker_name, Arc::clone(sink))?)
         } else {
             None
         };
@@ -76,12 +143,29 @@ impl AudioCapture {
             speaker_screen,
             microphone_pcm,
             speaker_pcm,
-            microphone,
-            speaker,
+            mixed: directory.join(format!("mix-{}.pcm", std::process::id())),
         })
     }
 
-    pub(crate) fn finish(mut self) -> Vec<i16> {
+    pub(crate) fn finish(mut self) -> Result<PathBuf, String> {
+        self.stop_streams();
+        let mut inputs = Vec::new();
+        if let Some(sink) = self.microphone_pcm.take() {
+            inputs.push(sink.finish());
+        }
+        if let Some(sink) = self.speaker_pcm.take() {
+            inputs.push(sink.finish());
+        }
+        mix_pcm_files(&inputs, &self.mixed)?;
+        for path in inputs {
+            let _ = fs::remove_file(path);
+        }
+        MIC_LEVEL.store(0, Ordering::Relaxed);
+        let mixed = std::mem::take(&mut self.mixed);
+        Ok(mixed)
+    }
+
+    fn stop_streams(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(stream) = self.speaker_screen.take() {
             if let Err(error) = stream.stop_capture() {
@@ -90,22 +174,21 @@ impl AudioCapture {
         }
         drop(self.microphone_stream.take());
         drop(self.speaker_stream.take());
-        let mut tracks = Vec::new();
-        if self.microphone {
-            tracks.push(take_pcm(&self.microphone_pcm));
-        }
-        if self.speaker {
-            tracks.push(take_pcm(&self.speaker_pcm));
-        }
-        mix_to_i16(&tracks)
     }
 }
 
 impl Drop for AudioCapture {
     fn drop(&mut self) {
-        #[cfg(target_os = "macos")]
-        if let Some(stream) = self.speaker_screen.take() {
-            let _ = stream.stop_capture();
+        self.stop_streams();
+        MIC_LEVEL.store(0, Ordering::Relaxed);
+        if let Some(sink) = self.microphone_pcm.take() {
+            let _ = fs::remove_file(&sink.path);
+        }
+        if let Some(sink) = self.speaker_pcm.take() {
+            let _ = fs::remove_file(&sink.path);
+        }
+        if !self.mixed.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.mixed);
         }
     }
 }
@@ -145,11 +228,7 @@ fn push_device(names: &mut Vec<String>, name: String) {
     names.push(name.to_string());
 }
 
-fn take_pcm(slot: &Mutex<Vec<f32>>) -> Vec<f32> {
-    std::mem::take(&mut slot.lock().unwrap_or_else(|error| error.into_inner()))
-}
-
-fn open_microphone(name: &str, target: Arc<Mutex<Vec<f32>>>) -> Result<cpal::Stream, String> {
+fn open_microphone(name: &str, target: Arc<PcmSink>) -> Result<cpal::Stream, String> {
     let host = cpal::default_host();
     let device = named_input(&host, name)?;
     let supported = device
@@ -200,7 +279,7 @@ fn device_name_is(device: &cpal::Device, wanted: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn open_speaker_screen(target: Arc<Mutex<Vec<f32>>>) -> Result<SCStream, String> {
+fn open_speaker_screen(target: Arc<PcmSink>) -> Result<SCStream, String> {
     let content = SCShareableContent::get().map_err(|error| format!("speaker: {error:?}"))?;
     let displays = content.displays();
     let display = displays
@@ -228,11 +307,7 @@ fn open_speaker_screen(target: Arc<Mutex<Vec<f32>>>) -> Result<SCStream, String>
                     return;
                 };
                 let stereo = stereo_from_buffers(&list);
-                if stereo.is_empty() || paused() {
-                    return;
-                }
-                let mut buffered = target.lock().unwrap_or_else(|error| error.into_inner());
-                buffered.extend_from_slice(&stereo);
+                target.push(&stereo);
             },
             SCStreamOutputType::Audio,
         )
@@ -311,7 +386,7 @@ fn to_stereo(samples: &[f32], channels: usize) -> Vec<f32> {
 }
 
 #[cfg(target_os = "windows")]
-fn open_speaker_cpal(name: &str, target: Arc<Mutex<Vec<f32>>>) -> Result<cpal::Stream, String> {
+fn open_speaker_cpal(name: &str, target: Arc<PcmSink>) -> Result<cpal::Stream, String> {
     // WASAPI treats an input stream on an output device as loopback.
     let host = cpal::default_host();
     let device = named_output(&host, name)?;
@@ -322,7 +397,7 @@ fn open_speaker_cpal(name: &str, target: Arc<Mutex<Vec<f32>>>) -> Result<cpal::S
 }
 
 #[cfg(target_os = "linux")]
-fn open_speaker_cpal(name: &str, target: Arc<Mutex<Vec<f32>>>) -> Result<cpal::Stream, String> {
+fn open_speaker_cpal(name: &str, target: Arc<PcmSink>) -> Result<cpal::Stream, String> {
     // PulseAudio and PipeWire expose the speaker as an input named "monitor".
     let host = cpal::default_host();
     let device = monitor_device(&host, name)?;
@@ -333,7 +408,7 @@ fn open_speaker_cpal(name: &str, target: Arc<Mutex<Vec<f32>>>) -> Result<cpal::S
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-fn open_speaker_cpal(name: &str, target: Arc<Mutex<Vec<f32>>>) -> Result<cpal::Stream, String> {
+fn open_speaker_cpal(name: &str, target: Arc<PcmSink>) -> Result<cpal::Stream, String> {
     let _ = (name, target);
     Err("speaker: unsupported".to_string())
 }
@@ -365,7 +440,7 @@ fn monitor_device(host: &cpal::Host, output: &str) -> Result<cpal::Device, Strin
 fn build_stream(
     device: &cpal::Device,
     supported: &cpal::SupportedStreamConfig,
-    target: Arc<Mutex<Vec<f32>>>,
+    target: Arc<PcmSink>,
 ) -> Result<cpal::Stream, String> {
     let channels = supported.channels();
     let rate = supported.sample_rate().0;
@@ -407,7 +482,7 @@ fn stream_of<T>(
     config: &cpal::StreamConfig,
     channels: u16,
     rate: u32,
-    target: Arc<Mutex<Vec<f32>>>,
+    target: Arc<PcmSink>,
     convert: fn(T) -> f32,
 ) -> Result<cpal::Stream, String>
 where
@@ -424,11 +499,7 @@ where
                 decoded.extend(data.iter().copied().map(convert));
                 stereo.clear();
                 resampler.push(&decoded, &mut stereo);
-                if stereo.is_empty() || paused() {
-                    return;
-                }
-                let mut buffered = target.lock().unwrap_or_else(|error| error.into_inner());
-                buffered.extend_from_slice(&stereo);
+                target.push(&stereo);
             },
             |error| eprintln!("screenshot audio: {error}"),
             None,
@@ -494,6 +565,7 @@ fn blend(pending: &[f32], channels: usize, frame: usize, channel: usize, frac: f
     a + (b - a) * frac
 }
 
+#[cfg(test)]
 fn mix_to_i16(tracks: &[Vec<f32>]) -> Vec<i16> {
     let length = tracks.iter().map(Vec::len).max().unwrap_or(0) / 2 * 2;
     let mut mixed = Vec::with_capacity(length);
@@ -506,6 +578,89 @@ fn mix_to_i16(tracks: &[Vec<f32>]) -> Vec<i16> {
         mixed.push((sample * 32767.0).round() as i16);
     }
     mixed
+}
+
+fn mix_pcm_files(inputs: &[PathBuf], output: &Path) -> Result<(), String> {
+    let mut readers = Vec::new();
+    for path in inputs {
+        let file = File::open(path).map_err(|error| error.to_string())?;
+        readers.push(BufReader::new(file));
+    }
+    let mut writer = BufWriter::new(File::create(output).map_err(|error| error.to_string())?);
+    if readers.is_empty() {
+        writer.flush().map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+    let mut buffers = vec![vec![0u8; CHUNK_FRAMES * 2 * 4]; readers.len()];
+    loop {
+        let mut frames = 0usize;
+        let mut tracks = Vec::with_capacity(readers.len());
+        for (index, reader) in readers.iter_mut().enumerate() {
+            let read = read_f32_chunk(reader, &mut buffers[index])?;
+            frames = frames.max(read);
+            tracks.push(read);
+        }
+        if frames == 0 {
+            break;
+        }
+        for frame in 0..frames {
+            let mut left = 0.0f32;
+            let mut right = 0.0f32;
+            for (index, count) in tracks.iter().copied().enumerate() {
+                if frame < count {
+                    left += f32_at(&buffers[index], frame * 2);
+                    right += f32_at(&buffers[index], frame * 2 + 1);
+                }
+            }
+            write_i16(&mut writer, left)?;
+            write_i16(&mut writer, right)?;
+        }
+    }
+    writer.flush().map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn read_f32_chunk(reader: &mut BufReader<File>, buffer: &mut [u8]) -> Result<usize, String> {
+    let mut filled = 0usize;
+    while filled < buffer.len() {
+        match reader.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(filled / 8)
+}
+
+fn f32_at(buffer: &[u8], index: usize) -> f32 {
+    let at = index * 4;
+    f32::from_le_bytes([buffer[at], buffer[at + 1], buffer[at + 2], buffer[at + 3]])
+}
+
+fn write_i16(writer: &mut BufWriter<File>, sample: f32) -> Result<(), String> {
+    let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+    writer
+        .write_all(&value.to_le_bytes())
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn read_pcm_chunk(reader: &mut BufReader<File>, frames: usize) -> Result<Vec<i16>, String> {
+    let mut bytes = vec![0u8; frames * 4];
+    let mut filled = 0usize;
+    while filled < bytes.len() {
+        match reader.read(&mut bytes[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    bytes.truncate(filled - filled % 2);
+    Ok(bytes
+        .chunks_exact(2)
+        .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]))
+        .collect())
 }
 
 #[cfg(test)]
@@ -532,6 +687,41 @@ mod tests {
         );
         assert_eq!(mix_to_i16(&[vec![0.0, 0.0, 1.0]]), vec![0, 0]);
         assert!(mix_to_i16(&[]).is_empty());
+    }
+
+    #[test]
+    fn mix_pcm_files_streams_chunks_without_holding_the_tracks() {
+        let root = std::env::temp_dir().join(format!("pixo-audio-mix-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let left = root.join("a.f32");
+        let right = root.join("b.f32");
+        let mixed = root.join("mix.pcm");
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        for sample in [1.0f32, 0.0, 0.5, -0.5] {
+            a.extend_from_slice(&sample.to_le_bytes());
+        }
+        for sample in [1.0f32, 0.0, 0.5, -0.5] {
+            b.extend_from_slice(&sample.to_le_bytes());
+        }
+        fs::write(&left, a).unwrap();
+        fs::write(&right, b).unwrap();
+        mix_pcm_files(&[left, right], &mixed).unwrap();
+        let bytes = fs::read(&mixed).unwrap();
+        let samples: Vec<i16> = bytes
+            .chunks_exact(2)
+            .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect();
+        assert_eq!(samples, vec![32767, 0, 32767, -32767]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mic_level_tracks_the_peak() {
+        assert_eq!(level_of(&[0.0, 0.0]), 0);
+        assert_eq!(level_of(&[0.5, -0.25]), 50);
+        assert_eq!(level_of(&[1.2, 0.0]), 100);
     }
 
     #[test]

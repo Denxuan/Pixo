@@ -718,7 +718,7 @@ export default function ResourcePanel({
   }
 
   return (
-    <WorkspaceMenu label={t("zdx.label.docker.title")} items={
+    <WorkspaceMenu storageKey="docker" toggleLabel={t("zdx.label.docker.toggleSidebar")} label={t("zdx.label.docker.title")} items={
       (["overview","containers","images","networks","compose"] as const).map(id => ({
         id, label:t("zdx.label.docker."+id), selected:tab === id, select:() => setTab(id),
         count:id === "containers" ? engine.containers : id === "images" ? engine.images : undefined
@@ -764,10 +764,11 @@ export default function ResourcePanel({
           locale={{ emptyText: t("zdx.text.docker.emptyContainers") }}
           scroll={{ x: "max-content" }}
           columns={[
-            { title: t("zdx.label.docker.name"), dataIndex: "name", ellipsis: true },
+            { title: t("zdx.label.docker.name"), dataIndex: "name", ellipsis: true, width: 180 },
             {
               title: t("zdx.label.docker.image"),
               dataIndex: "image",
+              responsive: ["lg"],
               width: 220,
               ellipsis: { showTitle: false },
               onCell: () => ({ style: { maxWidth: 220 } }),
@@ -890,7 +891,7 @@ export default function ResourcePanel({
           columns={[
             { title: t("zdx.label.docker.tags"), render: (_, row) => row.tags.length ? row.tags.join(", ") : row.id.slice(0, 12), ellipsis: true },
             { title: t("zdx.label.docker.size"), width: 110, render: (_, row) => formatBytes(row.size) },
-            { title: t("zdx.label.docker.created"), width: 180, render: (_, row) => formatTime(row.created) },
+            { title: t("zdx.label.docker.created"), responsive: ["lg"], width: 180, render: (_, row) => formatTime(row.created) },
             ...(imageUpdates ? [{
               title: t("zdx.label.docker.update"),
               width: 120,
@@ -1317,7 +1318,7 @@ function matches(needle: string, ...parts: string[]) {
 function InspectDrawer({ value, onClose }: { value: { title: string; body: string } | null; onClose: () => void }) {
   const { t } = useTranslation();
   return (
-    <Drawer title={value?.title || t("zdx.label.docker.inspect")} open={value !== null} width={640} onClose={onClose} extra={
+    <Drawer title={value?.title || t("zdx.label.docker.inspect")} open={value !== null} placement="bottom" size="48vh" onClose={onClose} extra={
       <Button onClick={() => { if (value) void navigator.clipboard.writeText(value.body).catch(() => undefined); }}>{t("zdx.label.docker.copyJson")}</Button>
     }>
       <pre className="m-0 overflow-auto whitespace-pre-wrap break-all text-xs">{value?.body}</pre>

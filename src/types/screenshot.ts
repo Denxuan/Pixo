@@ -79,6 +79,7 @@ export type CopyResult = { history: string };
 export type SaveResult = { path: string };
 
 export type ShotFile = {
+  canDeleteFile?: boolean;
   id: number;
   kind: string;
   path: string;

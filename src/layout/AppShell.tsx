@@ -90,6 +90,27 @@ export default function AppShell() {
 
   const [palette, setPalette] = useState(false);
   const tools = useWorkspaceTools(presence);
+  useEffect(() => {
+    const timers = new Map<HTMLElement, number>();
+    function onScroll(event: Event) {
+      const node = event.target;
+      if (!(node instanceof HTMLElement) || node.classList.contains("xterm-viewport")) return;
+      node.classList.add("pixo-scrolling");
+      window.clearTimeout(timers.get(node));
+      timers.set(node, window.setTimeout(() => {
+        node.classList.remove("pixo-scrolling");
+        timers.delete(node);
+      }, 750));
+    }
+    document.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("scroll", onScroll, true);
+      timers.forEach((timer, node) => {
+        window.clearTimeout(timer);
+        node.classList.remove("pixo-scrolling");
+      });
+    };
+  }, []);
   const shortcut = macos ? "⌘" : "Ctrl+";
   const nav = { tools, shortcut, updates: presence.pluginUpdateCount };
 
@@ -137,22 +158,22 @@ export default function AppShell() {
       <Layout.Content className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: home ? "color-mix(in srgb, " + token.colorBgContainer + " 58%, " + token.colorBgLayout + ")" : token.colorBgLayout }}>
         {chrome && (
           <header aria-label={t("zdx.label.nav.toolbar")} data-tauri-drag-region
-            className="relative flex h-[52px] shrink-0 items-center gap-1 pr-4"
+            className="relative flex h-[48px] shrink-0 items-center gap-1 pr-4"
             style={{ paddingLeft: macos ? 86 : 16, borderBottom: home ? undefined : "1px solid " + token.colorBorderSecondary }}>
             {!home && <>
-              <Tooltip title={t("zdx.label.nav.backToTools")}>
+              <Tooltip title={t("zdx.label.nav.backToTools") + "  " + shortcut + "["}>
                 <Button type="text" aria-label={t("zdx.label.nav.home")} icon={<ArrowLeftOutlined />} onClick={goHome} />
               </Tooltip>
               <ToolSwitcher {...nav} title={toolbarTitle} search={() => setPalette(true)} />
             </>}
             <div className="h-full min-w-4 flex-1" data-tauri-drag-region />
-            <div ref={setExtraHost} className="relative z-1 flex shrink-0 items-center gap-2" />
+            <div ref={setExtraHost} className="relative z-1 flex min-w-0 overflow-x-auto items-center gap-2" />
             {home ? <>
               <Tooltip title={t("zdx.label.nav.plugins")}>
                 <Button type="text" aria-label={t("zdx.label.nav.plugins")}
                   icon={<Badge dot={presence.pluginUpdateCount > 0}><AppstoreOutlined /></Badge>} onClick={() => navigate("/plugins")} />
               </Tooltip>
-              <Tooltip title={t("zdx.label.nav.settings")}>
+              <Tooltip title={t("zdx.label.nav.settings") + "  " + shortcut + ","}>
                 <Button type="text" aria-label={t("zdx.label.nav.settings")} icon={<SettingOutlined />} onClick={() => navigate("/settings")} />
               </Tooltip>
             </> : (

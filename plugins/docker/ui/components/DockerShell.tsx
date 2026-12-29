@@ -112,12 +112,12 @@ export default function DockerShell({
   }, [command, container, dark, endpointId, shown, t]);
 
   return (
-    <Modal
+    <Drawer
       open={container !== null}
       title={container ? t("zdx.text.docker.shellTitle", { name: container.name }) : t("zdx.label.docker.shell")}
       footer={null}
-      width={860}
-      onCancel={onClose}
+      placement="bottom" size="62vh"
+      onClose={onClose}
       afterOpenChange={setShown}
       destroyOnHidden
     >
@@ -137,8 +137,8 @@ export default function DockerShell({
           }}
         />
         {error && <Alert type="error" showIcon message={error} />}
-        <div ref={host} className="h-96 overflow-hidden rounded-md" />
+        <div ref={host} className="overflow-hidden rounded-md" style={{height:"max(128px, calc(62vh - 182px))"}} />
       </Flex>
-    </Modal>
+    </Drawer>
   );
 }

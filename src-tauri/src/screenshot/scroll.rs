@@ -10,7 +10,13 @@ const MIN_HEIGHT: u32 = 48;
 
 static STOP: AtomicBool = AtomicBool::new(false);
 static AUTO: AtomicBool = AtomicBool::new(false);
+static SPEED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const GRAB_RETRIES: usize = 3;
+const MATCH_MISS_LIMIT: u32 = 6;
+const BOTTOM_STABLE: u32 = 8;
+const MAX_STRIP_BYTES: usize = 384 * 1024 * 1024;
+const MAX_PIXELS: u64 = 80_000_000;
 
 pub fn next_generation() -> u64 {
     GENERATION.fetch_add(1, Ordering::Relaxed) + 1
@@ -26,6 +32,30 @@ pub fn request_stop() {
 
 pub fn set_auto(enabled: bool) {
     AUTO.store(enabled, Ordering::Release);
+}
+
+pub fn set_speed(speed: u8) {
+    SPEED.store(speed.clamp(1, 3), Ordering::Release);
+}
+
+pub fn speed() -> u8 {
+    SPEED.load(Ordering::Acquire).clamp(1, 3)
+}
+
+fn auto_delay() -> Duration {
+    match speed() {
+        1 => Duration::from_millis(240),
+        3 => Duration::from_millis(90),
+        _ => Duration::from_millis(160),
+    }
+}
+
+fn auto_lines() -> i32 {
+    match speed() {
+        1 => -2,
+        3 => -7,
+        _ => -4,
+    }
 }
 
 fn auto_enabled() -> bool {
@@ -874,6 +904,7 @@ fn overlap_count(voting: &[u32], shift: i32, sticky: &[bool], weights: &[u32], h
 
 enum Step {
     Still,
+    Miss,
     Moved { up: bool },
     Full,
 }
@@ -906,7 +937,8 @@ impl Stitch {
     fn push(&mut self, frame: &[u8], max_height: u32) -> Step {
         let placed = placement(&self.previous, frame, self.width, self.view_height);
         let step = match placed.motion {
-            Motion::Unchanged | Motion::Unaligned => return Step::Still,
+            Motion::Unchanged => return Step::Still,
+            Motion::Unaligned => return Step::Miss,
             Motion::Shift(shift) if shift > 0 => self.grow_down(
                 frame,
                 shift as u32,
@@ -948,11 +980,15 @@ impl Stitch {
         if footer > 0 {
             return self
                 .grow_past_footer(frame, extra, room, header, footer, new_top, max_height)
-                .unwrap_or(if room == 0 { Step::Full } else { Step::Still });
+                .unwrap_or(if room == 0 || self.would_exceed(extra) {
+                    Step::Full
+                } else {
+                    Step::Still
+                });
         }
         let source = self.view_height.saturating_sub(extra);
         let take = extra.min(room).min(self.view_height.saturating_sub(source));
-        if take == 0 {
+        if take == 0 || self.would_exceed(take) {
             return Step::Full;
         }
         self.append(frame, source, take);
@@ -986,7 +1022,7 @@ impl Stitch {
             .saturating_sub(extra)
             .max(header.min(content_bottom));
         let take = extra.min(room).min(content_bottom.saturating_sub(source));
-        if take == 0 || !self.replace_tail(frame, source, take, footer) {
+        if take == 0 || self.would_exceed(take) || !self.replace_tail(frame, source, take, footer) {
             return None;
         }
         if take < extra {
@@ -1039,7 +1075,7 @@ impl Stitch {
         let missing = shift - self.view_top;
         let room = max_height.saturating_sub(self.height);
         let take = missing.min(room);
-        if take == 0 {
+        if take == 0 || self.would_exceed(take) {
             return Step::Full;
         }
         self.prepend(frame, take);
@@ -1060,6 +1096,15 @@ impl Stitch {
         }
         self.previous.clear();
         self.previous.extend_from_slice(frame);
+    }
+
+    fn would_exceed(&self, extra: u32) -> bool {
+        let next_height = self.height.saturating_add(extra);
+        let pixels = u64::from(self.width).saturating_mul(u64::from(next_height));
+        let bytes = (self.width as usize)
+            .saturating_mul(next_height as usize)
+            .saturating_mul(4);
+        pixels > MAX_PIXELS || bytes > MAX_STRIP_BYTES
     }
 
     fn append(&mut self, frame: &[u8], source_y: u32, count: u32) {
@@ -1225,6 +1270,47 @@ fn fit_preview(
 const FRAME_BATCH: usize = 64;
 const FRAME_BYTES: usize = 256 * 1024 * 1024;
 
+pub(crate) fn queue_slots(frame_bytes: usize) -> usize {
+    let frame_bytes = frame_bytes.max(1);
+    (FRAME_BYTES / frame_bytes).clamp(1, FRAME_BATCH)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollEnd {
+    Normal,
+    NoGrowth,
+    Timeout,
+    Limit,
+    Interrupt,
+}
+
+impl ScrollEnd {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::NoGrowth => "no_growth",
+            Self::Timeout => "timeout",
+            Self::Limit => "limit",
+            Self::Interrupt => "interrupt",
+        }
+    }
+}
+
+pub struct ScrollCapture {
+    pub strip: Strip,
+    pub end: ScrollEnd,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ScrollStatus {
+    pub auto: bool,
+    pub driving: bool,
+    pub permission: bool,
+    pub pointer_out: bool,
+    pub match_lost: bool,
+    pub speed: u8,
+}
+
 struct Composer {
     stitch: Stitch,
     grown: bool,
@@ -1250,6 +1336,10 @@ impl Composer {
                 Step::Moved { up }
             }
             Step::Full => Step::Full,
+            Step::Miss => {
+                self.misses = self.misses.saturating_add(1);
+                Step::Miss
+            }
             Step::Still => {
                 let motion = find_shift(
                     self.stitch.view(),
@@ -1314,7 +1404,8 @@ pub fn capture_strip(
     max_height: u32,
     cursor: Cursor,
     mut progress: impl FnMut(&[u8], u32, u32) + Send + 'static,
-) -> Result<Strip, ScreenshotError> {
+    mut status: impl FnMut(ScrollStatus) + Send + 'static,
+) -> Result<ScrollCapture, ScreenshotError> {
     if width < MIN_WIDTH
         || height < MIN_HEIGHT
         || origin_x.checked_add(width).is_none()
@@ -1328,16 +1419,20 @@ pub fn capture_strip(
     let max_height = max_height.max(height);
     let monitor = open_monitor(monitor_index)?;
     thread::sleep(Duration::from_millis(150));
-    let first = grab_region(&monitor, origin_x, origin_y, width, height)?;
+    let first = grab_region_retry(&monitor, origin_x, origin_y, width, height)?;
     progress(&first, width, height);
     let frame_bytes = (width as usize)
         .saturating_mul(height as usize)
         .saturating_mul(4)
         .max(1);
-    let slots = (FRAME_BYTES / frame_bytes).clamp(8, FRAME_BATCH);
+    let slots = queue_slots(frame_bytes);
     let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(slots);
     let hold_until = Arc::new(AtomicU64::new(0));
     let hold_for_join = Arc::clone(&hold_until);
+    let match_lost = Arc::new(AtomicBool::new(false));
+    let match_for_join = Arc::clone(&match_lost);
+    let hit_limit = Arc::new(AtomicBool::new(false));
+    let limit_for_join = Arc::clone(&hit_limit);
     let clock = Instant::now();
     let join_clock = clock.clone();
     let mut anchor = first.clone();
@@ -1351,11 +1446,13 @@ pub fn capture_strip(
                 break;
             }
             let step = composer.absorb(&frame, max_height);
+            match_for_join.store(composer.misses >= MATCH_MISS_LIMIT, Ordering::Release);
             if matches!(step, Step::Moved { up: true }) {
                 let until = join_clock.elapsed().as_millis() as u64 + 800;
                 hold_for_join.store(until, Ordering::Release);
             }
             if matches!(step, Step::Full) {
+                limit_for_join.store(true, Ordering::Release);
                 break;
             }
             if matches!(step, Step::Moved { .. }) && Instant::now() >= preview_at {
@@ -1371,49 +1468,80 @@ pub fn capture_strip(
         progress(&strip.rgba, strip.width, strip.height);
         strip
     });
-    let mut failure = None;
+    let mut interrupted = false;
+    let mut timed_out = false;
+    let mut reached_limit = false;
     let mut input_ready = false;
     let mut saw_auto = false;
+    let mut stable = 0u32;
     let deadline = Instant::now() + Duration::from_secs(90);
+    let mut last_status = Instant::now();
     while !stopped() && Instant::now() < deadline {
+        if hit_limit.load(Ordering::Acquire) {
+            reached_limit = true;
+            break;
+        }
         let enabled = auto_enabled();
-        if enabled && !saw_auto {
+        if enabled && (!saw_auto || !input_ready) {
             input_ready = prepare_input();
         }
         if !enabled {
             input_ready = false;
         }
         saw_auto = enabled;
+        let pointer_out = enabled && input_ready && !pointer_in_selection(&cursor);
+        let lost = match_lost.load(Ordering::Acquire);
         let driving = enabled
             && input_ready
+            && !pointer_out
+            && !lost
             && clock.elapsed().as_millis() as u64 >= hold_until.load(Ordering::Acquire);
+        if last_status.elapsed() >= Duration::from_millis(200) {
+            status(ScrollStatus {
+                auto: enabled,
+                driving,
+                permission: enabled && !input_ready,
+                pointer_out,
+                match_lost: lost,
+                speed: speed(),
+            });
+            last_status = Instant::now();
+        }
         if driving && !scroll_down(&cursor) {
             input_ready = false;
         }
         // The wheel needs a moment to move the page. A hand flick does not:
         // grabbing the next frame does not wait for the previous one to be joined.
         if driving {
-            thread::sleep(Duration::from_millis(160));
+            thread::sleep(auto_delay());
         }
         if stopped() {
             break;
         }
-        let frame = match grab_region(&monitor, origin_x, origin_y, width, height) {
+        let frame = match grab_region_retry(&monitor, origin_x, origin_y, width, height) {
             Ok(frame) => frame,
-            Err(error) => {
-                failure = Some(error);
+            Err(_) => {
+                interrupted = true;
                 break;
             }
         };
         if frame.len() != anchor.len() {
+            interrupted = true;
             break;
         }
         if frame == newest {
-            if !driving {
+            if driving {
+                stable = stable.saturating_add(1);
+                if stable >= BOTTOM_STABLE {
+                    break;
+                }
+            } else {
+                stable = 0;
                 thread::sleep(Duration::from_millis(4));
             }
             continue;
         }
+        stable = 0;
         // A slow scroll moves a few pixels per grab. Keep the latest frame and
         // join it once the page has traveled far enough to be worth a stitch.
         if shift_is_still_short(&anchor, &frame, width, height) {
@@ -1425,8 +1553,12 @@ pub fn capture_strip(
         anchor.clone_from(&newest);
         holding = false;
         if tx.send(frame).is_err() {
+            reached_limit = hit_limit.load(Ordering::Acquire);
             break;
         }
+    }
+    if !stopped() && Instant::now() >= deadline {
+        timed_out = true;
     }
     if holding && newest != anchor {
         let _ = tx.send(newest);
@@ -1436,10 +1568,43 @@ pub fn capture_strip(
         eprintln!("screenshot scroll stitch thread stopped");
         ScreenshotError::new("capture_failed")
     })?;
-    if let Some(error) = failure {
-        return Err(error);
+    if strip.height == 0 || strip.rgba.is_empty() {
+        return Err(ScreenshotError::new("capture_failed"));
     }
-    Ok(strip)
+    let end = if interrupted {
+        ScrollEnd::Interrupt
+    } else if reached_limit || hit_limit.load(Ordering::Acquire) || strip.height >= max_height {
+        ScrollEnd::Limit
+    } else if timed_out {
+        ScrollEnd::Timeout
+    } else if strip.height <= height {
+        ScrollEnd::NoGrowth
+    } else {
+        ScrollEnd::Normal
+    };
+    Ok(ScrollCapture { strip, end })
+}
+
+fn grab_region_retry(
+    monitor: &xcap::Monitor,
+    origin_x: u32,
+    origin_y: u32,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, ScreenshotError> {
+    let mut last = ScreenshotError::new("capture_failed");
+    for attempt in 0..GRAB_RETRIES {
+        match grab_region(monitor, origin_x, origin_y, width, height) {
+            Ok(frame) => return Ok(frame),
+            Err(error) => {
+                last = error;
+                if attempt + 1 < GRAB_RETRIES {
+                    thread::sleep(Duration::from_millis(40));
+                }
+            }
+        }
+    }
+    Err(last)
 }
 
 /// True when `next` is only a short, clear step away from the last joined frame.
@@ -1616,11 +1781,16 @@ fn scroll_down(cursor: &Cursor) -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        return macos_scroll(-4);
+        return macos_scroll(auto_lines());
     }
     #[cfg(target_os = "windows")]
     {
-        return windows_scroll(-240);
+        let delta = match speed() {
+            1 => -120,
+            3 => -360,
+            _ => -240,
+        };
+        return windows_scroll(delta);
     }
     #[cfg(all(target_os = "linux", not(target_os = "android")))]
     {
@@ -1836,6 +2006,16 @@ mod tests {
             }
         }
         rgba
+    }
+
+    #[test]
+    fn queue_slots_never_force_eight_large_frames() {
+        assert_eq!(super::queue_slots(1), super::FRAME_BATCH);
+        assert_eq!(super::queue_slots(64 * 1024 * 1024), 4);
+        assert_eq!(super::queue_slots(300 * 1024 * 1024), 1);
+        let huge = 80 * 1024 * 1024;
+        assert!(super::queue_slots(huge) * huge <= super::FRAME_BYTES + huge);
+        assert!(super::queue_slots(huge) < 8);
     }
 
     #[test]

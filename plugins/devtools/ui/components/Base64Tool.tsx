@@ -13,10 +13,10 @@ export default function Base64Tool() {
   const result = useMemo(() => convertBase64(source, mode, alphabet), [source, mode, alphabet]);
 
   return (
-    <div className="flex flex-col gap-4 pb-4">
+    <div className="grid gap-4 pb-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%, 360px),1fr))"}}>
       <Panel>
         <div className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-wrap gap-4">
             <Field label={t("zdx.label.devtools.base64.mode")}>
               <Segmented
                 value={mode}

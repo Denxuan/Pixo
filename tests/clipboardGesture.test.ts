@@ -34,19 +34,26 @@ test("arrow keys move the list unless a title, composition, or open menu owns th
   expect(clipboardArrowAction(menu, idle)).toBe("ignore");
 });
 
-test("one arrow press moves the list once when it arrives twice", () => {
-  const pending = { source: null, at: 0 };
-  expect(takeArrowMove("native", pending, 0)).toBe(true);
-  expect(takeArrowMove("dom", pending, 12)).toBe(false);
-  expect(takeArrowMove("dom", pending, 24)).toBe(true);
-  expect(takeArrowMove("native", pending, 36)).toBe(false);
+test("cold open moves from row one to two once regardless of echo order", () => {
+  for (const deliveries of [["native", "dom"], ["dom", "native"]] as const) {
+    let row = 1;
+    for (const source of deliveries) {
+      if (takeArrowMove(source, true)) row++;
+    }
+    expect(row).toBe(2);
+  }
 });
 
-test("an unpaired arrow does not swallow the next press", () => {
-  const pending = { source: null, at: 0 };
-  expect(takeArrowMove("native", pending, 0)).toBe(true);
-  expect(takeArrowMove("native", pending, 40)).toBe(true);
-  expect(takeArrowMove("dom", pending, 200)).toBe(true);
+test("rapid arrows and missing DOM echoes still move once per captured key", () => {
+  const deliveries = ["native", "native", "dom", "native", "dom"] as const;
+  expect(deliveries.filter(source => takeArrowMove(source, true))).toHaveLength(3);
+});
+
+test("a new session without keyboard capture handles every DOM arrow", () => {
+  expect(takeArrowMove("native", true)).toBe(true);
+  expect(takeArrowMove("dom", false)).toBe(true);
+  expect(takeArrowMove("dom", false)).toBe(true);
+  expect(takeArrowMove("native", false)).toBe(false);
 });
 
 test("typing in empty panel search never triggers a pinned clip", () => {

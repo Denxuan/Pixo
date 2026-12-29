@@ -2,6 +2,8 @@
   "zdx": {
     "label": {
       "devtools": {
+        "favoriteTool": "Favorite {{name}}",
+        "toggleSidebar": "Toggle sidebar",
         "groups": {"generate": "Time & generators", "convert": "Text & formats", "security": "Cryptography"},
         "searchTools": "Search developer tools",
         "recentTools": "Recently used",

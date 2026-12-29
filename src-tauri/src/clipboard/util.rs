@@ -24,12 +24,12 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 pub fn hash_text(text: &str) -> String {
-    sha256_hex(text.as_bytes())
+    format!("text:{}", sha256_hex(text.as_bytes()))
 }
 
 pub fn hash_rich(text: &super::model::RichText) -> String {
     // The same words are one history entry, so copying them again moves that entry up.
-    hash_text(text.plain.trim())
+    hash_text(&text.plain)
 }
 
 pub fn hash_files(paths: &[String]) -> String {

@@ -489,6 +489,13 @@ fn focus_search(window: &WebviewWindow, reset: bool) {
     } else {
         "(() => { window.focus(); const field = document.getElementById('clipboard-panel-search'); const input = field instanceof HTMLInputElement ? field : field && field.querySelector('input'); if (!(input instanceof HTMLInputElement)) return; input.focus(); })()"
     };
+    // Persist ownership even when the panel's React listeners have not mounted.
+    // reveal() sends the opening event once, after the tap has been installed.
+    #[cfg(target_os = "macos")]
+    let script = format!(
+        "document.documentElement.toggleAttribute('data-native-arrows', {});{script}",
+        key_tap_port().is_some()
+    );
     let _ = window.eval(script);
 }
 
@@ -596,7 +603,6 @@ fn take_keyboard(app: &AppHandle, window: &WebviewWindow, ns_window: &NSWindow) 
     clear_panel_surface(ns_window);
     ns_window.makeKeyWindow();
     focus_webview(ns_window);
-    focus_search(window, true);
     start_key_capture(app);
     let later = window.clone();
     let when = DispatchTime::try_from(Duration::from_millis(50)).unwrap_or(DispatchTime::NOW);
@@ -859,13 +865,14 @@ fn deliver_key(event: CopiedEvent) {
     let keycode = unsafe { CGEventGetIntegerValueField(cg_event, 9) };
     // Arrow keys re-injected with sendEvent often never become ArrowUp or
     // ArrowDown in the page: the IME takes them, or the webview is not key.
-    // The raw keycode still tells the list to move.
+    // The raw keycode owns list movement. Keep sendEvent for IME and editing,
+    // but mark its DOM echo before dispatch, including during a cold webview load.
     let nudge = list_navigation_delta(event_type, keycode);
     let delivered = key_tap_app().and_then(|app| {
         let window = front_overlay(&app)?;
         if let Some(delta) = nudge {
             let _ = window.eval(format!(
-                "window.dispatchEvent(new CustomEvent('clipboard-panel-move',{{detail:{delta}}}))"
+                "document.documentElement.toggleAttribute('data-native-arrows', true);window.dispatchEvent(new CustomEvent('clipboard-panel-move',{{detail:{delta}}}))"
             ));
         }
         let ns_window = retained_window(&window)?;

@@ -297,7 +297,7 @@ export default function BrewPage() {
         )}
         {!view.status.missing && (
           <>
-            <WorkspaceMenu label={t("zdx.label.brew.viewMode")} items={[
+            <WorkspaceMenu storageKey="brew" toggleLabel={t("zdx.label.brew.toggleSidebar")} label={t("zdx.label.brew.viewMode")} items={[
               ...(["all","formula","cask"] as const).map(kind => ({
                 id:kind,
                 label:t(kind === "all" ? "zdx.label.brew.installed" : "zdx.label.brew."+kind),
@@ -312,7 +312,7 @@ export default function BrewPage() {
             ]}>
             {updatesView ? <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
             <section aria-label={t("zdx.label.brew.updatable")} className="shrink-0">
-              <Flex justify="space-between" align="center" gap={12} className="mb-2">
+              <Flex justify="space-between" align="center" gap={12} wrap className="mb-2">
                 <Flex align="center" gap={8}>
                   <Typography.Text style={{ fontSize: 12, fontWeight: 600 }} type="secondary">{t("zdx.label.brew.updatable")}</Typography.Text>
                   <Typography.Text type="secondary">{updatable.length}</Typography.Text>
@@ -361,12 +361,13 @@ export default function BrewPage() {
                       setSearchError("");
                       setQuery(event.target.value);
                     }}
-                    style={{ width: 320, maxWidth: "100%" }}
+                    style={{ width: "clamp(200px, 24vw, 320px)", maxWidth: "100%" }}
                   />
                 </Flex>
               </Flex>
               {!query.trim() && rows.length > 0 && <Typography.Text type="secondary" className="shrink-0 text-xs">{t("zdx.text.brew.treeHint")}</Typography.Text>}
               <InstalledTable
+                packages={view.packages}
                 rows={rows}
                 expandedRowKeys={expandedKeys}
                 itemBusy={itemBusy}
@@ -388,8 +389,16 @@ export default function BrewPage() {
               )}
             </section>}
             <div className="shrink-0 pt-2 text-xs" style={{borderTop:"1px solid var(--pixo-border)",color:"var(--pixo-muted)"}}>
-              {checked && <span className="mr-4">{checked}</span>}
-              <Typography.Text type="secondary">{t("zdx.text.brew.localHint")}</Typography.Text>
+              {view.status.busy || checking || updatingAll || pending.length || jobs.length ? (
+                <div role="status" className="flex items-center gap-2">
+                  <Spin size="small" />
+                  <span>{t("zdx.text.brew.processingPackages")}</span>
+                  <span className="min-w-0 truncate">{jobs.map(job => job.name).filter(Boolean).join(", ")}</span>
+                </div>
+              ) : <>
+                {checked && <span className="mr-4">{checked}</span>}
+                <Typography.Text type="secondary">{t("zdx.text.brew.localHint")}</Typography.Text>
+              </>}
             </div>
             </WorkspaceMenu>
           </>
@@ -431,6 +440,7 @@ function versionText(item: BrewPackage) {
 }
 
 function InstalledTable({
+  packages,
   rows,
   expandedRowKeys,
   itemBusy,
@@ -441,6 +451,7 @@ function InstalledTable({
   onPin,
   onUninstall,
 }: {
+  packages: BrewPackage[];
   rows: BrewTableRow[];
   expandedRowKeys: string[];
   itemBusy: (kind: string, name: string) => boolean;
@@ -453,6 +464,8 @@ function InstalledTable({
 }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLDivElement>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const selected = packages.find(item => item.id === selectedId);
   const [bodyHeight, setBodyHeight] = useState(240);
   useLayoutEffect(() => {
     const node = frame.current;
@@ -486,7 +499,7 @@ function InstalledTable({
         pagination={false}
         dataSource={rows}
         locale={{ emptyText }}
-        scroll={{ x: 640, y: bodyHeight }}
+        scroll={{ x: 584, y: bodyHeight }}
         expandable={{
           expandedRowKeys,
           indentSize: 16,
@@ -504,7 +517,9 @@ function InstalledTable({
             ellipsis: true,
             render: (_, row) => (
               <span title={row.item.displayName}>
-                {row.item.displayName}
+                <Button size="small" type="link" style={{paddingInline:0,maxWidth:"100%"}} onClick={() => setSelectedId(row.item.id)}>
+                  <span className="truncate">{row.item.displayName}</span>
+                </Button>
                 {row.item.pinned && <Tag className="ml-2">{t("zdx.label.brew.pinned")}</Tag>}
                 {!row.item.requested && <Tag className="ml-2">{t("zdx.label.brew.pulledIn")}</Tag>}
               </span>
@@ -518,11 +533,13 @@ function InstalledTable({
           },
           {
             title: t("zdx.label.brew.type"),
+            responsive: ["lg"],
             width: 96,
             render: (_, row) => <Tag className="m-0">{t(`zdx.label.brew.kind.${row.item.kind}`)}</Tag>,
           },
           {
             title: t("zdx.label.brew.actions"),
+            fixed: "right",
             width: 204,
             align: "right",
             onCell: () => ({ style: { whiteSpace: "nowrap" } }),
@@ -539,6 +556,15 @@ function InstalledTable({
           },
         ]}
       />
+      <Drawer open={!!selected} title={selected?.displayName} size={320} onClose={() => setSelectedId("")}>
+        {selected && <div className="flex flex-col gap-3">
+          <Typography.Text copyable>{selected.name}</Typography.Text>
+          <div>{t("zdx.label.brew.version")}　{versionText(selected)}</div>
+          <div>{t("zdx.label.brew.type")}　{t("zdx.label.brew.kind."+selected.kind)}</div>
+          <strong>{t("zdx.label.brew.dependencies", {count:selected.dependencies.length})}</strong>
+          {selected.dependencies.map(name => <Typography.Text key={name} copyable>{name}</Typography.Text>)}
+        </div>}
+      </Drawer>
     </div>
   );
 }

@@ -5,6 +5,8 @@
         "brew": "Homebrew"
       },
       "brew": {
+        "dependencies": "依赖项（{{count}}）",
+        "toggleSidebar": "展开或收起侧栏",
         "viewMode": "软件包视图",
         "updatesView": "可更新 ({{count}})",
         "installedView": "已安装 ({{count}})",
@@ -69,6 +71,7 @@
         "disabled": "Homebrew 还没有启用。",
         "missing": "这台 Mac 上没有找到 Homebrew。",
         "missingHelp": "Pixo 只查找 /opt/homebrew 和 /usr/local 里的 Homebrew，不会替你安装。",
+        "processingPackages": "正在处理软件包…",
         "localHint": "打开这个页面时会联网检查更新。",
         "treeHint": "顶层是没有被其他已安装软件依赖的项目。下一层是它直接依赖的软件。",
         "checkedAt": "最近一次读取：{{time}}",

@@ -9,6 +9,7 @@ export const Button = pick("Button");
 export const Dropdown = pick("Dropdown");
 export const Flex = pick("Flex");
 export const Input = pick("Input");
+export const Drawer = pick("Drawer");
 export const Modal = pick("Modal");
 export const Segmented = pick("Segmented");
 export const Spin = pick("Spin");

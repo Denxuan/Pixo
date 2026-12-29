@@ -1,3 +1,4 @@
+import { pinOpacity } from "@/utils/screenshotActions";
 import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -15,10 +16,6 @@ function readSlot() {
   } catch {
     return null;
   }
-}
-
-function clampOpacity(value: number) {
-  return Math.min(1, Math.max(OPACITY_MIN, Math.round(value * 10) / 10));
 }
 
 export default function ScreenshotPin() {
@@ -114,7 +111,7 @@ export default function ScreenshotPin() {
   }
 
   function changeOpacity(next: number) {
-    setOpacity(clampOpacity(next));
+    setOpacity(pinOpacity(next));
   }
 
   function rotatePin() {

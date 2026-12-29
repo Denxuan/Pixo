@@ -75,17 +75,17 @@ export default function LogsDialog({
   }, [lines, error]);
 
   return (
-    <Modal
+    <Drawer
       title={t("zdx.text.docker.logsTitle", { name: target?.name ?? "" })}
       open={target !== null}
-      centered
-      width={960}
+      placement="bottom"
+      size="48vh"
       footer={null}
-      onCancel={onClose}
+      onClose={onClose}
       destroyOnHidden
       styles={{
         wrapper: { overflow: "hidden" },
-        container: { display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 48px)" },
+        content: { display: "flex", flexDirection: "column" },
         header: { flexShrink: 0 },
         body: { flex: "1 1 auto", minHeight: 0, overflow: "hidden", padding: 0 },
       }}
@@ -93,7 +93,7 @@ export default function LogsDialog({
       <div
         ref={scroller}
         className="overflow-auto px-4 py-3 font-mono text-[13px] leading-6"
-        style={{ height: "min(640px, calc(100vh - 160px))", background: "#0c0c0c", color: "#d4d4d4" }}
+        style={{ height: "100%", background: "#0c0c0c", color: "#d4d4d4" }}
         onScroll={(event) => {
           const node = event.currentTarget;
           stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
@@ -105,7 +105,7 @@ export default function LogsDialog({
         ))}
         {error && <div className="whitespace-pre-wrap break-words" style={{ color: "#f48771" }}>{error}</div>}
       </div>
-    </Modal>
+    </Drawer>
   );
 }
 

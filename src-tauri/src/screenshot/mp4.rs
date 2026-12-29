@@ -1,5 +1,6 @@
-use std::fs;
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use image::RgbaImage;
@@ -19,6 +20,13 @@ struct Sample {
     sync: bool,
 }
 
+struct DiskSample {
+    offset: u64,
+    size: u32,
+    duration: u32,
+    sync: bool,
+}
+
 pub struct Mp4Stream {
     encoder: Encoder,
     width: u32,
@@ -26,17 +34,30 @@ pub struct Mp4Stream {
     pending: Vec<u8>,
     pending_shown: Duration,
     carried: Duration,
-    samples: Vec<Sample>,
+    samples: Vec<DiskSample>,
     sps: Vec<u8>,
     pps: Vec<u8>,
+    video: BufWriter<File>,
+    video_path: PathBuf,
+    written: u64,
 }
 
 impl Mp4Stream {
-    pub fn create(image: &RgbaImage) -> Result<Self, String> {
+    pub fn create(directory: &Path, image: &RgbaImage) -> Result<Self, String> {
         let (width, height) = even_size(image.width(), image.height());
         if width < 2 || height < 2 || width > 3840 || height > 2160 {
             return Err("size".to_string());
         }
+        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        let video_path = directory.join(format!(
+            "video-{}-{}.avc",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        let video = File::create(&video_path).map_err(|error| error.to_string())?;
         let encoder = open_encoder(width, height)?;
         Ok(Self {
             encoder,
@@ -48,7 +69,14 @@ impl Mp4Stream {
             samples: Vec::new(),
             sps: Vec::new(),
             pps: Vec::new(),
+            video: BufWriter::new(video),
+            video_path,
+            written: 0,
         })
+    }
+
+    pub fn bytes_written(&self) -> u64 {
+        self.written
     }
 
     pub fn push(&mut self, image: &RgbaImage, elapsed: Duration) -> Result<(), String> {
@@ -67,34 +95,37 @@ impl Mp4Stream {
         mut self,
         directory: &Path,
         tail: Duration,
-        audio: Option<Vec<i16>>,
+        audio: Option<&Path>,
+        mut progress: impl FnMut(u8),
     ) -> Result<String, String> {
         self.pending_shown += tail;
         self.emit()?;
-        let bytes = self.finish_bytes(audio.as_deref())?;
-        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-        let path = unique_file(directory, "mp4");
-        if let Err(error) = fs::write(&path, bytes) {
-            let _ = fs::remove_file(&path);
-            eprintln!("screenshot mp4: {error}");
-            return Err("storage".to_string());
-        }
-        Ok(path.to_string_lossy().into_owned())
-    }
-
-    fn finish_bytes(&self, audio: Option<&[i16]>) -> Result<Vec<u8>, String> {
+        self.video.flush().map_err(|error| error.to_string())?;
         if self.samples.is_empty() || self.sps.is_empty() || self.pps.is_empty() {
+            let _ = fs::remove_file(&self.video_path);
             return Err("empty".to_string());
         }
-        mux_avc(
+        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        let path = unique_file(directory, "mp4");
+        let result = mux_avc_file(
+            &path,
             self.width,
             self.height,
             TIMESCALE,
             &self.sps,
             &self.pps,
             &self.samples,
+            &self.video_path,
             audio,
-        )
+            &mut progress,
+        );
+        let _ = fs::remove_file(&self.video_path);
+        if let Err(error) = result {
+            let _ = fs::remove_file(&path);
+            eprintln!("screenshot mp4: {error}");
+            return Err(if error == "empty" { error } else { "storage".to_string() });
+        }
+        Ok(path.to_string_lossy().into_owned())
     }
 
     fn emit(&mut self) -> Result<(), String> {
@@ -157,12 +188,24 @@ impl Mp4Stream {
             }
             return Ok(());
         }
-        self.samples.push(Sample {
-            data,
+        let size = u32::try_from(data.len()).map_err(|_| "size".to_string())?;
+        self.video
+            .write_all(&data)
+            .map_err(|error| error.to_string())?;
+        self.samples.push(DiskSample {
+            offset: self.written,
+            size,
             duration: duration_ticks(shown),
             sync,
         });
+        self.written = self.written.saturating_add(u64::from(size));
         Ok(())
+    }
+}
+
+impl Drop for Mp4Stream {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.video_path);
     }
 }
 
@@ -294,35 +337,157 @@ fn mux_avc(
     Ok(buf.data)
 }
 
-const AUDIO_RATE: u32 = 48_000;
-const AUDIO_CHUNK_FRAMES: usize = 1024;
+fn mux_avc_file(
+    dest: &Path,
+    width: u32,
+    height: u32,
+    timescale: u32,
+    sps: &[u8],
+    pps: &[u8],
+    samples: &[DiskSample],
+    video_path: &Path,
+    audio: Option<&Path>,
+    progress: &mut impl FnMut(u8),
+) -> Result<(), String> {
+    let width = u16::try_from(width).map_err(|_| "size".to_string())?;
+    let height = u16::try_from(height).map_err(|_| "size".to_string())?;
+    if width < 2 || height < 2 || sps.len() < 4 || pps.is_empty() || samples.is_empty() {
+        return Err("empty".to_string());
+    }
+    if sps.len() > usize::from(u16::MAX) || pps.len() > usize::from(u16::MAX) {
+        return Err("size".to_string());
+    }
+    let mut duration = 0u32;
+    let mut video_bytes = 0u32;
+    let mut sizes = Vec::with_capacity(samples.len());
+    let mut meta = Vec::with_capacity(samples.len());
+    for sample in samples {
+        if sample.size == 0 || sample.duration == 0 {
+            return Err("empty".to_string());
+        }
+        duration = duration
+            .checked_add(sample.duration)
+            .ok_or_else(|| "duration".to_string())?;
+        video_bytes = video_bytes
+            .checked_add(sample.size)
+            .ok_or_else(|| "size".to_string())?;
+        sizes.push(sample.size);
+        meta.push(Sample {
+            data: Vec::new(),
+            duration: sample.duration,
+            sync: sample.sync,
+        });
+    }
+    let audio_meta = if audio.is_some() {
+        Some(audio_chunk_meta(duration)?)
+    } else {
+        None
+    };
+    let audio_bytes = audio_meta
+        .as_ref()
+        .map(|samples| {
+            samples
+                .iter()
+                .try_fold(0u32, |sum, sample| sum.checked_add(sample.duration.saturating_mul(4)))
+                .ok_or_else(|| "size".to_string())
+        })
+        .transpose()?
+        .unwrap_or(0);
+    let mut file = BufWriter::new(File::create(dest).map_err(|error| error.to_string())?);
+    let mut header = Buf::default();
+    write_ftyp(&mut header)?;
+    let mdat_payload = video_bytes
+        .checked_add(audio_bytes)
+        .ok_or_else(|| "size".to_string())?;
+    let mdat_size = mdat_payload
+        .checked_add(8)
+        .ok_or_else(|| "size".to_string())?;
+    header.u32(mdat_size);
+    header.fourcc(b"mdat");
+    let chunk_offset = u32::try_from(header.data.len()).map_err(|_| "size".to_string())?;
+    let audio_offset = chunk_offset
+        .checked_add(video_bytes)
+        .ok_or_else(|| "size".to_string())?;
+    file.write_all(&header.data)
+        .map_err(|error| error.to_string())?;
+    let mut video = BufReader::new(File::open(video_path).map_err(|error| error.to_string())?);
+    let mut copied = 0u64;
+    let total = u64::from(mdat_payload).max(1);
+    let mut buffer = vec![0u8; 64 * 1024];
+    for sample in samples {
+        video
+            .seek(SeekFrom::Start(sample.offset))
+            .map_err(|error| error.to_string())?;
+        let mut left = sample.size as usize;
+        while left > 0 {
+            let take = left.min(buffer.len());
+            video
+                .read_exact(&mut buffer[..take])
+                .map_err(|error| error.to_string())?;
+            file.write_all(&buffer[..take])
+                .map_err(|error| error.to_string())?;
+            left -= take;
+            copied += take as u64;
+            progress(((copied * 90) / total).min(90) as u8);
+        }
+    }
+    if let Some(path) = audio {
+        write_audio_mdat(&mut file, path, duration, &mut copied, total, progress)?;
+    }
+    progress(92);
+    let mut moov = Buf::default();
+    write_moov(
+        &mut moov,
+        width,
+        height,
+        timescale,
+        duration,
+        sps,
+        pps,
+        &meta,
+        &sizes,
+        chunk_offset,
+        audio_meta.as_deref(),
+        audio_offset,
+    )?;
+    file.write_all(&moov.data)
+        .map_err(|error| error.to_string())?;
+    file.flush().map_err(|error| error.to_string())?;
+    progress(100);
+    Ok(())
+}
 
-fn audio_track_samples(pcm: &[i16], video_ticks: u32) -> Result<Vec<Sample>, String> {
+fn write_audio_mdat(
+    file: &mut BufWriter<File>,
+    path: &Path,
+    video_ticks: u32,
+    copied: &mut u64,
+    total: u64,
+    progress: &mut impl FnMut(u8),
+) -> Result<(), String> {
     let frames = audio_frame_count(video_ticks);
-    let mut samples = Vec::new();
-    let mut frame = 0usize;
-    while frame < frames {
-        let count = (frames - frame).min(AUDIO_CHUNK_FRAMES);
+    let mut reader = BufReader::new(File::open(path).map_err(|error| error.to_string())?);
+    let mut written = 0usize;
+    while written < frames {
+        let count = (frames - written).min(AUDIO_CHUNK_FRAMES);
+        let pcm = super::audio::read_pcm_chunk(&mut reader, count)?;
         let mut data = vec![0u8; count * 4];
         for index in 0..count {
-            let src = (frame + index) * 2;
-            let left = pcm.get(src).copied().unwrap_or(0);
-            let right = pcm.get(src + 1).copied().unwrap_or(0);
+            let left = pcm.get(index * 2).copied().unwrap_or(0);
+            let right = pcm.get(index * 2 + 1).copied().unwrap_or(0);
             data[index * 4..index * 4 + 2].copy_from_slice(&left.to_le_bytes());
             data[index * 4 + 2..index * 4 + 4].copy_from_slice(&right.to_le_bytes());
         }
-        samples.push(Sample {
-            data,
-            duration: u32::try_from(count).map_err(|_| "size".to_string())?,
-            sync: false,
-        });
-        frame += count;
+        file.write_all(&data).map_err(|error| error.to_string())?;
+        written += count;
+        *copied += data.len() as u64;
+        progress(((*copied * 90) / total).min(90) as u8);
     }
-    if samples.is_empty() {
-        return Err("empty".to_string());
-    }
-    Ok(samples)
+    Ok(())
 }
+
+const AUDIO_RATE: u32 = 48_000;
+const AUDIO_CHUNK_FRAMES: usize = 1024;
 
 fn audio_frame_count(video_ticks: u32) -> usize {
     let ticks = u64::from(video_ticks);
@@ -728,10 +893,62 @@ fn write_smhd(buf: &mut Buf) -> Result<(), String> {
     buf.end(at)
 }
 
+fn audio_track_samples(pcm: &[i16], video_ticks: u32) -> Result<Vec<Sample>, String> {
+    let frames = audio_frame_count(video_ticks);
+    let mut samples = Vec::new();
+    let mut frame = 0usize;
+    while frame < frames {
+        let count = (frames - frame).min(AUDIO_CHUNK_FRAMES);
+        let mut data = vec![0u8; count * 4];
+        for index in 0..count {
+            let src = (frame + index) * 2;
+            let left = pcm.get(src).copied().unwrap_or(0);
+            let right = pcm.get(src + 1).copied().unwrap_or(0);
+            data[index * 4..index * 4 + 2].copy_from_slice(&left.to_le_bytes());
+            data[index * 4 + 2..index * 4 + 4].copy_from_slice(&right.to_le_bytes());
+        }
+        samples.push(Sample {
+            data,
+            duration: u32::try_from(count).map_err(|_| "size".to_string())?,
+            sync: false,
+        });
+        frame += count;
+    }
+    if samples.is_empty() {
+        return Err("empty".to_string());
+    }
+    Ok(samples)
+}
+
+fn audio_chunk_meta(video_ticks: u32) -> Result<Vec<Sample>, String> {
+    let frames = audio_frame_count(video_ticks);
+    let mut samples = Vec::new();
+    let mut frame = 0usize;
+    while frame < frames {
+        let count = (frames - frame).min(AUDIO_CHUNK_FRAMES);
+        samples.push(Sample {
+            data: Vec::new(),
+            duration: u32::try_from(count).map_err(|_| "size".to_string())?,
+            sync: false,
+        });
+        frame += count;
+    }
+    if samples.is_empty() {
+        return Err("empty".to_string());
+    }
+    Ok(samples)
+}
+
 fn write_audio_stbl(buf: &mut Buf, samples: &[Sample], chunk_offset: u32) -> Result<(), String> {
     let sizes: Vec<u32> = samples
         .iter()
-        .map(|sample| u32::try_from(sample.data.len()).unwrap_or(u32::MAX))
+        .map(|sample| {
+            if sample.data.is_empty() {
+                sample.duration.saturating_mul(4)
+            } else {
+                u32::try_from(sample.data.len()).unwrap_or(u32::MAX)
+            }
+        })
         .collect();
     let at = buf.begin(b"stbl");
     write_audio_stsd(buf)?;
@@ -946,13 +1163,13 @@ mod tests {
         let first = RgbaImage::from_pixel(32, 32, image::Rgba([20, 90, 200, 255]));
         let mut second = first.clone();
         second.put_pixel(4, 4, image::Rgba([220, 30, 30, 255]));
-        let mut stream = Mp4Stream::create(&first).unwrap();
-        stream.push(&second, Duration::from_millis(80)).unwrap();
         let root = std::env::temp_dir().join(format!("pixo-mp4-probe-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
+        let mut stream = Mp4Stream::create(&root, &first).unwrap();
+        stream.push(&second, Duration::from_millis(80)).unwrap();
         let path = stream
-            .finish_file(&root, Duration::from_millis(80), None)
+            .finish_file(&root, Duration::from_millis(80), None, |_| {})
             .unwrap();
         let bytes = fs::read(&path).unwrap();
         assert!(bytes.windows(4).any(|chunk| chunk == b"ftyp"));

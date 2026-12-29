@@ -83,10 +83,11 @@ pub fn screenshot_overlay_ready(
 #[tauri::command(async)]
 pub async fn screenshot_frame(
     state: State<'_, ScreenshotState>,
+    session_id: u64,
     index: u32,
 ) -> Result<tauri::ipc::Response, ScreenshotError> {
     let state = (*state).clone();
-    tauri::async_runtime::spawn_blocking(move || state.frame(index))
+    tauri::async_runtime::spawn_blocking(move || state.frame(session_id, index))
         .await
         .map_err(|error| {
             eprintln!("screenshot frame: {error}");
@@ -98,29 +99,35 @@ pub async fn screenshot_frame(
 #[tauri::command]
 pub fn screenshot_editor_commit(
     state: State<'_, ScreenshotState>,
+    session_id: u64,
     base_version: u64,
     document: EditorDocument,
 ) -> Result<SessionView, ScreenshotError> {
-    state.commit(base_version, document)
+    state.commit(session_id, base_version, document)
 }
 
 #[tauri::command]
 pub fn screenshot_editor_undo(
     state: State<'_, ScreenshotState>,
+    session_id: u64,
 ) -> Result<SessionView, ScreenshotError> {
-    state.undo()
+    state.undo(session_id)
 }
 
 #[tauri::command]
 pub fn screenshot_editor_redo(
     state: State<'_, ScreenshotState>,
+    session_id: u64,
 ) -> Result<SessionView, ScreenshotError> {
-    state.redo()
+    state.redo(session_id)
 }
 
 #[tauri::command]
-pub fn screenshot_cancel(state: State<'_, ScreenshotState>) -> Result<(), ScreenshotError> {
-    state.cancel()
+pub fn screenshot_cancel(
+    state: State<'_, ScreenshotState>,
+    session_id: u64,
+) -> Result<(), ScreenshotError> {
+    state.cancel_session(session_id)
 }
 
 #[tauri::command]
@@ -129,8 +136,11 @@ pub fn screenshot_delay_cancel() {
 }
 
 #[tauri::command]
-pub fn screenshot_finish(state: State<'_, ScreenshotState>) -> Result<(), ScreenshotError> {
-    state.finish()
+pub fn screenshot_finish(
+    state: State<'_, ScreenshotState>,
+    session_id: u64,
+) -> Result<(), ScreenshotError> {
+    state.finish(session_id)
 }
 
 #[tauri::command(async)]
@@ -166,9 +176,6 @@ pub fn screenshot_copy_text(app: AppHandle, text: String) -> Result<(), Screensh
     } else {
         super::ocr::copy_text(trimmed)?;
     }
-    if let Some(state) = app.try_state::<ScreenshotState>() {
-        state.note_ocr(trimmed);
-    }
     Ok(())
 }
 
@@ -183,9 +190,10 @@ pub fn screenshot_library_list(
 #[tauri::command]
 pub fn screenshot_library_delete(
     state: State<'_, ScreenshotState>,
-    id: i64,
+    targets: Vec<(i64, String)>,
+    delete_file: bool,
 ) -> Result<(), ScreenshotError> {
-    state.library_delete(id)
+    state.library_delete(&targets, delete_file)
 }
 
 #[tauri::command]
@@ -312,10 +320,29 @@ pub fn screenshot_scroll_set_auto(
     state.set_scroll_auto(enabled)
 }
 
+#[tauri::command]
+pub fn screenshot_scroll_set_speed(speed: u8) {
+    super::scroll::set_speed(speed);
+}
+
+#[tauri::command(async)]
+pub async fn screenshot_scroll_retry(
+    state: State<'_, ScreenshotState>,
+    session_id: u64,
+) -> Result<(), ScreenshotError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || state.scroll_retry(session_id))
+        .await
+        .map_err(|error| {
+            eprintln!("screenshot scroll retry: {error}");
+            ScreenshotError::new("capture_failed")
+        })?
+}
+
 #[tauri::command(async)]
 pub async fn screenshot_scroll(
-    window: WebviewWindow,
     state: State<'_, ScreenshotState>,
+    session_id: u64,
     monitor_index: u32,
     x: f64,
     y: f64,
@@ -323,9 +350,8 @@ pub async fn screenshot_scroll(
     height: f64,
 ) -> Result<(), ScreenshotError> {
     let state = (*state).clone();
-    let label = window.label().to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        state.scroll_capture(&label, monitor_index, x, y, width, height)
+        state.scroll_capture(session_id, monitor_index, x, y, width, height)
     })
     .await
     .map_err(|error| {
@@ -337,9 +363,10 @@ pub async fn screenshot_scroll(
 #[tauri::command(async)]
 pub async fn screenshot_scroll_copy(
     state: State<'_, ScreenshotState>,
+    session_id: u64,
 ) -> Result<CopyResult, ScreenshotError> {
     let state = (*state).clone();
-    tauri::async_runtime::spawn_blocking(move || state.copy_frame())
+    tauri::async_runtime::spawn_blocking(move || state.copy_frame(session_id))
         .await
         .map_err(|error| {
             eprintln!("screenshot scroll copy: {error}");
@@ -350,9 +377,10 @@ pub async fn screenshot_scroll_copy(
 #[tauri::command(async)]
 pub async fn screenshot_scroll_save(
     state: State<'_, ScreenshotState>,
+    session_id: u64,
 ) -> Result<SaveResult, ScreenshotError> {
     let state = (*state).clone();
-    tauri::async_runtime::spawn_blocking(move || state.save_frame())
+    tauri::async_runtime::spawn_blocking(move || state.save_frame(session_id))
         .await
         .map_err(|error| {
             eprintln!("screenshot scroll save: {error}");
@@ -363,22 +391,51 @@ pub async fn screenshot_scroll_save(
 #[tauri::command]
 pub fn screenshot_copy(
     state: State<'_, ScreenshotState>,
+    session_id: Option<u64>,
     png_base64: String,
 ) -> Result<CopyResult, ScreenshotError> {
+    if let Some(id) = session_id {
+        state.check_session(id)?;
+    }
     state.copy_png(&png_base64)
 }
 
-#[tauri::command]
-pub fn screenshot_save(
+#[tauri::command(async)]
+pub async fn screenshot_save(
     state: State<'_, ScreenshotState>,
+    session_id: u64,
     png_base64: String,
     directory: Option<String>,
+    note: Option<String>,
 ) -> Result<SaveResult, ScreenshotError> {
-    state.save_png(&png_base64, directory.as_deref())
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        state.save_png(
+            session_id,
+            &png_base64,
+            directory.as_deref(),
+            note.as_deref(),
+        )
+    })
+    .await
+    .map_err(|error| {
+        eprintln!("screenshot save: {error}");
+        ScreenshotError::new("storage")
+    })?
+}
+
+#[tauri::command]
+pub fn screenshot_reveal_saved(
+    state: State<'_, ScreenshotState>,
+    session_id: u64,
+) -> Result<(), ScreenshotError> {
+    state.reveal_saved(session_id)
 }
 
 #[tauri::command]
 pub fn screenshot_adopt_pin(
+    state: State<'_, ScreenshotState>,
+    session_id: u64,
     window: WebviewWindow,
     x: f64,
     y: f64,
@@ -391,6 +448,7 @@ pub fn screenshot_adopt_pin(
     page_height: f64,
 ) -> Result<bool, ScreenshotError> {
     let app = window.app_handle().clone();
+    state.check_session(session_id)?;
     super::windows::adopt_overlay(
         &app,
         window.label(),
@@ -404,6 +462,14 @@ pub fn screenshot_adopt_pin(
         page_width,
         page_height,
     )
+}
+
+#[tauri::command]
+pub fn screenshot_overlay_opacity(
+    window: WebviewWindow,
+    opacity: f64,
+) -> Result<(), ScreenshotError> {
+    super::windows::set_overlay_opacity(window, opacity)
 }
 
 #[tauri::command]
@@ -517,6 +583,7 @@ pub fn screenshot_menu_shots(app: &AppHandle) -> Vec<(i64, String)> {
 #[tauri::command]
 pub fn screenshot_record_start(
     state: State<'_, ScreenshotState>,
+    session_id: u64,
     monitor_index: u32,
     x: f64,
     y: f64,
@@ -530,6 +597,7 @@ pub fn screenshot_record_start(
     microphone_device: String,
 ) -> Result<(), ScreenshotError> {
     state.start_record(
+        session_id,
         monitor_index,
         x,
         y,
@@ -580,38 +648,51 @@ pub fn screenshot_camera_close(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn screenshot_record_stop() {
-    super::record::stop();
+pub fn screenshot_record_stop(generation: Option<u64>) {
+    super::record::stop_generation(generation);
 }
 
 #[tauri::command]
-pub fn screenshot_record_pause(app: AppHandle) -> Result<(), ScreenshotError> {
-    super::record::set_paused(true)?;
+pub fn screenshot_record_pause(app: AppHandle, generation: Option<u64>) -> Result<(), ScreenshotError> {
+    super::record::set_paused_generation(true, generation)?;
     let _ = app.emit(
         "screenshot://record",
-        serde_json::json!({ "phase": "paused" }),
+        serde_json::json!({ "phase": "paused", "generation": super::record::generation() }),
     );
     Ok(())
 }
 
 #[tauri::command]
-pub fn screenshot_record_resume(app: AppHandle) -> Result<(), ScreenshotError> {
-    super::record::set_paused(false)?;
+pub fn screenshot_record_resume(app: AppHandle, generation: Option<u64>) -> Result<(), ScreenshotError> {
+    super::record::set_paused_generation(false, generation)?;
     let _ = app.emit(
         "screenshot://record",
-        serde_json::json!({ "phase": "recording" }),
+        serde_json::json!({ "phase": "recording", "generation": super::record::generation() }),
     );
     Ok(())
 }
 
 #[tauri::command]
-pub fn screenshot_record_preview() -> Result<tauri::ipc::Response, ScreenshotError> {
-    Ok(tauri::ipc::Response::new(super::record::preview_bytes()?))
+pub fn screenshot_record_preview(generation: Option<u64>) -> Result<tauri::ipc::Response, ScreenshotError> {
+    Ok(tauri::ipc::Response::new(
+        super::record::preview_bytes_generation(generation)?,
+    ))
 }
 
 #[tauri::command]
-pub fn screenshot_record_download(app: AppHandle) -> Result<SaveResult, ScreenshotError> {
-    let path = super::record::download_preview()?;
+pub fn screenshot_record_held() -> bool {
+    super::record::has_held()
+}
+
+#[tauri::command]
+pub fn screenshot_record_meta() -> Result<serde_json::Value, ScreenshotError> {
+    let (bytes, format) = super::record::preview_meta()?;
+    Ok(serde_json::json!({ "bytes": bytes, "format": format, "generation": super::record::generation() }))
+}
+
+#[tauri::command]
+pub fn screenshot_record_download(app: AppHandle, generation: Option<u64>) -> Result<SaveResult, ScreenshotError> {
+    let path = super::record::download_preview_generation(generation)?;
     if let Some(state) = app.try_state::<ScreenshotState>() {
         state.remember_file(std::path::Path::new(&path), None);
     }
@@ -619,13 +700,18 @@ pub fn screenshot_record_download(app: AppHandle) -> Result<SaveResult, Screensh
 }
 
 #[tauri::command]
-pub fn screenshot_record_copy(app: AppHandle) -> Result<(), ScreenshotError> {
-    super::record::copy_preview(&app)
+pub fn screenshot_record_copy(app: AppHandle, generation: Option<u64>) -> Result<(), ScreenshotError> {
+    super::record::copy_preview_generation(&app, generation)
 }
 
 #[tauri::command]
-pub fn screenshot_record_close(app: AppHandle) {
-    super::record::close_preview(&app);
+pub fn screenshot_record_close(app: AppHandle, generation: Option<u64>) {
+    super::record::close_preview_generation(&app, generation);
+}
+
+#[tauri::command]
+pub fn screenshot_record_discard(app: AppHandle) {
+    super::record::discard_held_preview(&app);
 }
 
 fn capture_from_app(app: &AppHandle) {

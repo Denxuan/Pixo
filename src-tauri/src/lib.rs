@@ -85,7 +85,7 @@ pub(crate) fn ensure_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("pixo")
         .inner_size(1440.0, 900.0)
-        .min_inner_size(1100.0, 720.0)
+        .min_inner_size(900.0, 600.0)
         .background_color(window_canvas());
     #[cfg(target_os = "macos")]
     let builder = builder

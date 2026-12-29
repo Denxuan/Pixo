@@ -84,18 +84,33 @@ export default function ApiPage() {
     catch { return false; }
   });
   const editorArea = useRef<HTMLDivElement>(null);
-  const [wide, setWide] = useState(false);
+  const [editorWidth, setEditorWidth] = useState(0);
+  const wide = editorWidth >= 800;
   useEffect(() => {
     const area = editorArea.current;
     if (!area) return;
-    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= 800));
+    const observer = new ResizeObserver(([entry]) => setEditorWidth(entry.contentRect.width));
     observer.observe(area);
     return () => observer.disconnect();
   }, [status?.enabled, Boolean(settings)]);
   const horizontal = wide && sideBySide;
+  const [maxResponse, setMaxResponse] = useState(false);
+  const [ratios, setRatios] = useState(() => {
+    function read(id: string, fallback: number) {
+      try { return Math.min(85, Math.max(15, Number(localStorage.getItem(id)) || fallback)); }
+      catch { return fallback; }
+    }
+    return { beside: read("pixo-api-beside", 54), below: read("pixo-api-below", 46) };
+  });
+  const direction = horizontal ? "beside" : "below";
+  const share = ratios[direction];
+  useEffect(() => { setMaxResponse(false); }, [activeTab]);
   const [initialWidth] = useState(() => {
-    try { return Math.max(196, Math.min(420, Number(localStorage.getItem("pixo-api-sidebar")) || 256)); }
-    catch { return 256; }
+    try {
+      const saved = localStorage.getItem("pixo-api-sidebar");
+      return saved === "0" ? 0 : Math.max(196, Math.min(420, Number(saved) || 208));
+    }
+    catch { return 208; }
   });
   const [filter, setFilter] = useState("");
   const [curlOpen, setCurlOpen] = useState(false);
@@ -649,7 +664,7 @@ export default function ApiPage() {
       {notice && <Alert type="success" showIcon message={notice} />}
       {!status.keychain && <Alert type="warning" showIcon message={t("zdx.text.api.keychain")} />}
       <Splitter className="min-h-0 min-w-0 flex-1" onResizeEnd={sizes => {
-        if (!sizes[0]) return;
+        if (!Number.isFinite(sizes[0])) return;
         try { localStorage.setItem("pixo-api-sidebar", String(sizes[0])); } catch { /* Session only. */ }
       }}>
         <Splitter.Panel min={196} max="45%" defaultSize={initialWidth} collapsible>
@@ -783,13 +798,17 @@ export default function ApiPage() {
           {openTabs.length > 0 && (
             <Tabs
               className="shrink-0"
-              tabBarExtraContent={wide && <Segmented size="small" aria-label={t("zdx.label.api.arrange")}
+              tabBarExtraContent={<Space size={4}>
+                <Button size="small" type="text" aria-pressed={maxResponse} onClick={() => setMaxResponse(value => !value)}>
+                  {t(maxResponse ? "zdx.label.api.restoreEditor" : "zdx.label.api.expandResponse")}
+                </Button>
+                {wide && <Segmented size="small" aria-label={t("zdx.label.api.arrange")}
                 value={horizontal ? "beside" : "below"}
                 options={["below","beside"].map(value => ({value,label:t("zdx.label.api."+value)}))}
                 onChange={value => {
                   setSideBySide(value === "beside");
                   try { localStorage.setItem("pixo-api-horizontal",String(value === "beside")); } catch { /* Session only */ }
-                }} />}
+                }} />}</Space>}
               type="editable-card"
               hideAdd
               size="small"
@@ -836,8 +855,20 @@ export default function ApiPage() {
             />
           )}
         {draft && activeTab ? (
-        <Splitter orientation={horizontal ? "horizontal" : "vertical"} className="min-h-0 min-w-0 flex-1">
-          <Splitter.Panel defaultSize={horizontal ? "54%" : "46%"} min={horizontal ? 420 : 220} collapsible>
+        <Splitter orientation={horizontal ? "horizontal" : "vertical"} className="min-h-0 min-w-0 flex-1"
+          onResize={([request,response]) => {
+            if (maxResponse || !request || !response) return;
+            const value = 100 * request / (request + response);
+            setRatios(previous => ({...previous, [direction]: value}));
+          }}
+          onResizeEnd={([request,response]) => {
+            if (maxResponse || !request || !response) return;
+            const value = Math.round(100 * request / (request + response));
+            setRatios(previous => ({...previous, [direction]: value}));
+            try { localStorage.setItem("pixo-api-" + direction, String(value)); } catch { /* Session only */ }
+          }}>
+          <Splitter.Panel size={maxResponse ? 0 : (horizontal ? Math.max(42000 / editorWidth, Math.min(100 - 32000 / editorWidth, share)) : share) + "%"}
+            resizable={!maxResponse} min={maxResponse ? 0 : horizontal ? 420 : 180}>
               <RequestEditor
                 key={activeTab}
                 draft={draft}
@@ -883,7 +914,7 @@ export default function ApiPage() {
                 }))}
               />
           </Splitter.Panel>
-          <Splitter.Panel min={horizontal ? 320 : 160} collapsible>
+          <Splitter.Panel min={horizontal ? 320 : 120}>
             <ResponsePane
               key={activeTab ?? "empty"}
               view={view}

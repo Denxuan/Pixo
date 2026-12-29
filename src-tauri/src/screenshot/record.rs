@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,12 @@ const PREVIEW_MIN_HEIGHT: f64 = 64.0;
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+const MISS_BEFORE_START: usize = 3;
+const MISS_AFTER_START: usize = 24;
+const GRAB_RETRIES: usize = 3;
+const MIN_FREE_BYTES: u64 = 128 * 1024 * 1024;
+const SHARE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RecordFormat {
@@ -84,6 +90,8 @@ struct Held {
     format: RecordFormat,
     save_dir: PathBuf,
     published: Option<PathBuf>,
+    share: Option<PathBuf>,
+    preview: (f64, f64, f64, f64),
 }
 
 static HELD: Mutex<Option<Held>> = Mutex::new(None);
@@ -92,13 +100,37 @@ pub fn is_active() -> bool {
     ACTIVE.load(Ordering::SeqCst)
 }
 
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::SeqCst)
+}
+
+pub fn has_held() -> bool {
+    held_lock()
+        .as_ref()
+        .is_some_and(|held| held.path.is_file())
+}
+
+fn live_generation(expected: Option<u64>) -> bool {
+    expected.is_none_or(|value| value == generation())
+}
+
 pub fn stop() {
+    stop_generation(None);
+}
+
+pub fn stop_generation(expected: Option<u64>) {
+    if !live_generation(expected) {
+        return;
+    }
     STOP.store(true, Ordering::SeqCst);
     PAUSED.store(false, Ordering::SeqCst);
     super::audio::set_paused(false);
 }
 
-pub fn set_paused(paused: bool) -> Result<(), ScreenshotError> {
+pub fn set_paused_generation(paused: bool, expected: Option<u64>) -> Result<(), ScreenshotError> {
+    if !live_generation(expected) {
+        return Err(ScreenshotError::new("cancelled"));
+    }
     if !ACTIVE.load(Ordering::SeqCst) || STOP.load(Ordering::SeqCst) {
         return Err(ScreenshotError::new("not_found"));
     }
@@ -108,6 +140,7 @@ pub fn set_paused(paused: bool) -> Result<(), ScreenshotError> {
 }
 
 pub struct RecordPlan {
+    pub session_id: u64,
     pub monitor_index: usize,
     pub x: u32,
     pub y: u32,
@@ -131,7 +164,7 @@ pub fn start(app: AppHandle, plan: RecordPlan) -> Result<(), ScreenshotError> {
     if ACTIVE.swap(true, Ordering::SeqCst) {
         return Err(ScreenshotError::new("busy"));
     }
-    discard_held();
+    GENERATION.fetch_add(1, Ordering::SeqCst);
     STOP.store(false, Ordering::SeqCst);
     PAUSED.store(false, Ordering::SeqCst);
     super::audio::set_paused(false);
@@ -161,27 +194,26 @@ pub fn start(app: AppHandle, plan: RecordPlan) -> Result<(), ScreenshotError> {
     );
     if let Err(error) = windows::open_record_frame(&app, edges) {
         ACTIVE.store(false, Ordering::SeqCst);
+        restore_held_preview(&app);
         return Err(error);
     }
     let (window_left, window_top, window_width, window_height) = recorder_window_frame(left, top);
-    if let Err(error) = windows::open_recorder(
-        &app,
-        window_left,
-        window_top,
-        window_width,
-        window_height,
-    ) {
+    if let Err(error) =
+        windows::open_recorder(&app, window_left, window_top, window_width, window_height)
+    {
         windows::close_record_frame(&app);
         ACTIVE.store(false, Ordering::SeqCst);
+        restore_held_preview(&app);
         return Err(error);
     }
     windows::conceal_overlays(&app);
     // The overlay was the key window on the fullscreen Space. Order the clock
     // again now that Space is in front, including on an extended display.
     windows::restick_record_chrome(&app);
+    let generation = generation();
     let _ = app.emit(
         "screenshot://record",
-        serde_json::json!({ "phase": "recording", "format": plan.format.as_str() }),
+        serde_json::json!({ "phase": "recording", "format": plan.format.as_str(), "generation": generation }),
     );
     thread::spawn(move || {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -198,32 +230,42 @@ pub fn start(app: AppHandle, plan: RecordPlan) -> Result<(), ScreenshotError> {
             }
         };
         match outcome {
-            RecordOutcome::Saved { path, format } => {
-                remember_held(&path, format, &plan.save_dir);
+            RecordOutcome::Saved {
+                path,
+                format,
+                interrupted,
+            } => {
+                remember_held(&path, format, &plan.save_dir, preview_rect(&plan));
                 let frame = preview_rect(&plan);
                 windows::close_camera(&app);
                 windows::close_record_frame(&app);
                 let _ = windows::show_record_preview(&app, frame.0, frame.1, frame.2, frame.3);
                 let _ = app.emit(
                     "screenshot://record",
-                    serde_json::json!({ "phase": "saved", "format": format.as_str() }),
+                    serde_json::json!({
+                        "phase": "saved",
+                        "format": format.as_str(),
+                        "generation": generation,
+                        "interrupted": interrupted,
+                    }),
                 );
                 if let Some(state) = app.try_state::<ScreenshotState>() {
-                    let _ = state.finish();
+                    let _ = state.finish(plan.session_id);
                 }
                 // Leaving the screenshot session deactivates the app. Put the preview back.
                 let _ = windows::show_record_preview(&app, frame.0, frame.1, frame.2, frame.3);
                 windows::restick_record_chrome(&app);
             }
             failed => {
-                emit_outcome(&app, &failed);
+                emit_outcome(&app, &failed, generation);
                 thread::sleep(Duration::from_millis(1600));
                 windows::close_camera(&app);
                 windows::close_record_frame(&app);
                 windows::close_recorder(&app);
                 if let Some(state) = app.try_state::<ScreenshotState>() {
-                    let _ = state.finish();
+                    let _ = state.finish(plan.session_id);
                 }
+                restore_held_preview(&app);
             }
         }
         ACTIVE.store(false, Ordering::SeqCst);
@@ -235,6 +277,7 @@ enum RecordOutcome {
     Saved {
         path: String,
         format: RecordFormat,
+        interrupted: bool,
     },
     Failed {
         code: &'static str,
@@ -275,7 +318,10 @@ pub fn copy_into_directory(
     Ok(dest)
 }
 
-pub fn preview_bytes() -> Result<Vec<u8>, ScreenshotError> {
+pub fn preview_bytes_generation(expected: Option<u64>) -> Result<Vec<u8>, ScreenshotError> {
+    if !live_generation(expected) {
+        return Err(ScreenshotError::new("cancelled"));
+    }
     let slot = held_lock();
     let held = slot
         .as_ref()
@@ -286,7 +332,21 @@ pub fn preview_bytes() -> Result<Vec<u8>, ScreenshotError> {
     })
 }
 
-pub fn download_preview() -> Result<String, ScreenshotError> {
+pub fn preview_meta() -> Result<(u64, String), ScreenshotError> {
+    let slot = held_lock();
+    let held = slot
+        .as_ref()
+        .ok_or_else(|| ScreenshotError::new("not_found"))?;
+    let size = fs::metadata(&held.path)
+        .map(|meta| meta.len())
+        .unwrap_or(0);
+    Ok((size, held.format.as_str().to_string()))
+}
+
+pub fn download_preview_generation(expected: Option<u64>) -> Result<String, ScreenshotError> {
+    if !live_generation(expected) {
+        return Err(ScreenshotError::new("cancelled"));
+    }
     let mut slot = held_lock();
     let held = slot
         .as_mut()
@@ -313,7 +373,10 @@ pub fn download_preview() -> Result<String, ScreenshotError> {
     Ok(path)
 }
 
-pub fn copy_preview(app: &AppHandle) -> Result<(), ScreenshotError> {
+pub fn copy_preview_generation(app: &AppHandle, expected: Option<u64>) -> Result<(), ScreenshotError> {
+    if !live_generation(expected) {
+        return Err(ScreenshotError::new("cancelled"));
+    }
     let (source, format) = {
         let slot = held_lock();
         let held = slot
@@ -336,15 +399,15 @@ pub fn copy_preview(app: &AppHandle) -> Result<(), ScreenshotError> {
             clipboard.copy_gif_image(&bytes).map_err(clipboard_error)
         }
         RecordFormat::Mp4 => {
-            let dest = copy_into_directory(&source, &share_dir(app)?, format.extension()).map_err(
-                |error| {
-                    eprintln!("record copy: {error}");
-                    ScreenshotError::new("storage")
-                },
-            )?;
+            let dest = reuse_or_share(app, &source, format.extension())?;
             clipboard
                 .copy_file_path(&dest.to_string_lossy())
-                .map_err(clipboard_error)
+                .map_err(clipboard_error)?;
+            if let Some(held) = held_lock().as_mut() {
+                held.share = Some(dest);
+            }
+            sweep_shares(app);
+            Ok(())
         }
     }
 }
@@ -361,22 +424,34 @@ fn clipboard_error(error: crate::clipboard::ClipboardError) -> ScreenshotError {
     }
 }
 
-pub fn close_preview(app: &AppHandle) {
+pub fn close_preview_generation(app: &AppHandle, expected: Option<u64>) {
+    if !live_generation(expected) || ACTIVE.load(Ordering::SeqCst) {
+        return;
+    }
     discard_held();
     windows::close_recorder(app);
+}
+
+pub fn discard_held_preview(app: &AppHandle) {
+    discard_held();
+    if !ACTIVE.load(Ordering::SeqCst) {
+        windows::close_recorder(app);
+    }
 }
 
 fn held_lock() -> std::sync::MutexGuard<'static, Option<Held>> {
     HELD.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-fn remember_held(path: &str, format: RecordFormat, save_dir: &str) {
+fn remember_held(path: &str, format: RecordFormat, save_dir: &str, preview: (f64, f64, f64, f64)) {
     discard_held();
     *held_lock() = Some(Held {
         path: PathBuf::from(path),
         format,
         save_dir: PathBuf::from(save_dir),
         published: None,
+        share: None,
+        preview,
     });
 }
 
@@ -384,6 +459,14 @@ fn discard_held() {
     let held = held_lock().take();
     if let Some(held) = held {
         let _ = fs::remove_file(held.path);
+    }
+}
+
+fn restore_held_preview(app: &AppHandle) {
+    let preview = held_lock().as_ref().map(|held| held.preview);
+    if let Some(frame) = preview {
+        let _ = windows::show_record_preview(app, frame.0, frame.1, frame.2, frame.3);
+        windows::restick_record_chrome(app);
     }
 }
 
@@ -404,14 +487,173 @@ fn share_dir(app: &AppHandle) -> Result<PathBuf, ScreenshotError> {
     Ok(directory)
 }
 
-fn sweep_dir(directory: &Path) {
+fn sweep_dir(directory: &Path, keep: Option<&Path>) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
     };
     for entry in entries.flatten() {
-        if entry.path().is_file() {
-            let _ = fs::remove_file(entry.path());
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
         }
+        if keep.is_some_and(|held| held == path) {
+            continue;
+        }
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn reuse_or_share(app: &AppHandle, source: &Path, extension: &str) -> Result<PathBuf, ScreenshotError> {
+    let directory = share_dir(app)?;
+    if let Some(existing) = held_lock().as_ref().and_then(|held| held.share.clone()) {
+        if existing.is_file() {
+            if same_file_bytes(source, &existing) {
+                return Ok(existing);
+            }
+        }
+    }
+    if let Some(existing) = find_share_copy(&directory, source) {
+        return Ok(existing);
+    }
+    copy_into_directory(source, &directory, extension).map_err(|error| {
+        eprintln!("record copy: {error}");
+        ScreenshotError::new("storage")
+    })
+}
+
+fn find_share_copy(directory: &Path, source: &Path) -> Option<PathBuf> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return None;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && same_file_bytes(source, &path) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn same_file_bytes(left: &Path, right: &Path) -> bool {
+    let Ok(left_meta) = fs::metadata(left) else {
+        return false;
+    };
+    let Ok(right_meta) = fs::metadata(right) else {
+        return false;
+    };
+    if left_meta.len() != right_meta.len() || left_meta.len() == 0 {
+        return false;
+    }
+    file_prefix(left) == file_prefix(right)
+}
+
+fn file_prefix(path: &Path) -> Option<[u8; 64]> {
+    use std::io::Read;
+    let mut file = File::open(path).ok()?;
+    let mut buf = [0u8; 64];
+    let read = file.read(&mut buf).ok()?;
+    if read < 64 {
+        buf[read..].fill(0);
+    }
+    Some(buf)
+}
+
+fn sweep_shares(app: &AppHandle) {
+    let Ok(directory) = share_dir(app) else {
+        return;
+    };
+    let mut keep = referenced_share_paths(app);
+    if let Some(share) = held_lock().as_ref().and_then(|held| held.share.clone()) {
+        keep.push(share);
+    }
+    let Ok(entries) = fs::read_dir(&directory) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        if keep.iter().any(|item| item == &path) {
+            continue;
+        }
+        let expired = entry
+            .metadata()
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age >= SHARE_TTL);
+        if expired {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+fn referenced_share_paths(app: &AppHandle) -> Vec<PathBuf> {
+    let Some(clipboard) = app.try_state::<crate::clipboard::ClipboardState>() else {
+        return Vec::new();
+    };
+    clipboard
+        .history_file_paths()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+}
+
+pub(crate) fn free_space(path: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        unix_free_space(path)
+    }
+    #[cfg(windows)]
+    {
+        windows_free_space(path)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+#[cfg(unix)]
+fn unix_free_space(path: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    let ok = unsafe { libc::statvfs(c_path.as_ptr(), stats.as_mut_ptr()) };
+    if ok != 0 {
+        return None;
+    }
+    let stats = unsafe { stats.assume_init() };
+    Some(stats.f_bavail as u64 * stats.f_frsize as u64)
+}
+
+#[cfg(windows)]
+fn windows_free_space(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows::core::PCWSTR;
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    wide.push(0);
+    let mut free = 0u64;
+    unsafe {
+        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None).ok()?;
+    }
+    Some(free)
+}
+
+fn disk_low(path: &Path) -> bool {
+    free_space(path).is_some_and(|free| free < MIN_FREE_BYTES)
+}
+
+pub(crate) fn grab_exhausted(captured: usize, misses: usize) -> bool {
+    if captured == 0 {
+        misses >= MISS_BEFORE_START
+    } else {
+        misses >= MISS_AFTER_START
     }
 }
 
@@ -431,17 +673,26 @@ fn preview_rect(plan: &RecordPlan) -> (f64, f64, f64, f64) {
     )
 }
 
-fn emit_outcome(app: &AppHandle, outcome: &RecordOutcome) {
+fn emit_outcome(app: &AppHandle, outcome: &RecordOutcome, generation: u64) {
     let payload = match outcome {
-        RecordOutcome::Saved { path: _, format } => {
-            serde_json::json!({ "phase": "saved", "format": format.as_str() })
+        RecordOutcome::Saved {
+            path: _,
+            format,
+            interrupted,
+        } => {
+            serde_json::json!({
+                "phase": "saved",
+                "format": format.as_str(),
+                "generation": generation,
+                "interrupted": interrupted,
+            })
         }
         RecordOutcome::Failed { code, reason } => {
             let mut params = serde_json::Map::new();
             if let Some(reason) = reason {
                 params.insert("reason".to_string(), serde_json::json!(reason));
             }
-            serde_json::json!({ "phase": "error", "code": code, "params": params })
+            serde_json::json!({ "phase": "error", "code": code, "params": params, "generation": generation })
         }
     };
     let _ = app.emit("screenshot://record", payload);
@@ -456,7 +707,14 @@ impl RecordStream {
     fn create(format: RecordFormat, directory: &Path, image: &RgbaImage) -> Result<Self, String> {
         match format {
             RecordFormat::Gif => Ok(Self::Gif(GifStream::create_file(directory, image)?)),
-            RecordFormat::Mp4 => Ok(Self::Mp4(super::mp4::Mp4Stream::create(image)?)),
+            RecordFormat::Mp4 => Ok(Self::Mp4(super::mp4::Mp4Stream::create(directory, image)?)),
+        }
+    }
+
+    fn bytes_written(&self) -> u64 {
+        match self {
+            Self::Gif(stream) => stream.bytes_written(),
+            Self::Mp4(stream) => stream.bytes_written(),
         }
     }
 
@@ -471,11 +729,12 @@ impl RecordStream {
         self,
         directory: &Path,
         tail: Duration,
-        audio: Option<Vec<i16>>,
+        audio: Option<&Path>,
+        progress: impl FnMut(u8),
     ) -> Result<String, String> {
         match self {
             Self::Gif(stream) => stream.finish_file(tail),
-            Self::Mp4(stream) => stream.finish_file(directory, tail, audio),
+            Self::Mp4(stream) => stream.finish_file(directory, tail, audio, progress),
         }
     }
 }
@@ -513,7 +772,14 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
             reason: None,
         };
     }
-    sweep_dir(&directory);
+    let keep = held_lock().as_ref().map(|held| held.path.clone());
+    sweep_dir(&directory, keep.as_deref());
+    if disk_low(&directory) {
+        return RecordOutcome::Failed {
+            code: "storage",
+            reason: Some("disk"),
+        };
+    }
     thread::sleep(Duration::from_millis(80));
     let audio = if plan.format == RecordFormat::Mp4 && (plan.speaker || plan.microphone) {
         match super::audio::AudioCapture::start(
@@ -521,6 +787,7 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
             plan.microphone,
             &plan.speaker_device,
             &plan.microphone_device,
+            &directory,
         ) {
             Ok(capture) => Some(capture),
             Err(error) => {
@@ -538,8 +805,11 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
     let mut pointer_fx = PointerFx::default();
     let mut misses = 0usize;
     let mut captured = 0usize;
+    let mut interrupted = false;
     let mut previous_tick = Instant::now();
     let mut stream: Option<RecordStream> = None;
+    let mut status_at = Instant::now();
+    let generation = generation();
     while !STOP.load(Ordering::SeqCst) {
         if PAUSED.load(Ordering::SeqCst) {
             // Leave the pause gap out of the next frame's duration.
@@ -547,8 +817,19 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
             thread::sleep(Duration::from_millis(30));
             continue;
         }
+        if disk_low(&directory) {
+            interrupted = captured > 0;
+            if captured == 0 {
+                stream.take();
+                return RecordOutcome::Failed {
+                    code: "storage",
+                    reason: Some("disk"),
+                };
+            }
+            break;
+        }
         let started = Instant::now();
-        match capture_region(plan.monitor_index, x, y, width, height) {
+        match capture_region_retry(plan.monitor_index, x, y, width, height) {
             Ok(image) => {
                 let mut image = image;
                 if plan.cursor != CursorMark::Off {
@@ -574,21 +855,28 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
                 }
                 captured += 1;
                 misses = 0;
+                if status_at.elapsed() >= Duration::from_millis(250) {
+                    emit_record_status(app, plan, stream.as_ref(), generation);
+                    status_at = Instant::now();
+                }
                 let spent = started.elapsed();
                 if spent < FRAME {
                     thread::sleep(FRAME - spent);
                 }
             }
             Err(error) => {
-                // One failed grab used to end the recording and drop the rest.
                 eprintln!("screenshot record: {error}");
                 misses += 1;
-                if captured == 0 && misses >= 3 {
-                    stream.take();
-                    return RecordOutcome::Failed {
-                        code: "capture_failed",
-                        reason: None,
-                    };
+                if grab_exhausted(captured, misses) {
+                    if captured == 0 {
+                        stream.take();
+                        return RecordOutcome::Failed {
+                            code: "capture_failed",
+                            reason: None,
+                        };
+                    }
+                    interrupted = true;
+                    break;
                 }
                 thread::sleep(FRAME);
             }
@@ -602,16 +890,92 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
     };
     let _ = app.emit(
         "screenshot://record",
-        serde_json::json!({ "phase": "exporting", "format": plan.format.as_str() }),
+        serde_json::json!({ "phase": "exporting", "format": plan.format.as_str(), "generation": generation, "progress": 0 }),
     );
-    let audio = audio.map(super::audio::AudioCapture::finish);
-    match stream.finish(&directory, previous_tick.elapsed(), audio) {
-        Ok(path) => RecordOutcome::Saved {
-            path,
-            format: plan.format,
+    let audio = match audio.map(super::audio::AudioCapture::finish) {
+        Some(Ok(path)) => Some(path),
+        Some(Err(error)) => {
+            eprintln!("screenshot record audio: {error}");
+            None
+        }
+        None => None,
+    };
+    let emit_app = app.clone();
+    let format = plan.format;
+    match stream.finish(
+        &directory,
+        previous_tick.elapsed(),
+        audio.as_deref(),
+        move |progress| {
+            let _ = emit_app.emit(
+                "screenshot://record",
+                serde_json::json!({
+                    "phase": "exporting",
+                    "format": format.as_str(),
+                    "generation": generation,
+                    "progress": progress,
+                }),
+            );
         },
+    ) {
+        Ok(path) => {
+            if let Some(audio) = audio {
+                let _ = fs::remove_file(audio);
+            }
+            RecordOutcome::Saved {
+                path,
+                format: plan.format,
+                interrupted,
+            }
+        }
         Err(error) => stream_failure(plan.format, &error),
     }
+}
+
+fn emit_record_status(
+    app: &AppHandle,
+    plan: &RecordPlan,
+    stream: Option<&RecordStream>,
+    generation: u64,
+) {
+    let bytes = stream.map(RecordStream::bytes_written).unwrap_or(0);
+    let phase = if PAUSED.load(Ordering::SeqCst) {
+        "paused"
+    } else {
+        "recording"
+    };
+    let _ = app.emit(
+        "screenshot://record",
+        serde_json::json!({
+            "phase": phase,
+            "format": plan.format.as_str(),
+            "generation": generation,
+            "bytes": bytes,
+            "mic": super::audio::mic_level(),
+        }),
+    );
+}
+
+fn capture_region_retry(
+    index: usize,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+) -> Result<RgbaImage, String> {
+    let mut last = "capture failed".to_string();
+    for attempt in 0..GRAB_RETRIES {
+        match capture_region(index, x, y, width, height) {
+            Ok(image) => return Ok(image),
+            Err(error) => {
+                last = error;
+                if attempt + 1 < GRAB_RETRIES {
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+    Err(last)
 }
 
 fn capture_bounds(plan: &RecordPlan) -> Result<(u32, u32, u32, u32), RecordOutcome> {
@@ -1099,6 +1463,14 @@ impl GifStream<BufWriter<File>> {
                 Err(error)
             }
         }
+    }
+
+    fn bytes_written(&self) -> u64 {
+        self.path
+            .as_ref()
+            .and_then(|path| fs::metadata(path).ok())
+            .map(|meta| meta.len())
+            .unwrap_or(0)
     }
 
     fn finish_file(self, tail: Duration) -> Result<String, String> {
@@ -2141,7 +2513,10 @@ mod tests {
 
     #[test]
     fn recorder_window_leaves_room_for_the_hover_tip() {
-        assert_eq!(recorder_window_frame(100.0, 200.0), (80.0, 136.0, 284.0, 172.0));
+        assert_eq!(
+            recorder_window_frame(100.0, 200.0),
+            (80.0, 136.0, 284.0, 172.0)
+        );
     }
 
     #[test]
@@ -2234,6 +2609,44 @@ mod tests {
             kept_recording_time(Duration::from_millis(800), Duration::from_millis(800)),
             Duration::ZERO
         );
+    }
+
+    #[test]
+    fn grab_failures_stop_after_a_short_retry() {
+        assert!(!grab_exhausted(0, 2));
+        assert!(grab_exhausted(0, 3));
+        assert!(!grab_exhausted(4, 23));
+        assert!(grab_exhausted(4, 24));
+    }
+
+    #[test]
+    fn sweep_keeps_the_held_draft() {
+        let root = std::env::temp_dir().join(format!("pixo-record-sweep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let held = root.join("keep.gif");
+        let stale = root.join("old.gif");
+        fs::write(&held, b"held").unwrap();
+        fs::write(&stale, b"stale").unwrap();
+        sweep_dir(&root, Some(&held));
+        assert!(held.is_file());
+        assert!(!stale.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn share_reuse_matches_size_and_prefix() {
+        let root = std::env::temp_dir().join(format!("pixo-record-share-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("clip.mp4");
+        let copy = root.join("share.mp4");
+        fs::write(&source, b"same-bytes-for-share").unwrap();
+        fs::write(&copy, b"same-bytes-for-share").unwrap();
+        assert!(same_file_bytes(&source, &copy));
+        fs::write(&copy, b"other-bytes-for-share").unwrap();
+        assert!(!same_file_bytes(&source, &copy));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

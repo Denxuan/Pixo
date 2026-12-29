@@ -2,6 +2,8 @@
   "zdx": {
     "label": {
       "api": {
+        "expandResponse": "Expand response",
+        "restoreEditor": "Restore editor",
         "arrange": "Request and response layout",
         "below": "Stacked",
         "beside": "Side by side",

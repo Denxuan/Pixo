@@ -26,7 +26,7 @@ export default function ToolState({
   loading?: boolean;
 }) {
   return (
-    <div className="flex min-h-40 flex-1 items-center justify-center px-6 py-16" role={loading ? "status" : undefined}>
+    <div className="flex min-h-40 flex-1 items-center justify-center px-6 py-6" role="status" aria-busy={loading}>
       <div className="flex max-w-lg flex-wrap items-center gap-3">
         {loading && <Spin />}
         <Typography.Text>{description}</Typography.Text>

@@ -300,8 +300,8 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
       )}
     >
       <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
-        <Flex gap={12} align="center" wrap>
-          <Input className="min-w-[220px] flex-1" prefix={<SearchOutlined />} value={query} allowClear
+        <Flex gap={8} align="center" wrap>
+          <Input className="min-w-[144px] flex-1" prefix={<SearchOutlined />} value={query} allowClear
             aria-label={t("zdx.label.plugin.search")} placeholder={t("zdx.placeholder.plugin.search")}
             onChange={event => setQuery(event.target.value)} />
           <Segmented aria-label={t("zdx.label.nav.plugins")} value={scope} onChange={setScope} options={[

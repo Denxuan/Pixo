@@ -1,3 +1,4 @@
+import { paneLayout } from "@plugins/ssh/ui/lib/paneLayout";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -72,7 +73,17 @@ export default function SshPage() {
   const moving = useRef("");
   const stack = layout === "splitY";
   const split = layout !== "single" && !zoom && tabs.length > 1;
-  const mixed = split && layout === "mixed" && tabs.length > 2;
+  const [area, setArea] = useState<HTMLDivElement | null>(null);
+  const [bounds, setBounds] = useState({width: 0, height: 0});
+  useEffect(() => {
+    if (!area) return;
+    const observer = new ResizeObserver(([entry]) => setBounds(entry.contentRect));
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [area]);
+  const panes = paneLayout(tabs.length, bounds.width, bounds.height, layout, ratio, secondary);
+  const wrapped = split && panes.wrap;
+  const mixed = !wrapped && split && layout === "mixed" && tabs.length > 2;
   const readyIds = tabs.flatMap(tab => tab.phase === "ready" && tab.sessionId ? [tab.sessionId] : []);
   const readySignature = readyIds.slice().sort().join(",");
   const broadcast = readyIds.length > 1 && broadcastGroup === readySignature;
@@ -527,7 +538,7 @@ export default function SshPage() {
                       <span
                         className="inline-flex items-center gap-2"
                         draggable
-                        onDoubleClick={() => setRename({key:tab.key, name:tab.alias || tab.host.name})}
+                        onDoubleClick={() => layout !== "single" && tabs.length > 1 ? setZoom(!zoom) : setRename({key:tab.key, name:tab.alias || tab.host.name})}
                         onDragStart={event => {
                           moving.current = tab.key;
                           event.dataTransfer.setData("application/x-pixo-session", tab.key);
@@ -556,10 +567,13 @@ export default function SshPage() {
                   }))}
                 />
                 {broadcast && <Alert type="warning" showIcon message={t("zdx.label.ssh.broadcastNow",{count:readyIds.length})} />}
-                <div className="flex min-h-0 min-w-0 flex-1 overflow-auto" style={mixed ? {
+                <div ref={setArea} className="flex min-h-0 min-w-0 flex-1 overflow-auto" style={wrapped ? {
+                  display:"grid", gridTemplateColumns:"repeat(" + panes.columns + ",minmax(0,1fr))",
+                  gridAutoRows:"minmax(190px,1fr)",
+                } : mixed ? {
                   display:"grid",
-                  gridTemplateColumns:"minmax(320px," + ratio + "%) minmax(320px,1fr)",
-                  gridTemplateRows:"minmax(190px," + secondary + "%) repeat(" + (tabs.length-2) + ",minmax(190px,1fr))",
+                  gridTemplateColumns:panes.first + "px minmax(0,1fr)",
+                  gridTemplateRows:panes.second + "px repeat(" + (tabs.length-2) + ",minmax(190px,1fr))",
                 } : {flexDirection:stack ? "column" : "row"}}>
                   {tabs.map((tab,index) => (
                     <div key={tab.key} data-session={tab.key} onPointerDownCapture={() => setActive(tab.key)} onFocusCapture={() => setActive(tab.key)}
@@ -567,8 +581,8 @@ export default function SshPage() {
                       style={{
                         display: split || active === tab.key ? "flex" : "none",
                         gridRow:mixed && index === 0 ? "1 / -1" : undefined,
-                        flex: split && index === 0 ? "0 0 " + ratio + "%" : "1 1 0",
-                        minWidth: split && !stack ? 320 : 0, minHeight: split && stack ? 190 : 0,
+                        flex: split && index === 0 ? "0 0 " + panes.first + "px" : "1 1 0",
+                        minWidth: 0, minHeight: 0, boxSizing: "border-box",
                         border: split ? "1px solid " + (tab.key === active ? token.colorPrimary : token.colorBorderSecondary) : undefined
                       }}>
                       {layout !== "single" && tabs.length > 1 && <div
@@ -590,7 +604,7 @@ export default function SshPage() {
                         onClose={() => closeTab(tab.key)}
                         broadcastIds={broadcast ? readyIds : []}
                       />
-                      {split && index === 0 && divider(!stack,ratio,setRatio)}
+                      {split && !wrapped && index === 0 && divider(!stack,ratio,setRatio)}
                       {mixed && index === 1 && divider(false,secondary,setSecondary)}
                     </div>
                   ))}

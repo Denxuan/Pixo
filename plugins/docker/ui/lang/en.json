@@ -5,6 +5,7 @@
         "docker": "Docker"
       },
       "docker": {
+        "toggleSidebar": "Toggle sidebar",
         "runningOnly": "Running only",
         "cards": "Cards",
         "rows": "List",

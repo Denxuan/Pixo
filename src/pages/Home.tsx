@@ -145,7 +145,7 @@ export default function HomePage({ onDismiss, presence }: { onDismiss?: () => vo
 
   return (
     <div className={palette ? "flex max-h-[60vh] flex-col overflow-hidden" : "flex min-h-0 flex-1 flex-col overflow-auto px-6 pb-8"}>
-      <div className={palette ? "flex min-h-0 flex-col gap-3" : "mx-auto flex w-full max-w-[640px] shrink-0 flex-col gap-6 py-6"}
+      <div className={palette ? "flex min-h-0 flex-col gap-3" : "mx-auto flex w-full max-w-[608px] shrink-0 flex-col gap-5 py-5"}
         style={palette ? undefined : { marginTop: "clamp(8px, calc(50vh - 274px), 200px)" }}>
         {!palette && (
           <h1 className="m-0 flex items-center justify-center gap-3 text-[34px] font-semibold tracking-[-1.3px]" style={{ color: token.colorText }}>
@@ -212,8 +212,8 @@ export default function HomePage({ onDismiss, presence }: { onDismiss?: () => vo
           </div>
         )}
         {!palette && !searching && (
-          <section aria-label={t("zdx.label.nav.tools")} className="mx-auto mt-2 grid w-full gap-y-4"
-            style={{ maxWidth: cards.length * 160, gridTemplateColumns: "repeat(" + Math.min(cards.length, 4) + ", minmax(0, 1fr))" }}>
+          <section aria-label={t("zdx.label.nav.tools")} className="mx-auto mt-1 flex w-full flex-wrap justify-center gap-y-2"
+            style={{ maxWidth: cards.length === 5 || cards.length === 6 ? 456 : undefined }}>
             {cards.map(card => <LauncherItem key={card.id} card={card} onOpen={() => navigate(card.route)} />)}
           </section>
         )}
@@ -302,10 +302,10 @@ function LauncherItem({ card, onOpen }: { card: WorkspaceTool; onOpen: () => voi
   const status = card.notReady ? t("zdx.label.home.notReady") : card.off ? t("zdx.label.home.off") : card.update ? t("zdx.label.home.update") : "";
   return (
     <Tooltip title={card.description} mouseEnterDelay={0.65}>
-      <button type="button" className="pixo-launch-item mx-auto flex w-full max-w-[140px] flex-col items-center gap-2.5 rounded-2xl px-2 py-3"
+      <button type="button" className="pixo-launch-item box-border flex w-[152px] max-w-full flex-col items-center gap-2 rounded-2xl px-2 py-3"
         onClick={onOpen} style={{ color: token.colorText }}>
         <span className="relative inline-flex" style={{ opacity: card.off || card.notReady ? 0.55 : 1 }}>
-          <ToolGlyph id={card.id} icon={card.icon} size={56} />
+          <ToolGlyph id={card.id} icon={card.icon} size={52} />
           {card.favorite && <span aria-hidden="true" className="absolute right-[-5px] top-[-5px] inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px]"
             style={{ background: token.colorBgElevated, color: token.colorPrimary }}><PushpinFilled /></span>}
         </span>

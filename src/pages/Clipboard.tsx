@@ -214,7 +214,7 @@ export default function ClipboardPage() {
           </>
         )}
       >
-        <Flex vertical gap={16} className="mx-auto min-h-0 w-full max-w-[960px] flex-1 overflow-hidden" onKeyDown={onKeyDown}>
+        <Flex vertical gap={12} className="mx-auto min-h-0 w-full max-w-[960px] flex-1 overflow-hidden" onKeyDown={onKeyDown}>
           {!desktop && <Alert type="info" showIcon message={t("zdx.text.clipboard.error.desktop_only")} />}
           {desktop && problem && <Alert type="warning" showIcon message={problem} />}
           {desktop && skipped.length > 0 && <Typography.Text type="secondary" className="text-xs">{skipped.join(" ")}</Typography.Text>}
@@ -228,7 +228,7 @@ export default function ClipboardPage() {
                   onChange={(event) => history.setQuery(event.target.value)}
                   placeholder={t("zdx.placeholder.clipboard.search")}
                   aria-label={t("zdx.label.clipboard.search")}
-                  className="min-w-[200px] flex-[1_1_240px]"
+                  className="min-w-[160px] flex-[1_1_200px]"
                   style={{ maxWidth: 360 }}
                 />
                 <Segmented

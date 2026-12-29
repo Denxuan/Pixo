@@ -20,7 +20,7 @@ export default defineConfig({
         { react: ["useState", "useEffect", "useLayoutEffect", "useRef"] },
         { "react-i18next": ["useTranslation"] },
         { "react-router": ["useLocation", "useNavigate"] },
-        { antd: ["Alert", "Button", "Dropdown", "Flex", "Input", "Modal", "Segmented", "Spin", "Table", "Tag", "Typography"] },
+        { antd: ["Alert", "Button", "Dropdown", "Drawer", "Flex", "Input", "Modal", "Segmented", "Spin", "Table", "Tag", "Typography"] },
         { "@ant-design/icons": ["EllipsisOutlined"] },
       ],
     }),
@@ -37,6 +37,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
+      { find: "@/components/PaneGrip", replacement: path.join(pluginRoot, "../../src/components/PaneGrip.tsx") },
       { find: "@/components/WorkspaceMenu", replacement: path.join(pluginRoot, "../../src/components/WorkspaceMenu.tsx") },
       { find: /^react$/, replacement: shim("react.ts") },
       { find: /^react\/jsx-runtime$/, replacement: shim("jsx-runtime.ts") },

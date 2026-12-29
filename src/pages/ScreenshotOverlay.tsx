@@ -1,3 +1,5 @@
+import { TOOL_KEYS, exportGate, matchingText, pinOpacity, shotQueue, shotShortcut, type Recognition } from "@/utils/screenshotActions";
+import { isApplePlatform } from "@/utils/shortcut";
 import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -15,13 +17,18 @@ import {
   screenshotFrame,
   screenshotRecognizeText,
   screenshotOverlayReady,
+  screenshotOverlayOpacity,
   screenshotAudioDevices,
   screenshotCameraClose,
   screenshotCameraOpen,
+  screenshotRecordDiscard,
+  screenshotRecordDownload,
+  screenshotRecordHeld,
   screenshotRecordStart,
   screenshotReleasePin,
   screenshotPickSaveDir,
   screenshotSave,
+  screenshotRevealSaved,
   screenshotScroll,
   screenshotScrollStop,
   toScreenshotError,
@@ -67,6 +74,7 @@ import {
 } from "@/utils/screenshotGeometry";
 import { clampPan, pinnedPictureStyle, zoomAt, type Pan } from "@/utils/previewZoom";
 import { magnifierPatch, paintOverlay, selectionPng } from "@/utils/screenshotRender";
+import { RECORD_COUNTDOWN_MS, recordCountdownSteps } from "@/utils/recordUi";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 import { isDesktop } from "@/utils/desktop";
 import { RecordCursorLive } from "@/components/screenshot/RecordCursorLive";
@@ -221,6 +229,7 @@ export default function ScreenshotOverlay() {
   const [ocrIntent, setOcrIntent] = useState(false);
   const ocrIntentRef = useRef(false);
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [heldAsk, setHeldAsk] = useState(false);
   const [styles, setStyles] = useState(freshStyles);
   const [mosaicMode, setMosaicMode] = useState<"brush" | "box">("brush");
   const [highlightMode, setHighlightMode] = useState<HighlightMode>("fill");
@@ -319,7 +328,7 @@ export default function ScreenshotOverlay() {
   const watermarkRef = useRef(watermark);
   const gestureRef = useRef<Gesture | null>(null);
   const draggingRef = useRef(false);
-  const editQueue = useRef(Promise.resolve());
+  const [enqueueEdit] = useState(shotQueue);
   const commitErrorRef = useRef<ScreenshotRequestError | null>(null);
   if (!view) viewRef.current = null;
   else if (!viewRef.current || view.id !== viewRef.current.id || view.version > viewRef.current.version) viewRef.current = view;
@@ -448,9 +457,12 @@ export default function ScreenshotOverlay() {
   const loadGen = useRef(0);
   const readySession = useRef<number | null>(null);
   const acceptPaint = useRef(true);
-  const copyingRef = useRef(false);
-  const savingRef = useRef(false);
-  const [saving, setSaving] = useState(false);
+  const [exports] = useState(exportGate);
+  const [exporting, setExporting] = useState(false);
+  const [savedPath, setSavedPath] = useState("");
+  const recognition = useRef<Recognition | null>(null);
+  const [opacity, setOpacity] = useState(1);
+  const nativeOpacity = useRef(false);
   const readingRef = useRef(false);
   const scrollingRef = useRef(false);
   const copyingOcrRef = useRef(false);
@@ -458,7 +470,6 @@ export default function ScreenshotOverlay() {
   const [reading, setReading] = useState(false);
   const [scrolling, setScrolling] = useState(false);
   const [ocrText, setOcrText] = useState<string | null>(null);
-  const pinningRef = useRef(false);
   const pinnedRef = useRef(false);
   const pngTask = useRef<Promise<string> | null>(null);
   const [pinned, setPinned] = useState(false);
@@ -471,6 +482,22 @@ export default function ScreenshotOverlay() {
   const pinPanRef = useRef<Pan>({ x: 0, y: 0 });
   pinCropRef.current = pinCrop;
   const windowsRef = useRef<{ id: number; windows: SessionView["windows"] } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!pinned || nativeOpacity.current) return;
+    const root = document.documentElement;
+    root.dataset.surface = "pin";
+    return () => { root.dataset.surface = "shot"; };
+  }, [pinned]);
+
+  useEffect(() => {
+    if (!pinned || !nativeOpacity.current) return;
+    let active = true;
+    void screenshotOverlayOpacity(opacity).catch(caught => {
+      if (active) setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+    });
+    return () => { active = false; };
+  }, [opacity, pinned, t]);
 
   function applyPinZoom(scale: number, pan: Pan) {
     pinScaleRef.current = scale;
@@ -493,6 +520,10 @@ export default function ScreenshotOverlay() {
       const crop = pinCropRef.current;
       if (!crop) return;
       event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        setOpacity(value => pinOpacity(value + (event.deltaY > 0 ? -0.1 : 0.1)));
+        return;
+      }
       const cursor = { x: event.clientX - crop.w / 2, y: event.clientY - crop.h / 2 };
       const factor = Math.exp(-event.deltaY * 0.0015);
       const next = zoomAt(pinScaleRef.current, pinPanRef.current, pinScaleRef.current * factor, cursor);
@@ -508,11 +539,22 @@ export default function ScreenshotOverlay() {
     let stopSession: (() => void) | undefined;
     const load = async () => {
       const gen = ++loadGen.current;
+      readySession.current = null;
+      exports.reset();
+      setExporting(false);
+      setSavedPath("");
+      setOpacity(1);
+      recognition.current = null;
+      ++ocrToken.current;
+      readingRef.current = false;
+      setReading(false);
+      setOcrText(null);
+      resetGesture();
       try {
         const current = await screenshotCurrent();
         if (!alive || gen !== loadGen.current) return;
         readySession.current = current.id;
-        const bytes = await screenshotFrame(index);
+        const bytes = await screenshotFrame(current.id, index);
         if (!alive || gen !== loadGen.current) return;
         const parsed = parseLoadedFrame(bytes);
         gestureRef.current = null;
@@ -554,7 +596,7 @@ export default function ScreenshotOverlay() {
       }
     };
     void load();
-    void listen<{ phase: string; code: string | null }>("screenshot://session", (event) => {
+    void listen<{ id?: number; phase: string; code: string | null }>("screenshot://session", (event) => {
       if (pinnedRef.current) return;
       if (event.payload.phase === "live") {
         // This window may still be the previous pin. Blank it before the new frame arrives.
@@ -571,6 +613,10 @@ export default function ScreenshotOverlay() {
         return;
       }
       if (event.payload.phase !== "cancelled" && event.payload.phase !== "finished") return;
+      if (event.payload.id != null && event.payload.id !== readySession.current) return;
+      readySession.current = null;
+      ++ocrToken.current;
+      resetGesture();
       countdownToken.current += 1;
       countingRef.current = false;
       setCountdown(null);
@@ -607,7 +653,7 @@ export default function ScreenshotOverlay() {
     void listen<{ version: number }>("screenshot://editor", () => {
       if (draggingRef.current) return;
       void screenshotCurrent().then((next) => {
-        if (!alive || draggingRef.current) return;
+        if (!alive || draggingRef.current || next.id !== readySession.current || pinnedRef.current) return;
         if (viewRef.current && viewRef.current.id === next.id && viewRef.current.version >= next.version) return;
         showDocument(next);
         const editingWatermark = document.activeElement instanceof HTMLElement && document.activeElement.dataset.shotField === "watermark";
@@ -742,18 +788,21 @@ export default function ScreenshotOverlay() {
   }
 
   function edit(change: (document: EditorDocument) => EditorDocument | null) {
-    const run = editQueue.current.then(async () => {
+    const id = readySession.current;
+    return enqueueEdit(async () => {
       const base = viewRef.current;
-      if (!base) return null;
+      if (!base || base.id !== id || readySession.current !== id) return null;
       const changed = change(mergeInkMarks(base.document, heldRef.current));
       if (!changed) return base;
       const next = mergeInkMarks(changed, heldRef.current);
+      recognition.current = null;
       const staged = { ...base, document: next };
       viewRef.current = staged;
       setView(staged);
-      const saved = await commit(next, base.version);
+      const saved = await commit(base.id, next, base.version);
       if (saved) return saved;
       const fresh = await screenshotCurrent().catch(() => null);
+      if (readySession.current !== id || (fresh && fresh.id !== id)) return null;
       if (!fresh || fresh.version === base.version) {
         if (commitErrorRef.current) setNotice(screenshotErrorText(t, commitErrorRef.current));
         return viewRef.current;
@@ -764,17 +813,16 @@ export default function ScreenshotOverlay() {
       const retryView = { ...fresh, document: retryDocument };
       viewRef.current = retryView;
       setView(retryView);
-      const retried = await commit(retryDocument, fresh.version);
+      const retried = await commit(base.id, retryDocument, fresh.version);
       if (!retried && commitErrorRef.current) setNotice(screenshotErrorText(t, commitErrorRef.current));
       return retried ?? viewRef.current;
     });
-    editQueue.current = run.then(() => undefined, () => undefined);
-    return run;
   }
 
-  async function commit(document: EditorDocument, baseVersion: number) {
+  async function commit(id: number, document: EditorDocument, baseVersion: number) {
     try {
-      const received = await screenshotEditorCommit(baseVersion, document);
+      const received = await screenshotEditorCommit(id, baseVersion, document);
+      if (id !== readySession.current) return null;
       commitErrorRef.current = null;
       const shown = showDocument(received, document);
       setNotice("");
@@ -908,9 +956,59 @@ export default function ScreenshotOverlay() {
     return imagePoint(event.clientX, event.clientY, rect, current.width, current.height);
   }
 
+  function resetGesture() {
+    cancelFrame();
+    hideMagnifier();
+    setHover(null);
+    gestureRef.current = null;
+    draggingRef.current = false;
+    textResizeRef.current = null;
+    setPreviewSelection(null);
+    setPreviewMark(null);
+    setTextFrame(null);
+    setClearMarks(false);
+  }
+
+  function goBack(rightClick = false) {
+    if (recordMenuRef.current) {
+      recordMenuRef.current = null;
+      setRecordMenu(null);
+    } else if (heldAsk) {
+      setHeldAsk(false);
+    } else if (countingRef.current) {
+      ++countdownToken.current;
+      countingRef.current = false;
+      setCountdown(null);
+    } else if (gestureRef.current || textResizeRef.current) {
+      resetGesture();
+    } else if (ocrText != null) {
+      setOcrText(null);
+      setNotice("");
+      rootRef.current?.focus();
+    } else if (scrollingRef.current) {
+      void screenshotScrollStop().catch(caught => setNotice(screenshotErrorText(t, toScreenshotError(caught))));
+    } else if (draftRef.current) {
+      armingRef.current = false;
+      clearDraft();
+      rootRef.current?.focus();
+    } else if (toolRef.current !== "adjust") {
+      chooseTool("adjust");
+    } else if (rightClick && shown && !exports.busy()) {
+      if (viewRef.current?.canUndo) void stepHistory("undo");
+      else if (!libraryEdit) void edit(doc => ({ ...doc, selection: null, marks: [], watermark: null }));
+    } else {
+      cancelCapture();
+    }
+  }
+
   function onPointerDown(event: React.PointerEvent<HTMLElement>) {
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest("[data-shot-ui]")) return;
+    if (event.button === 2) {
+      event.preventDefault();
+      return;
+    }
+    if (exports.busy() || ocrText != null || readingRef.current) return;
     if (recordMenuRef.current) {
       recordMenuRef.current = null;
       setRecordMenu(null);
@@ -1051,7 +1149,7 @@ export default function ScreenshotOverlay() {
   }
 
   async function onPointerUp(event: React.PointerEvent<HTMLElement>) {
-    if (pinnedRef.current) return;
+    if (pinnedRef.current || event.button !== 0 || !gestureRef.current) return;
     const gesture = gestureRef.current;
     gestureRef.current = null;
     draggingRef.current = false;
@@ -1126,27 +1224,22 @@ export default function ScreenshotOverlay() {
     await edit((document) => document.marks.length >= 300 ? null : { ...document, marks: [...document.marks, mark] });
   }
 
-  async function undo() {
-    if (draftRef.current?.text.trim()) {
+  async function stepHistory(direction: "undo" | "redo") {
+    const id = readySession.current;
+    if (id == null || exports.busy()) return;
+    if (draftRef.current) {
+      if (direction === "redo") return;
       await commitDraft();
-      return;
     }
-    draftRef.current = null;
-    setDraft(null);
-    try {
-      remember(await screenshotEditorUndo());
-    } catch (caught) {
-      setNotice(screenshotErrorText(t, toScreenshotError(caught)));
-    }
-  }
-
-  async function redo() {
-    if (draftRef.current) return;
-    try {
-      remember(await screenshotEditorRedo());
-    } catch (caught) {
-      setNotice(screenshotErrorText(t, toScreenshotError(caught)));
-    }
+    return enqueueEdit(async () => {
+      if (id !== readySession.current) return;
+      try {
+        const next = await (direction === "undo" ? screenshotEditorUndo(id) : screenshotEditorRedo(id));
+        if (id === readySession.current) remember(next);
+      } catch (caught) {
+        if (id === readySession.current) setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+      }
+    });
   }
 
   function remember(next: SessionView) {
@@ -1173,13 +1266,14 @@ export default function ScreenshotOverlay() {
   function cancelCapture() {
     ocrToken.current += 1;
     setOcrText(null);
-    void screenshotScrollStop().catch(() => undefined);
-    void screenshotCancel().catch(() => undefined);
+    const id = readySession.current;
+    if (id != null) void screenshotCancel(id).catch(caught => setNotice(screenshotErrorText(t, toScreenshotError(caught))));
   }
 
   async function scrollCapture() {
-    if (scrollingRef.current || index == null) return;
+    if (scrollingRef.current || exports.busy() || index == null) return;
     const base = await currentEditor();
+    if (scrollingRef.current || exports.busy() || base?.id !== readySession.current) return;
     const selection = base?.document.selection;
     if (!base || !selection || base.document.monitorIndex !== index || selection.w < 32 || selection.h < 48) {
       setNotice(t("zdx.text.screenshot.scrollNeedSelection"));
@@ -1190,7 +1284,7 @@ export default function ScreenshotOverlay() {
     setOcrText(null);
     setNotice("");
     try {
-      await screenshotScroll(index, selection.x, selection.y, selection.w, selection.h);
+      await screenshotScroll(base.id, index, selection.x, selection.y, selection.w, selection.h);
     } catch (caught) {
       const error = toScreenshotError(caught);
       if (error.code !== "cancelled") setNotice(screenshotErrorText(t, error));
@@ -1226,7 +1320,7 @@ export default function ScreenshotOverlay() {
   }
 
   async function readText() {
-    if (readingRef.current) return;
+    if (readingRef.current || exports.busy()) return;
     const token = ocrToken.current;
     readingRef.current = true;
     setReading(true);
@@ -1245,6 +1339,8 @@ export default function ScreenshotOverlay() {
       const recognized = await screenshotRecognizeText(exported.png);
       if (token !== ocrToken.current) return;
       setNotice("");
+      if (base.id !== readySession.current || base.version !== viewRef.current?.version) return;
+      recognition.current = { id: base.id, version: base.version, text: recognized.text };
       setOcrText(recognized.text);
     } catch (caught) {
       if (token !== ocrToken.current) return;
@@ -1252,70 +1348,69 @@ export default function ScreenshotOverlay() {
       if (error.code === "cancelled") return;
       setNotice(screenshotErrorText(t, error));
     } finally {
-      readingRef.current = false;
-      setReading(false);
-    }
-  }
-
-  async function copyImage() {
-    if (copyingRef.current) return;
-    const currentImage = imageRef.current;
-    const base = await currentEditor();
-    if (!currentImage || !base) return;
-    copyingRef.current = true;
-    try {
-      const exported = await selectionPng(currentImage, base.document);
-      const result = await screenshotCopy(exported.png);
-      if (result.history === "skipped_too_large") {
-        setNotice(t("zdx.text.screenshot.copiedNoHistory"));
-        window.setTimeout(() => void screenshotFinish().catch(() => undefined), 1200);
-        return;
+      if (token === ocrToken.current) {
+        readingRef.current = false;
+        setReading(false);
       }
-      await screenshotFinish();
-    } catch (caught) {
-      setNotice(screenshotErrorText(t, toScreenshotError(caught)));
-    } finally {
-      copyingRef.current = false;
     }
   }
 
-  async function saveImage() {
-    if (savingRef.current) return;
+  function exportImage(action: "copy" | "save" | "saveAs" | "pin") {
+    const id = readySession.current;
     const currentImage = imageRef.current;
-    const base = await currentEditor();
-    if (!currentImage || !base) return;
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      const exported = await selectionPng(currentImage, base.document);
-      const directory = await screenshotPickSaveDir(t("zdx.label.screenshot.chooseSaveDir"));
-      if (!directory) return;
-      await screenshotSave(exported.png, directory);
-      await screenshotFinish();
-    } catch (caught) {
-      setNotice(screenshotErrorText(t, toScreenshotError(caught)));
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+    if (id == null || !currentImage || pinnedRef.current || scrollingRef.current || readingRef.current || index == null) return;
+    return exports.run(async () => {
+      setExporting(true);
+      setNotice("");
+      try {
+        const base = await currentEditor();
+        if (!base || base.id !== id || readySession.current !== id) return;
+        if (action === "pin") {
+          await pinImage(base, currentImage, index);
+          return;
+        }
+        const directory = action === "saveAs" ? await screenshotPickSaveDir(t("zdx.label.screenshot.chooseSaveDir")) : undefined;
+        if (directory === null || id !== readySession.current) return;
+        const exported = await selectionPng(currentImage, base.document);
+        if (id !== readySession.current) return;
+        if (action === "copy") {
+          const result = await screenshotCopy(exported.png, id);
+          if (id !== readySession.current) return;
+          if (result.history === "skipped_too_large") {
+            setNotice(t("zdx.text.screenshot.copiedNoHistory"));
+            setExporting(false);
+            await new Promise(resolve => window.setTimeout(resolve, 1200));
+          }
+        } else {
+          const saved = await screenshotSave(id, exported.png, directory, matchingText(recognition.current, base));
+          if (id !== readySession.current) return;
+          setExporting(false);
+          setSavedPath(saved.path);
+          await new Promise(resolve => window.setTimeout(resolve, 2000));
+        }
+        if (id === readySession.current) await screenshotFinish(id);
+      } catch (caught) {
+        if (id === readySession.current) setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+      } finally {
+        if (id === readySession.current) {
+          setExporting(false);
+          setSavedPath("");
+        }
+      }
+    });
   }
 
-  async function pinImage() {
-    if (pinningRef.current || pinnedRef.current || index == null) return;
-    const currentImage = imageRef.current;
-    if (!currentImage) return;
-    pinningRef.current = true;
+  async function pinImage(base: SessionView, imageNow: ImageData, index: number) {
     try {
-      const base = await currentEditor();
-      const imageNow = imageRef.current;
-      const monitor = base?.monitors[index];
-      const selection = base?.document.selection;
-      if (!base || !imageNow || !monitor || !selection) return;
+      const monitor = base.monitors[index];
+      const selection = base.document.selection;
+      if (!monitor || !selection) return;
       const scale = monitor.scaleFactor || 1;
       const crop = { x: selection.x / scale, y: selection.y / scale, w: selection.w / scale, h: selection.h / scale };
       if (rootRef.current) rootRef.current.style.transform = `translate(${-crop.x}px, ${-crop.y}px)`;
       pinnedRef.current = true;
-      await screenshotAdoptPin(
+      nativeOpacity.current = await screenshotAdoptPin(
+        base.id,
         monitor.x + selection.x,
         monitor.y + selection.y,
         selection.w,
@@ -1329,10 +1424,12 @@ export default function ScreenshotOverlay() {
       setPinCrop(crop);
       setPinned(true);
       applyPinZoom(1, { x: 0, y: 0 });
-      await screenshotFinish();
+      pngTask.current = selectionPng(imageNow, base.document).then(exported => exported.png).catch(caught => {
+        setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+        return "";
+      });
+      await screenshotFinish(base.id);
       await getCurrentWindow().setFocus().catch(() => undefined);
-      const document = base.document;
-      pngTask.current = selectionPng(imageNow, document).then((exported) => exported.png);
     } catch (caught) {
       pinnedRef.current = false;
       setPinCrop(null);
@@ -1340,8 +1437,6 @@ export default function ScreenshotOverlay() {
       applyPinZoom(1, { x: 0, y: 0 });
       if (rootRef.current) rootRef.current.style.transform = "";
       setNotice(screenshotErrorText(t, toScreenshotError(caught)));
-    } finally {
-      pinningRef.current = false;
     }
   }
 
@@ -1501,71 +1596,76 @@ export default function ScreenshotOverlay() {
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
-    const editing = target.tagName === "TEXTAREA" || target.tagName === "INPUT";
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !editing) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    const editing = Boolean(target.closest("textarea, input, select, [contenteditable=true]"));
+    const control = Boolean(target.closest("button, a, [role=button], [data-ocr-dialog]"));
+    if (editing || (control && event.key === "Enter")) return;
+    if (exports.busy() && !pinnedRef.current) {
       event.preventDefault();
-      if (event.shiftKey) void redo();
-      else void undo();
+      if (event.key === "Escape" && !event.repeat) cancelCapture();
       return;
     }
-    if (pinnedRef.current && !editing && (event.key === "+" || event.key === "=")) {
+    if (pinnedRef.current && (event.key === "[" || event.key === "]")) {
+      event.preventDefault();
+      setOpacity(value => pinOpacity(value + (event.key === "]" ? 0.1 : -0.1)));
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !pinnedRef.current && !ocrText) {
+      event.preventDefault();
+      if (event.shiftKey) void stepHistory("redo");
+      else void stepHistory("undo");
+      return;
+    }
+    if (pinnedRef.current && (event.key === "+" || event.key === "=")) {
       event.preventDefault();
       zoomPinBy(1.25);
       return;
     }
-    if (pinnedRef.current && !editing && (event.key === "-" || event.key === "_")) {
+    if (pinnedRef.current && (event.key === "-" || event.key === "_")) {
       event.preventDefault();
       zoomPinBy(1 / 1.25);
       return;
     }
-    if (pinnedRef.current && !editing && event.key === "0" && !event.metaKey && !event.ctrlKey) {
+    if (pinnedRef.current && event.key === "0" && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
       applyPinZoom(1, { x: 0, y: 0 });
       return;
     }
-    if (pinnedRef.current && event.key === "Escape" && !editing) {
+    if (pinnedRef.current && event.key === "Escape") {
       event.preventDefault();
       void releasePin();
       return;
     }
-    if (event.key === "Escape" && !editing) {
+    if (event.key === "Escape") {
       event.preventDefault();
-      if (recordMenuRef.current) {
-        recordMenuRef.current = null;
-        setRecordMenu(null);
-        return;
-      }
-      if (countingRef.current) {
-        countdownToken.current += 1;
-        countingRef.current = false;
-        setCountdown(null);
-        return;
-      }
-      if (gestureRef.current) {
-        gestureRef.current = null;
-        draggingRef.current = false;
-        setPreviewSelection(null);
-        setPreviewMark(null);
-        setTextFrame(null);
-        setClearMarks(false);
-        return;
-      }
-      if (scrollingRef.current) {
-        void screenshotScrollStop();
-        return;
-      }
-      cancelCapture();
+      if (!event.repeat) goBack();
       return;
     }
-    if (event.key === "Enter" && !editing && !gestureRef.current && ocrText && !(target.closest("[data-ocr-dialog]"))) {
-      event.preventDefault();
-      void copyRecognizedText();
+    if (pinnedRef.current || gestureRef.current || countingRef.current || scrollingRef.current) return;
+    if (ocrText != null) {
+      if (event.key === "Enter" && !control) {
+        event.preventDefault();
+        void copyRecognizedText();
+      }
       return;
     }
-    if (event.key === "Enter" && !editing && !gestureRef.current && shown && shotModeRef.current === "capture") {
-      event.preventDefault();
-      void copyImage();
-      return;
+    if (shown && shotModeRef.current === "capture" && !readingRef.current) {
+      const shortcut = shotShortcut(event, control);
+      if (shortcut) {
+        event.preventDefault();
+        if (shortcut.kind === "copy") void exportImage("copy");
+        else if (shortcut.kind === "save") void exportImage(shortcut.choose ? "saveAs" : "save");
+        else if (shortcut.kind === "tool") chooseTool(shortcut.tool);
+        else {
+          const frame = imageRef.current;
+          if (frame) void edit(doc => {
+            if (doc.monitorIndex !== index || !doc.selection) return null;
+            const selection = moveSelection(doc.selection, shortcut.x, shortcut.y, frame.width, frame.height);
+            return sameRect(selection, doc.selection) ? null : { ...doc, selection };
+          });
+        }
+        return;
+      }
     }
     if ((event.key === "c" || event.key === "C") && !editing && !event.metaKey && !event.ctrlKey && !event.altKey && colorHexRef.current) {
       event.preventDefault();
@@ -1596,23 +1696,47 @@ export default function ScreenshotOverlay() {
     if (format === "gif" && (recordMenu === "speaker" || recordMenu === "mic")) setRecordMenu(null);
   }
 
+  async function resolveHeld(choice: "save" | "discard" | "cancel") {
+    if (choice === "cancel") {
+      setHeldAsk(false);
+      return;
+    }
+    try {
+      if (choice === "save") await screenshotRecordDownload();
+      await screenshotRecordDiscard();
+      setHeldAsk(false);
+      await beginRecording();
+    } catch (caught) {
+      setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+    }
+  }
+
   async function beginRecording() {
     if (countingRef.current || shotModeRef.current !== "record" || index == null) return;
     recordMenuRef.current = null;
     setRecordMenu(null);
+    try {
+      if (await screenshotRecordHeld()) {
+        setHeldAsk(true);
+        return;
+      }
+    } catch (caught) {
+      setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+      return;
+    }
     const token = countdownToken.current + 1;
     countdownToken.current = token;
     countingRef.current = true;
     try {
-      for (const step of [3, 2, 1]) {
+      for (const step of recordCountdownSteps()) {
         if (countdownToken.current !== token) return;
         setCountdown(step);
-        await new Promise((resolve) => window.setTimeout(resolve, 800));
+        await new Promise((resolve) => window.setTimeout(resolve, RECORD_COUNTDOWN_MS));
       }
       if (countdownToken.current !== token) return;
       const base = viewRef.current;
       const selection = base && base.document.monitorIndex === index ? base.document.selection : null;
-      if (!selection || selection.w < 8 || selection.h < 8) return;
+      if (!base || !selection || selection.w < 8 || selection.h < 8) return;
       if (recordCameraRef.current === "on") {
         setCameraHanded(true);
         await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
@@ -1649,7 +1773,7 @@ export default function ScreenshotOverlay() {
       try {
         const format = recordFormatRef.current;
         const audible = format === "mp4";
-        await screenshotRecordStart(index, selection.x, selection.y, selection.w, selection.h, format, recordCursorRef.current, audible && recordSpeakerRef.current === "on", audible && recordMicRef.current === "on", audible ? recordSpeakerDeviceRef.current : "", audible ? recordMicDeviceRef.current : "");
+        await screenshotRecordStart(base.id, index, selection.x, selection.y, selection.w, selection.h, format, recordCursorRef.current, audible && recordSpeakerRef.current === "on", audible && recordMicRef.current === "on", audible ? recordSpeakerDeviceRef.current : "", audible ? recordMicDeviceRef.current : "");
       } catch (caught) {
         await screenshotCameraClose().catch(() => undefined);
         setCameraHanded(false);
@@ -1772,13 +1896,26 @@ export default function ScreenshotOverlay() {
       style={{ width: fit < 1 ? monitorWidth : frameWidth, height: fit < 1 ? monitorHeight : frameHeight, transform: pinCrop ? `translate(${-pinCrop.x}px, ${-pinCrop.y}px)` : undefined, transformOrigin: "top left" }}
       onKeyDown={onKeyDown}
       onDoubleClick={(event) => {
-        if (!pinnedRef.current || pinScaleRef.current <= 1.01) return;
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest("[data-shot-ui]")) return;
         event.preventDefault();
-        applyPinZoom(1, { x: 0, y: 0 });
+        if (pinnedRef.current) {
+          if (pinScaleRef.current > 1.01) applyPinZoom(1, { x: 0, y: 0 });
+          return;
+        }
+        const point = pointOf(event);
+        if (event.button === 0 && tool === "adjust" && shotMode === "capture" && !ocrText && point && shown && contains(shown, point.x, point.y)) {
+          void exportImage("copy");
+        }
       }}
-      onContextMenu={(event) => event.preventDefault()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        if (!pinnedRef.current && !(event.target as Element).closest("[data-shot-ui], textarea, input")) goBack(true);
+      }}
+      onPointerCancel={resetGesture}
+      onLostPointerCapture={(event) => {
+        if (event.target === event.currentTarget && gestureRef.current) resetGesture();
+      }}
       onPointerDownCapture={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => void onPointerUp(event)}
@@ -1795,7 +1932,7 @@ export default function ScreenshotOverlay() {
         width={image?.width ?? monitor?.width ?? 1}
         height={image?.height ?? monitor?.height ?? 1}
         className={pinned ? (pinPanning ? "absolute left-0 top-0 z-0 block cursor-grabbing" : "absolute left-0 top-0 z-0 block cursor-grab") : "absolute left-0 top-0 block"}
-        style={{ width: frameWidth, height: frameHeight, ...(pinCrop ? pinnedPictureStyle(pinCrop, pinScale, pinPan) : {}) }}
+        style={{ width: frameWidth, height: frameHeight, opacity: pinned && !nativeOpacity.current ? opacity : 1, ...(pinCrop ? pinnedPictureStyle(pinCrop, pinScale, pinPan) : {}) }}
       />
       {shotMode === "record" && !pinned && shown && recordCursor !== "off" && (
         <RecordCursorLive
@@ -1864,10 +2001,10 @@ export default function ScreenshotOverlay() {
               void commitDraft(latest);
             }}
             onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
+              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
               event.preventDefault();
               event.stopPropagation();
-              event.currentTarget.blur();
+              goBack();
             }}
             className="pointer-events-auto h-full w-full resize-none select-text overflow-hidden border-0 bg-transparent p-0 outline-none"
             style={{
@@ -1893,6 +2030,7 @@ export default function ScreenshotOverlay() {
               onPointerDown={(event) => onTextResizeDown(handle, event)}
               onPointerMove={onTextResizeMove}
               onPointerUp={onTextResizeUp}
+              onLostPointerCapture={() => { textResizeRef.current = null; }}
             />
           ))}
         </div>
@@ -1922,10 +2060,10 @@ export default function ScreenshotOverlay() {
             void commitDraft(latest);
           }}
           onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
+            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
             event.preventDefault();
             event.stopPropagation();
-            event.currentTarget.blur();
+            goBack();
           }}
           className="pointer-events-auto absolute z-10 resize-none select-text border-2 border-[#3B82F6] bg-transparent p-0 outline-none"
           style={{
@@ -2030,20 +2168,20 @@ export default function ScreenshotOverlay() {
             </button>
             <ToolbarDivider />
             {DRAW_TOOLS.map((item) => (
-              <ToolButton key={item} label={t(`zdx.label.screenshot.${item}`)} pressed={tool === item} onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); chooseTool(item); }}>
+              <ToolButton key={item} label={t(`zdx.label.screenshot.${item}`)} title={t("zdx.label.screenshot.toolKey", { tool: t(`zdx.label.screenshot.${item}`), key: TOOL_KEYS[item] })} pressed={tool === item} onClick={() => chooseTool(item)}>
                 <ShotGlyph name={item} />
               </ToolButton>
             ))}
             <ToolbarDivider />
-            <ToolButton label={t("zdx.label.screenshot.undo")} disabled={!view?.canUndo} onClick={() => void undo()}><ShotGlyph name="undo" /></ToolButton>
-            <ToolButton label={t("zdx.label.screenshot.redo")} disabled={!view?.canRedo} onClick={() => void redo()}><ShotGlyph name="redo" /></ToolButton>
+            <ToolButton label={t("zdx.label.screenshot.undo")} disabled={!view?.canUndo} onClick={() => void stepHistory("undo")}><ShotGlyph name="undo" /></ToolButton>
+            <ToolButton label={t("zdx.label.screenshot.redo")} disabled={!view?.canRedo} onClick={() => void stepHistory("redo")}><ShotGlyph name="redo" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.scroll")} disabled={!shown || reading || scrolling || shotMode !== "capture" || libraryEdit} onClick={() => void scrollCapture()}><ShotGlyph name="scroll" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.ocr")} disabled={reading} onClick={() => void readText()}><ShotGlyph name="ocr" /></ToolButton>
-            <ToolButton label={t("zdx.label.screenshot.pin")} onClick={() => void pinImage()}><ShotGlyph name="pin" /></ToolButton>
+            <ToolButton label={t("zdx.label.screenshot.pin")} onClick={() => void exportImage("pin")}><ShotGlyph name="pin" /></ToolButton>
             <ToolbarDivider />
-            <ToolButton label={t("zdx.label.screenshot.download")} disabled={saving} onClick={() => void saveImage()}><ShotGlyph name="download" /></ToolButton>
+            <ToolButton label={t("zdx.label.screenshot.saveDefault")} title={t("zdx.text.screenshot.saveHint", { key: isApplePlatform() ? "⌘" : "Ctrl" })} disabled={exporting} onClick={event => void exportImage(event.shiftKey ? "saveAs" : "save")}><ShotGlyph name="download" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.cancel")} tone="danger" onClick={() => cancelCapture()}><ShotGlyph name="cancel" /></ToolButton>
-            <ToolButton label={t("zdx.label.screenshot.confirm")} tone="ok" onClick={() => void copyImage()}><ShotGlyph name="confirm" /></ToolButton>
+            <ToolButton label={t("zdx.label.screenshot.confirm")} tone="ok" onClick={() => void exportImage("copy")}><ShotGlyph name="confirm" /></ToolButton>
           </div>
         </div>
       )}
@@ -2067,6 +2205,18 @@ export default function ScreenshotOverlay() {
       {countdown != null && (
         <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center text-7xl font-semibold text-white" aria-live="assertive">{countdown}</div>
       )}
+      {heldAsk && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4" data-shot-ui="true">
+          <div role="dialog" aria-label={t("zdx.text.screenshot.recordLeaveTitle")} className="flex w-[360px] max-w-[80%] flex-col gap-3 rounded-lg p-4 text-sm text-white" style={{ background: "rgba(28, 24, 20, 0.96)" }}>
+            <p>{t("zdx.text.screenshot.recordLeaveTitle")}</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className="h-8 rounded-lg border-0 bg-[#3B82F6] px-3 text-white" onClick={() => void resolveHeld("save")}>{t("zdx.label.screenshot.recordSave")}</button>
+              <button type="button" className="h-8 rounded-lg border-0 bg-transparent px-3 text-white hover:bg-white/15" onClick={() => void resolveHeld("discard")}>{t("zdx.label.screenshot.recordDiscard")}</button>
+              <button type="button" className="h-8 rounded-lg border-0 bg-transparent px-3 text-white hover:bg-white/15" onClick={() => void resolveHeld("cancel")}>{t("zdx.label.screenshot.cancel")}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {ocrText != null && (
         <div
           role="dialog"
@@ -2085,7 +2235,16 @@ export default function ScreenshotOverlay() {
           <div data-ocr-text="true" className="max-h-64 overflow-auto text-sm leading-6 break-words whitespace-pre-wrap text-white select-text">{ocrText}</div>
           <div className="flex justify-end gap-2">
             <button type="button" className="h-8 rounded-lg border-0 bg-[#3B82F6] px-3 text-sm text-white" onClick={() => void copyRecognizedText()}>{t("zdx.label.screenshot.ocrCopy")}</button>
-            <button type="button" className="h-8 rounded-lg border-0 bg-transparent px-3 text-sm text-white hover:bg-white/15" onClick={() => cancelCapture()}>{t("zdx.label.screenshot.cancel")}</button>
+            <button type="button" className="h-8 rounded-lg border-0 bg-transparent px-3 text-sm text-white hover:bg-white/15" onClick={() => goBack()}>{t("zdx.label.screenshot.cancel")}</button>
+          </div>
+        </div>
+      )}
+      {(exporting || savedPath) && !pinned && (
+        <div data-shot-ui="true" role="status" className="absolute inset-0 z-50 flex items-center justify-center bg-black/20">
+          <div className="flex max-w-[80vw] items-center gap-3 rounded-lg bg-black/85 px-4 py-3 text-sm text-white">
+            <span className="break-all">{savedPath ? t("zdx.text.screenshot.saved", { path: savedPath }) : t("zdx.text.screenshot.exporting")}</span>
+            {savedPath && <button type="button" className="shrink-0 rounded border-0 bg-blue-600 px-3 py-1 text-white"
+              onClick={() => { if (sessionId != null) void screenshotRevealSaved(sessionId).catch(() => { setSavedPath(""); setNotice(t("zdx.text.screenshot.error.storage")); }); }}>{t("zdx.label.screenshot.reveal")}</button>}
           </div>
         </div>
       )}
@@ -2098,13 +2257,17 @@ export default function ScreenshotOverlay() {
       {pinCrop && (
         <div
           className="absolute z-30 flex cursor-default gap-1 rounded-lg p-1"
-          style={{ left: pinCrop.x + Math.max(4, pinCrop.w - 148), top: pinCrop.y + 8, background: "rgba(28, 28, 28, 0.92)" }}
+          style={{ left: pinCrop.x + Math.max(4, pinCrop.w - 184), top: pinCrop.y + 8, background: "rgba(28, 28, 28, 0.92)" }}
           data-shot-ui="true"
           onMouseDown={(event) => event.preventDefault()}
           onPointerDown={(event) => event.stopPropagation()}
         >
           <ToolButton label={t("zdx.label.screenshot.zoomIn")} disabled={pinScale > 5.99} onMouseDown={(event) => pinToolPress(event, () => zoomPinBy(1.25))}><ShotGlyph name="zoomIn" /></ToolButton>
           <ToolButton label={t("zdx.label.screenshot.zoomOut")} disabled={pinScale <= 1.01} onMouseDown={(event) => pinToolPress(event, () => zoomPinBy(1 / 1.25))}><ShotGlyph name="zoomOut" /></ToolButton>
+          <ToolButton label={t("zdx.label.screenshot.pinAlpha", { percent: Math.round(opacity * 100) })}
+            onClick={() => setOpacity(value => value <= 0.2 ? 1 : pinOpacity(value - 0.1))}>
+            <span className="text-xs">{t("zdx.label.screenshot.opacityPercent", { percent: Math.round(opacity * 100) })}</span>
+          </ToolButton>
           <ToolButton label={t("zdx.label.screenshot.pinCopy")} onMouseDown={(event) => pinToolPress(event, () => void copyPinned())}><ShotGlyph name="copy" /></ToolButton>
           <ToolButton label={t("zdx.label.screenshot.pinClose")} onMouseDown={(event) => pinToolPress(event, () => void releasePin())}><ShotGlyph name="cancel" /></ToolButton>
         </div>
@@ -2178,6 +2341,7 @@ function ChoiceButton({
         ? "h-8 rounded-lg border-0 bg-[#3B82F6] px-3 text-sm text-white"
         : "h-8 rounded-lg border-0 bg-transparent px-3 text-sm text-white hover:bg-white/15"}
       onMouseDown={onMouseDown}
+      onClick={event => { if (event.detail === 0) onMouseDown(event); }}
     >
       {label}
     </button>
@@ -2225,7 +2389,7 @@ function ToolButton({
   tone?: "default" | "danger" | "ok";
   title?: string;
   placement?: "top" | "bottom";
-  onClick?: () => void;
+  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onMouseDown?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   children: React.ReactNode;
 }) {
@@ -2246,7 +2410,7 @@ function ToolButton({
           aria-label={label}
           aria-pressed={pressed}
           disabled={disabled}
-          onClick={onClick}
+          onClick={onClick ?? (event => { if (event.detail === 0) onMouseDown?.(event); })}
           onMouseDown={onMouseDown}
           className={className}
         >

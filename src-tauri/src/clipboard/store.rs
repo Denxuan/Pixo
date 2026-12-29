@@ -94,7 +94,7 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self, ClipboardError> {
-        let conn = Connection::open(path).map_err(storage)?;
+        let mut conn = Connection::open(path).map_err(storage)?;
         conn.busy_timeout(std::time::Duration::from_millis(2_000))
             .map_err(storage)?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
@@ -131,6 +131,33 @@ impl Store {
         if version < 4 {
             conn.pragma_update(None, "user_version", 4)
                 .map_err(storage)?;
+        }
+        if version < 5 {
+            // Older keys used trimmed text and shared a namespace with file paths.
+            let tx = conn.transaction().map_err(storage)?;
+            let keys = tx
+                .prepare(
+                    "SELECT id, text FROM clip_items WHERE kind = 'text' AND text IS NOT NULL
+                     ORDER BY pinned DESC, last_copied_at DESC, id DESC",
+                )
+                .map_err(storage)?
+                .query_map([], |row| {
+                    let text: String = row.get(1)?;
+                    Ok((row.get::<_, i64>(0)?, hash_text(&text)))
+                })
+                .map_err(storage)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(storage)?;
+            for (id, hash) in keys {
+                // Keep duplicate legacy rows intact, including their labels and shortcuts.
+                tx.execute(
+                    "UPDATE OR IGNORE clip_items SET content_hash = ?1 WHERE id = ?2",
+                    params![hash, id],
+                )
+                .map_err(storage)?;
+            }
+            tx.pragma_update(None, "user_version", 5).map_err(storage)?;
+            tx.commit().map_err(storage)?;
         }
         Ok(Self { conn })
     }
@@ -176,7 +203,7 @@ impl Store {
 
     pub fn upsert(&mut self, request: UpsertRequest<'_>) -> Result<UpsertResult, ClipboardError> {
         let transaction = self.conn.transaction().map_err(storage)?;
-        let existing = existing_item(&transaction, &request)?;
+        let existing = existing_item(&transaction, request.hash, request.kind)?;
         if let Some(id) = existing {
             let self_write = i64::from(request.self_write);
             transaction
@@ -184,19 +211,16 @@ impl Store {
                     "UPDATE clip_items SET
                         last_copied_at = ?1,
                         copy_count = copy_count + CASE WHEN ?2 = 1 THEN 0 ELSE 1 END,
-                        source_app = CASE WHEN ?2 = 1 THEN source_app ELSE ?3 END,
-                        content_hash = ?4,
-                        text = COALESCE(?5, text),
-                        html = CASE WHEN ?2 = 1 THEN html ELSE ?6 END,
-                        rtf = CASE WHEN ?2 = 1 THEN rtf ELSE ?7 END,
-                        size_bytes = CASE WHEN ?2 = 1 THEN size_bytes ELSE ?8 END
-                     WHERE id = ?9",
+                        source_app = CASE WHEN ?2 = 1 OR source_app = 'saved' THEN source_app ELSE ?3 END,
+                        html = CASE WHEN ?4 AND pinned = 0 AND source_app IS NOT 'saved' THEN ?5 ELSE html END,
+                        rtf = CASE WHEN ?4 AND pinned = 0 AND source_app IS NOT 'saved' THEN ?6 ELSE rtf END,
+                        size_bytes = CASE WHEN (?4 AND pinned = 0 AND source_app IS NOT 'saved') OR kind != 'text' THEN ?7 ELSE size_bytes END
+                     WHERE id = ?8",
                     params![
                         request.now,
                         self_write,
                         request.source_app,
-                        request.hash,
-                        request.text,
+                        !request.self_write && (request.html.is_some() || request.rtf.is_some()),
                         request.html,
                         request.rtf,
                         request.size_bytes,
@@ -252,6 +276,26 @@ impl Store {
             return Err(ClipboardError::new("not_found"));
         }
         Ok(())
+    }
+
+    pub fn file_paths(&self) -> Result<Vec<String>, ClipboardError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT files_json FROM clip_items WHERE kind = 'files'")
+            .map_err(storage)?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, Option<String>>(0))
+            .map_err(storage)?;
+        let mut paths = Vec::new();
+        for row in rows {
+            let Some(json) = row.map_err(storage)? else {
+                continue;
+            };
+            if let Ok(files) = serde_json::from_str::<Vec<String>>(&json) {
+                paths.extend(files);
+            }
+        }
+        Ok(paths)
     }
 
     pub fn list(
@@ -395,8 +439,7 @@ impl Store {
         max_bytes: u64,
     ) -> Result<Summary, ClipboardError> {
         let title = title.trim();
-        let body = body.trim();
-        if title.is_empty() || title.chars().count() > 80 || body.is_empty() {
+        if title.is_empty() || title.chars().count() > 80 || body.trim().is_empty() {
             return Err(ClipboardError::new("invalid_input"));
         }
         if body.len() as u64 > max_bytes {
@@ -404,13 +447,13 @@ impl Store {
         }
         let hash = hash_text(body);
         let transaction = self.conn.transaction().map_err(storage)?;
-        if let Some(id) = find_text(&transaction, &hash, body)? {
+        if let Some(id) = existing_item(&transaction, &hash, ClipKind::Text)? {
             transaction
                 .execute(
                     "UPDATE clip_items
-                     SET label = ?1, last_copied_at = ?2, text = ?3, size_bytes = ?4
-                     WHERE id = ?5",
-                    params![title, now, body, body.len() as i64, id],
+                     SET label = ?1, last_copied_at = ?2
+                     WHERE id = ?3",
+                    params![title, now, id],
                 )
                 .map_err(storage)?;
             pin_existing(&transaction, id)?;
@@ -463,38 +506,6 @@ impl Store {
             return Err(ClipboardError::new("not_found"));
         }
         Ok(())
-    }
-
-    pub fn replace_files(
-        &mut self,
-        id: i64,
-        hash: &str,
-        files_json: &str,
-        size_bytes: i64,
-    ) -> Result<bool, ClipboardError> {
-        let owner: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT id FROM clip_items WHERE content_hash = ?1",
-                params![hash],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(storage)?;
-        if owner.is_some() {
-            return Ok(false);
-        }
-        let changed = self
-            .conn
-            .execute(
-                "UPDATE clip_items SET content_hash = ?1, files_json = ?2, size_bytes = ?3 WHERE id = ?4",
-                params![hash, files_json, size_bytes, id],
-            )
-            .map_err(storage)?;
-        if changed == 0 {
-            return Err(ClipboardError::new("not_found"));
-        }
-        Ok(true)
     }
 
     pub fn delete_ids(&mut self, ids: &[i64]) -> Result<Removal, ClipboardError> {
@@ -598,6 +609,10 @@ impl Store {
         Ok(removal)
     }
 
+    pub fn has_image(&self, hash: &str) -> Result<bool, ClipboardError> {
+        Ok(existing_item(&self.conn, hash, ClipKind::Image)?.is_some())
+    }
+
     pub fn image_hashes(&self) -> Result<HashSet<String>, ClipboardError> {
         let mut statement = self
             .conn
@@ -641,30 +656,6 @@ fn collect_matches(
     Ok(())
 }
 
-fn find_text(conn: &Connection, hash: &str, body: &str) -> Result<Option<i64>, ClipboardError> {
-    let by_hash: Option<i64> = conn
-        .query_row(
-            "SELECT id FROM clip_items WHERE content_hash = ?1 AND kind = 'text'",
-            params![hash],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(storage)?;
-    if by_hash.is_some() {
-        return Ok(by_hash);
-    }
-    conn.query_row(
-        "SELECT id FROM clip_items
-         WHERE kind = 'text' AND trim(IFNULL(text, '')) = trim(?1)
-         ORDER BY last_copied_at DESC, id DESC
-         LIMIT 1",
-        params![body],
-        |row| row.get(0),
-    )
-    .optional()
-    .map_err(storage)
-}
-
 fn pin_existing(conn: &Connection, id: i64) -> Result<(), ClipboardError> {
     let current: Option<String> = conn
         .query_row(
@@ -699,35 +690,12 @@ fn pin_existing(conn: &Connection, id: i64) -> Result<(), ClipboardError> {
 
 fn existing_item(
     conn: &Connection,
-    request: &UpsertRequest<'_>,
+    hash: &str,
+    kind: ClipKind,
 ) -> Result<Option<i64>, ClipboardError> {
-    let by_hash: Option<i64> = conn
-        .query_row(
-            "SELECT id FROM clip_items WHERE content_hash = ?1",
-            params![request.hash],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(storage)?;
-    if by_hash.is_some() {
-        return Ok(by_hash);
-    }
-    let Some(text) = request
-        .text
-        .as_deref()
-        .filter(|text| !text.trim().is_empty())
-    else {
-        return Ok(None);
-    };
-    if request.kind != ClipKind::Text {
-        return Ok(None);
-    }
     conn.query_row(
-        "SELECT id FROM clip_items
-         WHERE kind = 'text' AND trim(IFNULL(text, '')) = trim(?1)
-         ORDER BY last_copied_at DESC, id DESC
-         LIMIT 1",
-        params![text],
+        "SELECT id FROM clip_items WHERE content_hash = ?1 AND kind = ?2",
+        params![hash, kind.as_str()],
         |row| row.get(0),
     )
     .optional()
@@ -981,9 +949,16 @@ pub fn write_image_files(
 }
 
 fn write_atomic(temporary: &Path, target: &Path, bytes: &[u8]) -> Result<(), ClipboardError> {
-    std::fs::write(temporary, bytes).map_err(storage)?;
-    std::fs::rename(temporary, target).map_err(storage)?;
-    Ok(())
+    fs::write(temporary, bytes)
+        .and_then(|()| fs::rename(temporary, target))
+        .map_err(|error| {
+            if let Err(cleanup) = fs::remove_file(temporary) {
+                if cleanup.kind() != std::io::ErrorKind::NotFound {
+                    log_clipboard("storage", "image", 0);
+                }
+            }
+            storage(error)
+        })
 }
 
 pub fn files_json(files: &[String]) -> Result<String, ClipboardError> {
@@ -1030,6 +1005,71 @@ mod tests {
     }
 
     #[test]
+    fn v4_migration_preserves_pins_whitespace_and_distinct_file_keys() {
+        use super::super::util::{hash_files, hash_rich};
+        let (mut store, dir) = test_store();
+        let original = "  hello\n";
+        let legacy = hash_files(&["hello".into()]);
+        store.upsert(text_request(&legacy, original, 1)).unwrap();
+        let id = store.list(None, None, false, None, 10).unwrap().items[0].id;
+        store.set_pinned(id, true).unwrap();
+        store.set_label(id, Some("snippet")).unwrap();
+        store.conn.pragma_update(None, "user_version", 4).unwrap();
+        drop(store);
+        let mut store = Store::open(&dir.join("history.db")).unwrap();
+        for body in [original, "hello", "hello\n", "  hello"] {
+            let hash = hash_rich(&super::super::model::RichText::plain(body));
+            assert_ne!(hash, legacy);
+            store.upsert(text_request(&hash, body, 2)).unwrap();
+        }
+        let page = store.list(None, None, false, None, 10).unwrap();
+        assert_eq!(page.items.len(), 4);
+        assert_eq!(page.items[0].id, id);
+        assert_eq!(page.items[0].label.as_deref(), Some("snippet"));
+        assert!(page.items[0].pinned);
+        assert_eq!(store.rich_text(id).unwrap().plain, original);
+        assert_eq!(page.items[0].copy_count, 2);
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn plain_copy_preserves_format_and_saved_text_is_not_reformatted() {
+        let (mut store, dir) = test_store();
+        let hash = hash_text("code");
+        let mut rich = text_request(&hash, "code", 1);
+        rich.html = Some("<b>code</b>".into());
+        rich.size_bytes = 15;
+        store.upsert(rich).unwrap();
+        store.upsert(text_request(&hash, "code", 2)).unwrap();
+        let item = store
+            .list(None, None, false, None, 10)
+            .unwrap()
+            .items
+            .remove(0);
+        assert_eq!(
+            store.rich_text(item.id).unwrap().html.as_deref(),
+            Some("<b>code</b>")
+        );
+        assert_eq!(item.size_bytes, 15);
+        let saved = store.save_text("snippet", "  code\n", 3, 1024).unwrap();
+        assert_ne!(saved.id, item.id);
+        let key = hash_text("  code\n");
+        let mut changed = text_request(&key, "  code\n", 4);
+        changed.html = Some("<i>code</i>".into());
+        store.upsert(changed).unwrap();
+        let text = store.rich_text(saved.id).unwrap();
+        assert_eq!(text.plain, "  code\n");
+        assert!(text.html.is_none());
+        assert_eq!(
+            store.get(saved.id).unwrap().source_app.as_deref(),
+            Some("saved")
+        );
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn dedup_updates_count_and_self_write_does_not() {
         let (mut store, directory) = test_store();
         let hash = "hash-a";
@@ -1058,11 +1098,11 @@ mod tests {
     fn copying_the_same_text_again_moves_that_entry_first() {
         let (mut store, directory) = test_store();
         store
-            .upsert(text_request("older-hash", "alpha", 1_000))
+            .upsert(text_request(&hash_text("alpha"), "alpha", 1_000))
             .unwrap();
         store.upsert(text_request("other", "beta", 2_000)).unwrap();
         let updated = store
-            .upsert(text_request("newer-hash", "alpha", 3_000))
+            .upsert(text_request(&hash_text("alpha"), "alpha", 3_000))
             .unwrap();
         let UpsertResult::Updated { summary } = updated else {
             panic!("expected the existing text to be reused");
@@ -1167,7 +1207,7 @@ mod tests {
         let (mut store, directory) = test_store();
         let hash = hash_text("hello");
         store.upsert(text_request(&hash, "hello", 1)).unwrap();
-        let saved = store.save_text("greet", " hello ", 5, 1024).unwrap();
+        let saved = store.save_text("greet", "hello", 5, 1024).unwrap();
         assert!(saved.pinned);
         assert_eq!(saved.label.as_deref(), Some("greet"));
         assert_eq!(saved.last_copied_at, 5);
@@ -1326,7 +1366,7 @@ mod tests {
             .unwrap()
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         let store = Store::open(&database).unwrap();
         assert_eq!(
             store.list(None, None, false, None, 10).unwrap().items[0].preview,

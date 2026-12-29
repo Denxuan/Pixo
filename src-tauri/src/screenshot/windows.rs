@@ -261,7 +261,7 @@ fn create_overlay(
     let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
         .title("Pixo")
         .decorations(false)
-        .transparent(false)
+        .transparent(!cfg!(target_os = "macos"))
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -273,7 +273,12 @@ fn create_overlay(
         .accept_first_mouse(true)
         .position(placed_x, top)
         .inner_size(frame_width, frame_height)
-        .background_color(tauri::window::Color(0, 0, 0, 255))
+        .background_color(tauri::window::Color(
+            0,
+            0,
+            0,
+            if cfg!(target_os = "macos") { 255 } else { 0 },
+        ))
         .build()
         .map_err(|error| {
             eprintln!("screenshot overlay: {error}");
@@ -1795,6 +1800,32 @@ pub fn adopt_overlay(
     }
 }
 
+// The macOS capture surface stays opaque while parked. A cropped pin uses
+// window alpha so the desktop, not the black capture backing, shows through.
+pub fn set_overlay_opacity(
+    window: tauri::WebviewWindow,
+    opacity: f64,
+) -> Result<(), ScreenshotError> {
+    if !is_pinned(window.label()) || !(0.2..=1.0).contains(&opacity) {
+        return Err(ScreenshotError::new("invalid_input"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app = window.app_handle().clone();
+        return on_main(&app, move || {
+            if !is_pinned(window.label()) {
+                return Err(ScreenshotError::new("cancelled"));
+            }
+            let native = retained(&window).ok_or_else(|| ScreenshotError::new("not_found"))?;
+            native.setAlphaValue(opacity);
+            Ok(())
+        })
+        .ok_or_else(|| ScreenshotError::new("capture_failed"))?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err(ScreenshotError::new("unsupported"))
+}
+
 pub fn release_overlay(app: &AppHandle, label: &str) -> Result<(), ScreenshotError> {
     if !label.starts_with("screenshot-overlay-") {
         return Err(ScreenshotError::new("not_found"));
@@ -2200,7 +2231,12 @@ fn pin_restore_held() -> bool {
     let Ok((connection, screen_index)) = x11rb::connect(None) else {
         return false;
     };
-    let Some(root) = connection.setup().roots.get(screen_index).map(|screen| screen.root) else {
+    let Some(root) = connection
+        .setup()
+        .roots
+        .get(screen_index)
+        .map(|screen| screen.root)
+    else {
         return false;
     };
     connection

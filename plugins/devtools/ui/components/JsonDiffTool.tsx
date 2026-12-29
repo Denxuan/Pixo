@@ -21,7 +21,7 @@ export default function JsonDiffTool() {
 
   return (
     <div className="flex flex-col gap-4 pb-4">
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 pb-4" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%, 360px),1fr))"}}>
         <Panel>
           <Field label={t("zdx.label.devtools.json.left")}>
             <Input.TextArea value={left} rows={14} spellCheck={false} style={mono} placeholder={t("zdx.placeholder.devtools.json.left")} onChange={(event) => setLeft(event.target.value)} />

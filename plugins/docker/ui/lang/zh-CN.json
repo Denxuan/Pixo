@@ -5,6 +5,7 @@
         "docker": "Docker"
       },
       "docker": {
+        "toggleSidebar": "展开或收起侧栏",
         "runningOnly": "仅运行中",
         "cards": "卡片",
         "rows": "列表",

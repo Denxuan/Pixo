@@ -66,7 +66,7 @@ pub fn initialize(app: AppHandle) -> Result<ClipboardState, ClipboardError> {
     let caps = platform.capabilities();
     platform.set_recording(settings.enabled && !settings.paused && caps.can_monitor);
     let pruned = store.apply_prune(&settings, now_millis())?;
-    remove_images(&images_dir, &pruned.image_hashes);
+    remove_images(&store, &images_dir, &pruned.image_hashes);
     if let Ok(hashes) = store.image_hashes() {
         remove_orphan_images(&images_dir, &hashes);
     }
@@ -136,7 +136,8 @@ impl ClipboardState {
     }
 
     pub fn image(&self, id: i64, thumb: bool) -> Result<Vec<u8>, ClipboardError> {
-        let hash = lock(&self.inner.store).image_hash(id)?;
+        let store = lock(&self.inner.store);
+        let hash = store.image_hash(id)?;
         let (png, thumbnail) = store::image_paths(&self.inner.images_dir, &hash);
         let path = if thumb { thumbnail } else { png };
         fs::read(&path).map_err(|_| ClipboardError::new("not_found"))
@@ -147,20 +148,9 @@ impl ClipboardState {
         if detail.kind.as_str() != "files" {
             return Err(ClipboardError::new("not_found"));
         }
-        let mut resolved = Vec::new();
-        let mut missing = Vec::new();
-        for path in detail.files {
-            match self.inner.platform.prepare_file_path(&path) {
-                Some(real) => resolved.push(real),
-                None => missing.push(path),
-            }
-        }
-        let (existing, gone) = partition_existing_paths(&resolved);
-        missing.extend(gone);
-        if existing.is_empty() {
-            return Err(ClipboardError::new("file_missing"));
-        }
-        Ok((existing, missing))
+        resolve_files(&detail.files, |path| {
+            self.inner.platform.prepare_file_path(path)
+        })
     }
 
     pub fn copy(&self, id: i64, plain: bool) -> Result<CopyOutcome, ClipboardError> {
@@ -180,27 +170,11 @@ impl ClipboardState {
                 Ok(CopyOutcome::copied(Vec::new()))
             }
             "files" => {
-                let mut resolved = Vec::new();
-                let mut missing = Vec::new();
-                for path in &detail.files {
-                    match self.inner.platform.prepare_file_path(path) {
-                        Some(real) => resolved.push(real),
-                        None => missing.push(path.clone()),
-                    }
-                }
-                let (writable, gone) = partition_existing_paths(&resolved);
-                missing.extend(gone);
-                if writable.is_empty() {
-                    return Err(ClipboardError::new("file_missing"));
-                }
+                // A disconnected volume must not change the saved selection.
+                let (writable, missing) = resolve_files(&detail.files, |path| {
+                    self.inner.platform.prepare_file_path(path)
+                })?;
                 let hash = hash_files(&writable);
-                if writable != detail.files {
-                    let files_json = store::files_json(&writable)?;
-                    let size_bytes = files_size_bytes(&writable);
-                    if lock(&self.inner.store).replace_files(id, &hash, &files_json, size_bytes)? {
-                        self.inner.emit_change(id, "updated");
-                    }
-                }
                 self.arm(&hash);
                 if let Err(error) = self.inner.platform.write_files(&writable) {
                     self.disarm();
@@ -209,9 +183,11 @@ impl ClipboardState {
                 Ok(CopyOutcome::copied(missing))
             }
             "image" => {
-                let hash = lock(&self.inner.store).image_hash(id)?;
+                let store = lock(&self.inner.store);
+                let hash = store.image_hash(id)?;
                 let (png, _) = store::image_paths(&self.inner.images_dir, &hash);
                 let bytes = fs::read(&png).map_err(|_| ClipboardError::new("file_missing"))?;
+                drop(store);
                 let (width, height, rgba) = decode_png(&bytes).map_err(|error| {
                     eprintln!("clipboard image decode: {error}");
                     ClipboardError::new("storage")
@@ -226,8 +202,14 @@ impl ClipboardState {
             _ => Err(ClipboardError::new("not_found")),
         }?;
         lock(&self.inner.store).touch_copied(id, now_millis())?;
-        self.inner.emit_change(id, "updated");
+        self.inner.emit_change(id, "copied");
         Ok(outcome)
+    }
+
+    pub fn history_file_paths(&self) -> Vec<String> {
+        lock(&self.inner.store)
+            .file_paths()
+            .unwrap_or_default()
     }
 
     pub fn copy_file_path(&self, path: &str) -> Result<(), ClipboardError> {
@@ -293,8 +275,7 @@ impl ClipboardState {
     }
 
     pub fn note_text(&self, text: &str, source: &str) -> Result<Option<i64>, ClipboardError> {
-        let text = text.trim();
-        if text.is_empty()
+        if text.trim().is_empty()
             || text.len() > 1024 * 1024
             || source.is_empty()
             || source.chars().count() > 64
@@ -328,16 +309,20 @@ impl ClipboardState {
     }
 
     pub fn delete(&self, ids: Vec<i64>) -> Result<(), ClipboardError> {
-        let removal = lock(&self.inner.store).delete_ids(&ids)?;
-        remove_images(&self.inner.images_dir, &removal.image_hashes);
+        let mut store = lock(&self.inner.store);
+        let removal = store.delete_ids(&ids)?;
+        remove_images(&store, &self.inner.images_dir, &removal.image_hashes);
+        drop(store);
         self.inner
             .emit_change(ids.first().copied().unwrap_or(0), "removed");
         Ok(())
     }
 
     pub fn clear(&self, keep_pinned: bool) -> Result<(), ClipboardError> {
-        let removal = lock(&self.inner.store).clear(keep_pinned)?;
-        remove_images(&self.inner.images_dir, &removal.image_hashes);
+        let mut store = lock(&self.inner.store);
+        let removal = store.clear(keep_pinned)?;
+        remove_images(&store, &self.inner.images_dir, &removal.image_hashes);
+        drop(store);
         self.inner.emit_change(0, "removed");
         Ok(())
     }
@@ -478,8 +463,10 @@ impl ClipboardState {
             .set_skip_sensitive(proposed.skip_sensitive);
         self.inner.apply_recording(&proposed);
         if plan.count > 0 {
-            let removal = lock(&self.inner.store).apply_prune(&proposed, now_millis())?;
-            remove_images(&self.inner.images_dir, &removal.image_hashes);
+            let mut store = lock(&self.inner.store);
+            let removal = store.apply_prune(&proposed, now_millis())?;
+            remove_images(&store, &self.inner.images_dir, &removal.image_hashes);
+            drop(store);
             self.inner.emit_change(0, "removed");
         }
         self.inner.emit_status();
@@ -775,33 +762,56 @@ impl Inner {
         if !manual && !self_write && self.consume_ignore_next() {
             return Ok(None);
         }
-        if let (Some(png), Some(thumb)) = (&prepared.png, &prepared.thumb) {
-            store::write_image_files(&self.images_dir, &prepared.hash, png, thumb)?;
+        // Serialize image files and their SQLite references, including pruning.
+        let mut store = lock(&self.store);
+        let image = prepared.png.is_some();
+        if !self_write && let (Some(png), Some(thumb)) = (&prepared.png, &prepared.thumb) {
+            if let Err(error) =
+                store::write_image_files(&self.images_dir, &prepared.hash, png, thumb)
+            {
+                remove_images(
+                    &store,
+                    &self.images_dir,
+                    std::slice::from_ref(&prepared.hash),
+                );
+                return Err(error);
+            }
         }
-        let result = lock(&self.store).upsert(UpsertRequest {
-            kind: prepared.kind,
-            hash: &prepared.hash,
-            text: prepared.text,
-            html: prepared.html,
-            rtf: prepared.rtf,
-            files_json: prepared.files_json,
-            image_width: prepared.image_width,
-            image_height: prepared.image_height,
-            size_bytes: prepared.size_bytes,
-            source_app: capture.source_app,
-            now: now_millis(),
-            self_write,
-        })?;
+        let result = store
+            .upsert(UpsertRequest {
+                kind: prepared.kind,
+                hash: &prepared.hash,
+                text: prepared.text,
+                html: prepared.html,
+                rtf: prepared.rtf,
+                files_json: prepared.files_json,
+                image_width: prepared.image_width,
+                image_height: prepared.image_height,
+                size_bytes: prepared.size_bytes,
+                source_app: capture.source_app,
+                now: now_millis(),
+                self_write,
+            })
+            .inspect_err(|_| {
+                if image {
+                    remove_images(
+                        &store,
+                        &self.images_dir,
+                        std::slice::from_ref(&prepared.hash),
+                    );
+                }
+            })?;
         let (summary, reason) = match result {
             UpsertResult::Added(summary) => (summary, "added"),
             UpsertResult::Updated { summary } => (summary, "updated"),
             UpsertResult::Ignored => return Ok(None),
         };
         if !self_write {
-            let removal = lock(&self.store).apply_prune(&settings, now_millis())?;
-            remove_images(&self.images_dir, &removal.image_hashes);
+            let removal = store.apply_prune(&settings, now_millis())?;
+            remove_images(&store, &self.images_dir, &removal.image_hashes);
         }
-        self.emit_change(summary.id, reason);
+        drop(store);
+        self.emit_change(summary.id, if self_write { "self_write" } else { reason });
         Ok(Some(summary))
     }
 
@@ -1003,11 +1013,40 @@ fn limit_for(settings: &Settings, kind: ClipKind) -> u64 {
     }
 }
 
-fn remove_images(directory: &Path, hashes: &[String]) {
+fn resolve_files(
+    paths: &[String],
+    resolve: impl Fn(&str) -> Option<String>,
+) -> Result<(Vec<String>, Vec<String>), ClipboardError> {
+    let mut resolved = Vec::new();
+    let mut missing = Vec::new();
+    for path in paths {
+        match resolve(path) {
+            Some(real) => resolved.push(real),
+            None => missing.push(path.clone()),
+        }
+    }
+    let (existing, gone) = partition_existing_paths(&resolved);
+    missing.extend(gone);
+    if existing.is_empty() {
+        return Err(ClipboardError::new("file_missing"));
+    }
+    Ok((existing, missing))
+}
+
+fn remove_images(store: &Store, directory: &Path, hashes: &[String]) {
     for hash in hashes {
+        // A failed lookup must never cause a referenced file to be deleted.
+        if !matches!(store.has_image(hash), Ok(false)) {
+            continue;
+        }
         let (png, thumb) = store::image_paths(directory, hash);
-        let _ = fs::remove_file(png);
-        let _ = fs::remove_file(thumb);
+        for path in [png, thumb] {
+            if let Err(error) = fs::remove_file(path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    log_clipboard("storage", "image", 0);
+                }
+            }
+        }
     }
 }
 
@@ -1061,7 +1100,67 @@ pub fn status_state(
 
 #[cfg(test)]
 mod tests {
-    use super::status_state;
+    use super::*;
+
+    #[test]
+    fn temporary_file_loss_does_not_shorten_the_next_copy() {
+        let path = std::env::current_dir()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let paths = vec![path.clone(), "offline".into()];
+        let (available, missing) =
+            resolve_files(&paths, |p| (p != "offline").then(|| p.to_owned())).unwrap();
+        assert_eq!(available, [path.clone()]);
+        assert_eq!(missing, ["offline"]);
+        let (restored, missing) = resolve_files(&paths, |_| Some(path.clone())).unwrap();
+        assert_eq!(restored.len(), 2);
+        assert!(missing.is_empty());
+        assert_eq!(
+            resolve_files(&paths, |_| None).unwrap_err().code,
+            "file_missing"
+        );
+    }
+
+    #[test]
+    fn stale_cleanup_keeps_a_recaptured_image_and_thumbnail() {
+        let dir = std::env::temp_dir().join(format!(
+            "pixo-recapture-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        let hash = hash_image(1, 1, &[0; 4]);
+        let insert = |db: &mut Store| {
+            store::write_image_files(&dir, &hash, b"image", b"thumb").unwrap();
+            db.upsert(UpsertRequest {
+                kind: ClipKind::Image,
+                hash: &hash,
+                text: None,
+                html: None,
+                rtf: None,
+                files_json: None,
+                image_width: Some(1),
+                image_height: Some(1),
+                size_bytes: 4,
+                source_app: None,
+                now: 1,
+                self_write: false,
+            })
+            .unwrap();
+        };
+        insert(&mut db);
+        let stale = db.clear(false).unwrap();
+        insert(&mut db);
+        remove_images(&db, &dir, &stale.image_hashes);
+        let (png, thumb) = store::image_paths(&dir, &hash);
+        assert_eq!(fs::read(&png).unwrap(), b"image");
+        assert_eq!(fs::read(&thumb).unwrap(), b"thumb");
+        let removed = db.clear(false).unwrap();
+        remove_images(&db, &dir, &removed.image_hashes);
+        assert!(!png.exists() && !thumb.exists());
+        fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn status_prefers_support_then_permission_then_switch() {

@@ -88,8 +88,8 @@ export function screenshotLibrary(query?: string) {
   return call<ShotFile[]>("screenshot_library_list", { query });
 }
 
-export function screenshotLibraryDelete(id: number) {
-  return call<void>("screenshot_library_delete", { id });
+export function screenshotLibraryDelete(items: ShotFile[], deleteFile = false) {
+  return call<void>("screenshot_library_delete", { targets: items.map(({ id, path }) => [id, path]), deleteFile });
 }
 
 export function screenshotLibraryCopy(id: number) {
@@ -128,32 +128,32 @@ export function screenshotOverlayReady(sessionId: number) {
   return call<void>("screenshot_overlay_ready", { sessionId });
 }
 
-export async function screenshotFrame(index: number) {
-  return toBytes(await call<unknown>("screenshot_frame", { index }));
+export async function screenshotFrame(sessionId: number, index: number) {
+  return toBytes(await call<unknown>("screenshot_frame", { sessionId, index }));
 }
 
-export function screenshotEditorCommit(baseVersion: number, document: EditorDocument) {
-  return call<SessionView>("screenshot_editor_commit", { baseVersion, document });
+export function screenshotEditorCommit(sessionId: number, baseVersion: number, document: EditorDocument) {
+  return call<SessionView>("screenshot_editor_commit", { sessionId, baseVersion, document });
 }
 
-export function screenshotEditorUndo() {
-  return call<SessionView>("screenshot_editor_undo");
+export function screenshotEditorUndo(sessionId: number) {
+  return call<SessionView>("screenshot_editor_undo", { sessionId });
 }
 
-export function screenshotEditorRedo() {
-  return call<SessionView>("screenshot_editor_redo");
+export function screenshotEditorRedo(sessionId: number) {
+  return call<SessionView>("screenshot_editor_redo", { sessionId });
 }
 
-export function screenshotCancel() {
-  return call<void>("screenshot_cancel");
+export function screenshotCancel(sessionId: number) {
+  return call<void>("screenshot_cancel", { sessionId });
 }
 
 export function screenshotDelayCancel() {
   return call<void>("screenshot_delay_cancel");
 }
 
-export function screenshotFinish() {
-  return call<void>("screenshot_finish");
+export function screenshotFinish(sessionId: number) {
+  return call<void>("screenshot_finish", { sessionId });
 }
 
 export type AudioDevices = {
@@ -161,8 +161,8 @@ export type AudioDevices = {
   microphones: string[];
 };
 
-export function screenshotRecordStart(monitorIndex: number, x: number, y: number, width: number, height: number, format: "gif" | "mp4", cursor: "off" | "highlight" | "click" | "both", speaker: boolean, microphone: boolean, speakerDevice: string, microphoneDevice: string) {
-  return call<void>("screenshot_record_start", { monitorIndex, x, y, width, height, format, cursor, speaker, microphone, speakerDevice, microphoneDevice });
+export function screenshotRecordStart(sessionId: number, monitorIndex: number, x: number, y: number, width: number, height: number, format: "gif" | "mp4", cursor: "off" | "highlight" | "click" | "both", speaker: boolean, microphone: boolean, speakerDevice: string, microphoneDevice: string) {
+  return call<void>("screenshot_record_start", { sessionId, monitorIndex, x, y, width, height, format, cursor, speaker, microphone, speakerDevice, microphoneDevice });
 }
 
 export function screenshotAudioDevices() {
@@ -177,32 +177,44 @@ export function screenshotCameraClose() {
   return call<void>("screenshot_camera_close");
 }
 
-export function screenshotRecordStop() {
-  return call<void>("screenshot_record_stop");
+export function screenshotRecordStop(generation?: number) {
+  return call<void>("screenshot_record_stop", { generation });
 }
 
-export function screenshotRecordPause() {
-  return call<void>("screenshot_record_pause");
+export function screenshotRecordPause(generation?: number) {
+  return call<void>("screenshot_record_pause", { generation });
 }
 
-export function screenshotRecordResume() {
-  return call<void>("screenshot_record_resume");
+export function screenshotRecordResume(generation?: number) {
+  return call<void>("screenshot_record_resume", { generation });
 }
 
-export async function screenshotRecordPreview() {
-  return toBytes(await call<unknown>("screenshot_record_preview"));
+export async function screenshotRecordPreview(generation?: number) {
+  return toBytes(await call<unknown>("screenshot_record_preview", { generation }));
 }
 
-export function screenshotRecordDownload() {
-  return call<SaveResult>("screenshot_record_download");
+export function screenshotRecordHeld() {
+  return call<boolean>("screenshot_record_held");
 }
 
-export function screenshotRecordCopy() {
-  return call<void>("screenshot_record_copy");
+export function screenshotRecordMeta() {
+  return call<{ bytes: number; format: string; generation: number }>("screenshot_record_meta");
 }
 
-export function screenshotRecordClose() {
-  return call<void>("screenshot_record_close");
+export function screenshotRecordDownload(generation?: number) {
+  return call<SaveResult>("screenshot_record_download", { generation });
+}
+
+export function screenshotRecordCopy(generation?: number) {
+  return call<void>("screenshot_record_copy", { generation });
+}
+
+export function screenshotRecordClose(generation?: number) {
+  return call<void>("screenshot_record_close", { generation });
+}
+
+export function screenshotRecordDiscard() {
+  return call<void>("screenshot_record_discard");
 }
 
 export function screenshotRecognizeText(pngBase64: string) {
@@ -213,8 +225,8 @@ export function screenshotCopyText(text: string) {
   return call<void>("screenshot_copy_text", { text });
 }
 
-export function screenshotScroll(monitorIndex: number, x: number, y: number, width: number, height: number) {
-  return call<void>("screenshot_scroll", { monitorIndex, x, y, width, height });
+export function screenshotScroll(sessionId: number, monitorIndex: number, x: number, y: number, width: number, height: number) {
+  return call<void>("screenshot_scroll", { sessionId, monitorIndex, x, y, width, height });
 }
 
 export function screenshotScrollStop() {
@@ -225,24 +237,40 @@ export function screenshotScrollSetAuto(enabled: boolean) {
   return call<ShotSettings>("screenshot_scroll_set_auto", { enabled });
 }
 
-export function screenshotScrollCopy() {
-  return call<CopyResult>("screenshot_scroll_copy");
+export function screenshotScrollSetSpeed(speed: number) {
+  return call<void>("screenshot_scroll_set_speed", { speed });
 }
 
-export function screenshotScrollSave() {
-  return call<SaveResult>("screenshot_scroll_save");
+export function screenshotScrollRetry(sessionId: number) {
+  return call<void>("screenshot_scroll_retry", { sessionId });
 }
 
-export function screenshotCopy(pngBase64: string) {
-  return call<CopyResult>("screenshot_copy", { pngBase64 });
+export function screenshotScrollCopy(sessionId: number) {
+  return call<CopyResult>("screenshot_scroll_copy", { sessionId });
 }
 
-export function screenshotSave(pngBase64: string, directory?: string) {
-  return call<SaveResult>("screenshot_save", { pngBase64, directory });
+export function screenshotScrollSave(sessionId: number) {
+  return call<SaveResult>("screenshot_scroll_save", { sessionId });
 }
 
-export function screenshotAdoptPin(x: number, y: number, width: number, height: number, scaleFactor: number, cropX: number, cropY: number, pageWidth: number, pageHeight: number) {
-  return call<boolean>("screenshot_adopt_pin", { x, y, width, height, scaleFactor, cropX, cropY, pageWidth, pageHeight });
+export function screenshotCopy(pngBase64: string, sessionId?: number) {
+  return call<CopyResult>("screenshot_copy", { pngBase64, sessionId });
+}
+
+export function screenshotSave(sessionId: number, pngBase64: string, directory?: string, note?: string) {
+  return call<SaveResult>("screenshot_save", { sessionId, pngBase64, directory, note });
+}
+
+export function screenshotRevealSaved(sessionId: number) {
+  return call<void>("screenshot_reveal_saved", { sessionId });
+}
+
+export function screenshotAdoptPin(sessionId: number, x: number, y: number, width: number, height: number, scaleFactor: number, cropX: number, cropY: number, pageWidth: number, pageHeight: number) {
+  return call<boolean>("screenshot_adopt_pin", { sessionId, x, y, width, height, scaleFactor, cropX, cropY, pageWidth, pageHeight });
+}
+
+export function screenshotOverlayOpacity(opacity: number) {
+  return call<void>("screenshot_overlay_opacity", { opacity });
 }
 
 export function screenshotReleasePin() {

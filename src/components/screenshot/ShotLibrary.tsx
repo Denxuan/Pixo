@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import { ScreenshotRequestError, screenshotCopyText, screenshotLibrary, screenshotLibraryCopy, screenshotLibraryDelete, screenshotLibraryEdit, screenshotLibraryPath, screenshotLibraryPin, screenshotLibraryRecognize, screenshotLibraryThumb } from "@/api/screenshot";
@@ -15,15 +16,32 @@ export default function ShotLibrary({ initialItems }: { initialItems: ShotFile[]
   const [error, setError] = useState("");
   const [reading, setReading] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [pending, setPending] = useState<ShotFile[]>([]);
+  const [deleteFile, setDeleteFile] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const revision = useRef(0);
   const [recognized, setRecognized] = useState("");
 
   const load = useCallback(async () => {
+    const request = ++revision.current;
     try {
-      setItems(await screenshotLibrary());
+      const next = await screenshotLibrary();
+      if (request !== revision.current) return;
+      setItems(next);
+      setSelected(paths => paths.filter(path => next.some(item => item.path === path)));
     } catch (caught) {
       if (caught instanceof ScreenshotRequestError) setError(screenshotErrorText(t, caught));
     }
   }, [t]);
+
+  useEffect(() => {
+    const stop = listen("screenshot://library", () => void load());
+    return () => {
+      ++revision.current;
+      void stop.then(unlisten => unlisten());
+    };
+  }, [load]);
 
   async function copy(id: number) {
     setError("");
@@ -92,30 +110,61 @@ export default function ShotLibrary({ initialItems }: { initialItems: ShotFile[]
     }
   }
 
-  async function remove(id: number) {
+  function confirmRemoval(files: ShotFile[]) {
+    setDeleteFile(false);
+    setPending(files);
+  }
+
+  async function remove() {
+    if (removing || !pending.length) return;
+    setRemoving(true);
     setError("");
     try {
-      await screenshotLibraryDelete(id);
-      setNotice(t("zdx.text.screenshot.libraryRemoved"));
+      await screenshotLibraryDelete(pending, deleteFile);
+      setPending([]);
+      setNotice(t(deleteFile ? "zdx.text.screenshot.fileDeleted" : "zdx.text.screenshot.libraryRemoved"));
       await load();
     } catch (caught) {
       if (caught instanceof ScreenshotRequestError) setError(screenshotErrorText(t, caught));
+      setPending([]);
+    } finally {
+      setRemoving(false);
     }
   }
 
   return (
     <Flex vertical gap={12} className="relative">
-      <Typography.Text strong>{t("zdx.label.screenshot.library")}</Typography.Text>
+      <Flex align="center" gap={12} wrap>
+        <Typography.Text strong>{t("zdx.label.screenshot.library")}</Typography.Text>
+        {items.length > 0 && <Checkbox checked={selected.length === items.length} indeterminate={selected.length > 0 && selected.length < items.length}
+          onChange={event => setSelected(event.target.checked ? items.map(item => item.path) : [])}>{t("zdx.label.screenshot.selectAll")}</Checkbox>}
+        {selected.length > 0 && <Button size="small" onClick={() => confirmRemoval(items.filter(item => selected.includes(item.path)))}>
+          {t("zdx.label.screenshot.removeSelected", { total: selected.length })}
+        </Button>}
+      </Flex>
+      <Modal open={pending.length > 0} title={t("zdx.label.screenshot.removeHistory")}
+        okText={t(deleteFile ? "zdx.label.screenshot.deleteShot" : "zdx.label.screenshot.removeHistory")}
+        okButtonProps={{ danger: deleteFile }} confirmLoading={removing}
+        cancelText={t("zdx.label.screenshot.cancel")} onCancel={() => { if (!removing) setPending([]); }} onOk={remove}>
+        <p className="break-all">{pending.length === 1 ? pending[0].path : t("zdx.label.screenshot.removeSelected", { total: pending.length })}</p>
+        <p>{t("zdx.text.screenshot.keepOriginals")}</p>
+        {pending.length === 1 && pending[0].canDeleteFile && <Checkbox checked={deleteFile} disabled={removing}
+          onChange={event => setDeleteFile(event.target.checked)}>{t("zdx.text.screenshot.permanentDelete")}</Checkbox>}
+      </Modal>
       {error && <Alert type="error" showIcon message={error} />}
       {notice && <NoticeBar sticky message={notice} tone="success" closeLabel={t("zdx.label.clipboard.close")} onClose={() => setNotice("")} />}
       {items.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.screenshot.libraryEmpty")} />}
       {items.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
           {items.map((item) => (
-            <div key={item.id} className="flex flex-col overflow-hidden" style={{ background: token.colorBgContainer, ...inkFrameStyle(token, token.borderRadiusLG) }}>
+            <div key={item.path} className="flex flex-col overflow-hidden" style={{ background: token.colorBgContainer, ...inkFrameStyle(token, token.borderRadiusLG) }}>
               <ShotPreview item={item} />
               <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-                <Typography.Text className="truncate" title={item.text?.trim() || item.name}>{item.text?.trim() || item.name}</Typography.Text>
+                <Flex gap={8} align="center">
+                  <Checkbox aria-label={t("zdx.label.screenshot.selectFile", { name: item.name })} checked={selected.includes(item.path)}
+                    onChange={event => setSelected(paths => event.target.checked ? [...paths, item.path] : paths.filter(path => path !== item.path))} />
+                  <Typography.Text className="min-w-0 truncate" title={item.text?.trim() || item.name}>{item.text?.trim() || item.name}</Typography.Text>
+                </Flex>
                 <div className="flex flex-col gap-0.5 text-xs" style={{ color: token.colorTextSecondary }}>
                   <span>{item.kind === "video" ? t("zdx.label.screenshot.cardRecord") : t("zdx.label.screenshot.cardCapture")}</span>
                   <span>{formatBytes(item.bytes, i18n.language)}</span>
@@ -128,15 +177,7 @@ export default function ShotLibrary({ initialItems }: { initialItems: ShotFile[]
                   {item.kind === "image" && <ShotAction label={t("zdx.label.screenshot.libraryOcr")} icon={<ScanOutlined />} loading={reading === item.id} disabled={reading !== null && reading !== item.id} onClick={() => void recognize(item.id)} />}
                   {item.kind === "image" && <ShotAction label={t("zdx.label.screenshot.pin")} icon={<PushpinOutlined />} onClick={() => void pin(item.id)} />}
                   <ShotAction label={t("zdx.label.screenshot.reveal")} icon={<FolderOpenOutlined />} onClick={() => void reveal(item.id)} />
-                  <Popconfirm
-                    title={t("zdx.label.screenshot.deleteShot")}
-                    okText={t("zdx.label.clipboard.confirm")}
-                    cancelText={t("zdx.label.clipboard.cancel")}
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => remove(item.id)}
-                  >
-                    <Button type="text" size="small" danger aria-label={t("zdx.label.screenshot.deleteShot")} icon={<DeleteOutlined />} />
-                  </Popconfirm>
+                  <ShotAction label={t("zdx.label.screenshot.removeHistory")} icon={<DeleteOutlined />} onClick={() => confirmRemoval([item])} />
                   </div>
                 </div>
               </div>

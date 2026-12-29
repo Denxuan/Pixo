@@ -1,15 +1,17 @@
 import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
-import { screenshotCancel, screenshotFinish, screenshotGetSettings, screenshotScrollCopy, screenshotScrollSave, screenshotScrollSetAuto, screenshotScrollStop, toScreenshotError } from "@/api/screenshot";
+import { screenshotCancel, screenshotFinish, screenshotGetSettings, screenshotScrollCopy, screenshotScrollRetry, screenshotScrollSave, screenshotScrollSetAuto, screenshotScrollSetSpeed, screenshotScrollStop, toScreenshotError } from "@/api/screenshot";
 import { PreviewViewport, ZoomButtons, usePreviewZoom } from "@/components/PreviewZoom";
 import { draggedOrigin } from "@/utils/screenshotGeometry";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
+import { clampScrollSpeed, isScrollReason, scrollCanRetry, type ScrollReason } from "@/utils/scrollHud";
 
 type ScrollResult = {
   preview: string;
   width: number;
   height: number;
+  reason: ScrollReason;
 };
 
 export default function ScreenshotScrollHud() {
@@ -19,10 +21,17 @@ export default function ScreenshotScrollHud() {
   const [result, setResult] = useState<ScrollResult | null>(null);
   const [notice, setNotice] = useState("");
   const [auto, setAuto] = useState(false);
+  const [driving, setDriving] = useState(false);
+  const [permission, setPermission] = useState(false);
+  const [pointerOut, setPointerOut] = useState(false);
+  const [matchLost, setMatchLost] = useState(false);
+  const [speed, setSpeed] = useState(2);
+  const [grown, setGrown] = useState(0);
   const [dragging, setDragging] = useState(false);
   const finished = useRef(false);
   const busy = useRef(false);
   const touchedAuto = useRef(false);
+  const session = useRef<number | null>(null);
   const generation = useRef(0);
   const zoom = usePreviewZoom();
 
@@ -31,45 +40,69 @@ export default function ScreenshotScrollHud() {
     let stopBegin: (() => void) | undefined;
     let stopProgress: (() => void) | undefined;
     let stopResult: (() => void) | undefined;
+    let stopStatus: (() => void) | undefined;
     const accept = (next: number) => {
       if (!Number.isFinite(next)) return false;
       if (generation.current === 0) generation.current = next;
       return next === generation.current;
     };
-    void listen<{ generation: number }>("screenshot://scroll-begin", (event) => {
+    void listen<{ sessionId: number; generation: number }>("screenshot://scroll-begin", (event) => {
       if (!alive || !Number.isFinite(event.payload.generation)) return;
       if (event.payload.generation < generation.current) return;
       generation.current = event.payload.generation;
+      session.current = event.payload.sessionId;
       finished.current = false;
       busy.current = false;
       zoom.reset();
       setResult(null);
       setPreview("");
       setHeight(0);
+      setGrown(0);
       setNotice("");
+      setDriving(false);
+      setPermission(false);
+      setPointerOut(false);
+      setMatchLost(false);
     }).then((unlisten) => {
       if (alive) stopBegin = unlisten;
       else unlisten();
     });
-    void listen<{ generation: number; height: number; preview?: string | null }>("screenshot://scroll", (event) => {
+    void listen<{ sessionId: number; generation: number; height: number; preview?: string | null }>("screenshot://scroll", (event) => {
       if (!alive || !accept(event.payload.generation) || finished.current) return;
-      setHeight(event.payload.height);
+      setHeight((current) => {
+        setGrown(Math.max(0, event.payload.height - current));
+        return event.payload.height;
+      });
       if (event.payload.preview) setPreview(`data:image/png;base64,${event.payload.preview}`);
     }).then((unlisten) => {
       if (alive) stopProgress = unlisten;
       else unlisten();
     });
-    void listen<{ generation: number; preview?: string | null; width: number; height: number }>("screenshot://scroll-result", (event) => {
+    void listen<{ sessionId: number; generation: number; preview?: string | null; width: number; height: number; reason?: string }>("screenshot://scroll-result", (event) => {
       if (!alive || !accept(event.payload.generation)) return;
+      session.current = event.payload.sessionId;
       finished.current = true;
       zoom.reset();
       setResult({
         preview: event.payload.preview ? `data:image/png;base64,${event.payload.preview}` : "",
         width: event.payload.width,
         height: event.payload.height,
+        reason: isScrollReason(event.payload.reason) ? event.payload.reason : "normal",
       });
     }).then((unlisten) => {
       if (alive) stopResult = unlisten;
+      else unlisten();
+    });
+    void listen<{ sessionId: number; generation: number; auto: boolean; driving: boolean; permission: boolean; pointerOut: boolean; matchLost: boolean; speed: number }>("screenshot://scroll-status", (event) => {
+      if (!alive || !accept(event.payload.generation) || finished.current) return;
+      setAuto(Boolean(event.payload.auto));
+      setDriving(Boolean(event.payload.driving));
+      setPermission(Boolean(event.payload.permission));
+      setPointerOut(Boolean(event.payload.pointerOut));
+      setMatchLost(Boolean(event.payload.matchLost));
+      setSpeed(clampScrollSpeed(event.payload.speed));
+    }).then((unlisten) => {
+      if (alive) stopStatus = unlisten;
       else unlisten();
     });
     void screenshotGetSettings().then((settings) => {
@@ -80,6 +113,7 @@ export default function ScreenshotScrollHud() {
       stopBegin?.();
       stopProgress?.();
       stopResult?.();
+      stopStatus?.();
     };
   }, []);
 
@@ -96,27 +130,65 @@ export default function ScreenshotScrollHud() {
   }
 
   async function copyResult() {
-    if (busy.current) return;
+    const id = session.current;
+    if (busy.current || id == null) return;
     busy.current = true;
     try {
-      const copied = await screenshotScrollCopy();
+      const copied = await screenshotScrollCopy(id);
+      if (session.current !== id) return;
       if (copied.history === "skipped_too_large") {
         setNotice(t("zdx.text.screenshot.copiedNoHistory"));
-        window.setTimeout(() => void screenshotFinish().catch(() => undefined), 1200);
-        return;
+        await new Promise(resolve => window.setTimeout(resolve, 1200));
+        if (session.current !== id) return;
       }
-      await screenshotFinish();
+      await screenshotFinish(id);
     } catch (caught) {
+      if (session.current !== id) return;
       busy.current = false;
       setNotice(screenshotErrorText(t, toScreenshotError(caught)));
     }
   }
 
   async function downloadResult() {
-    if (busy.current) return;
+    const id = session.current;
+    if (busy.current || id == null) return;
+    busy.current = true;
     try {
-      const saved = await screenshotScrollSave();
+      const saved = await screenshotScrollSave(id);
+      if (session.current !== id) return;
       setNotice(t("zdx.text.screenshot.saved", { path: saved.path }));
+    } catch (caught) {
+      if (session.current === id) setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+    } finally {
+      if (session.current === id) busy.current = false;
+    }
+  }
+
+  function cancelResult() {
+    if (session.current != null) void screenshotCancel(session.current).catch(caught => setNotice(screenshotErrorText(t, toScreenshotError(caught))));
+  }
+
+  async function retryResult() {
+    const id = session.current;
+    if (busy.current || id == null) return;
+    busy.current = true;
+    try {
+      finished.current = false;
+      setResult(null);
+      await screenshotScrollRetry(id);
+    } catch (caught) {
+      if (session.current !== id) return;
+      setNotice(screenshotErrorText(t, toScreenshotError(caught)));
+    } finally {
+      if (session.current === id) busy.current = false;
+    }
+  }
+
+  async function changeSpeed(next: number) {
+    const value = clampScrollSpeed(next);
+    setSpeed(value);
+    try {
+      await screenshotScrollSetSpeed(value);
     } catch (caught) {
       setNotice(screenshotErrorText(t, toScreenshotError(caught)));
     }
@@ -199,7 +271,7 @@ export default function ScreenshotScrollHud() {
           if (zoom.onKeyDown(event)) return;
           if (event.key === "Escape") {
             event.preventDefault();
-            void screenshotCancel();
+            cancelResult();
             return;
           }
           if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
@@ -224,13 +296,18 @@ export default function ScreenshotScrollHud() {
             <IconButton label={t("zdx.label.screenshot.copy")} autoFocus onClick={() => void copyResult()}>
               <ScrollGlyph name="copy" />
             </IconButton>
-            <IconButton label={t("zdx.label.screenshot.cancel")} onClick={() => void screenshotCancel()}>
+            {scrollCanRetry(result.reason) ? (
+              <IconButton label={t("zdx.label.screenshot.scrollRetry")} onClick={() => void retryResult()}>
+                <ScrollGlyph name="retry" />
+              </IconButton>
+            ) : null}
+            <IconButton label={t("zdx.label.screenshot.cancel")} onClick={() => cancelResult()}>
               <ScrollGlyph name="close" />
             </IconButton>
           </div>
           {notice ? <p className="absolute right-2 bottom-2 left-2 rounded bg-[#1c1c1c]/90 px-2 py-1 text-center text-sm">{notice}</p> : null}
         </div>
-        <p className="flex h-10 shrink-0 items-center justify-center px-3 text-sm">{t("zdx.text.screenshot.size", { width: result.width, height: result.height })}</p>
+        <p className="flex h-10 shrink-0 items-center justify-center px-3 text-sm">{t(`zdx.text.screenshot.scrollEnd.${result.reason}`)} · {t("zdx.text.screenshot.size", { width: result.width, height: result.height })}</p>
       </div>
     );
   }
@@ -264,8 +341,8 @@ export default function ScreenshotScrollHud() {
           </IconButton>
         </div>
       </div>
-      <p className="shrink-0 px-3 pt-2 text-sm">{auto ? t("zdx.text.screenshot.scrollAutoOn") : t("zdx.text.screenshot.scrollManual")}</p>
-      <p className="shrink-0 truncate px-3 py-2 text-sm">{t("zdx.text.screenshot.scrollProgress", { height })}</p>
+      <p className="shrink-0 px-3 pt-2 text-sm">{scrollHint()}</p>
+      <p className="shrink-0 truncate px-3 py-2 text-sm">{t("zdx.text.screenshot.scrollProgressGrow", { height, grown })}</p>
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/10 px-3 py-2">
         <span className="min-w-0 truncate text-sm">{t("zdx.label.screenshot.scrollAuto")}</span>
         <button
@@ -279,9 +356,35 @@ export default function ScreenshotScrollHud() {
           <span className={auto ? "absolute top-0.5 left-4 h-4 w-4 rounded-full bg-white" : "absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white"} />
         </button>
       </div>
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2">
+        <span className="min-w-0 truncate text-sm">{t("zdx.label.screenshot.scrollSpeed")}</span>
+        <div className="flex gap-1">
+          {[1, 2, 3].map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={t("zdx.label.screenshot.scrollSpeedValue", { speed: value })}
+              aria-pressed={speed === value}
+              className={speed === value ? "h-7 rounded-md border-0 bg-[#3B82F6] px-2 text-xs text-white" : "h-7 rounded-md border-0 bg-white/15 px-2 text-xs text-white"}
+              onClick={() => void changeSpeed(value)}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
+      </div>
       {notice ? <p className="shrink-0 px-3 pb-2 text-center text-sm">{notice}</p> : null}
     </div>
   );
+
+  function scrollHint() {
+    if (permission) return t("zdx.text.screenshot.scrollNeedsAccess");
+    if (matchLost) return t("zdx.text.screenshot.scrollMatchLost");
+    if (pointerOut) return t("zdx.text.screenshot.scrollPointerOut");
+    if (driving) return t("zdx.text.screenshot.scrollAutoOn");
+    if (auto) return t("zdx.text.screenshot.scrollAutoWait");
+    return t("zdx.text.screenshot.scrollManual");
+  }
 }
 
 function IconButton({
@@ -312,13 +415,14 @@ function IconButton({
   );
 }
 
-function ScrollGlyph({ name }: { name: "check" | "close" | "copy" | "download" }) {
+function ScrollGlyph({ name }: { name: "check" | "close" | "copy" | "download" | "retry" }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
       {name === "download" && <path d="M12 4 v10 M8 10 l4 4 4-4 M5 19 h14" />}
       {name === "copy" && <path d="M8 8 h10 v12 H8 z M6 16 H5 V4 h10 v2" />}
       {name === "close" && <path d="M7 7 l10 10 M17 7 L7 17" />}
       {name === "check" && <path d="M5 12 l5 5 L19 7" />}
+      {name === "retry" && <path d="M4 12 a8 8 0 1 0 2.3-5.6 M4 5 v5 h5" />}
     </svg>
   );
 }

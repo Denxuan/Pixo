@@ -38,6 +38,11 @@ const PANES: Record<ToolId, () => ReactNode> = {
   json: JsonDiffTool,
 };
 
+function GroupIcon({id}: {id: ToolId}) {
+  const Icon = TOOLS.find(entry => entry.id === id)?.icon;
+  return Icon ? <Icon /> : null;
+}
+
 export default function DevtoolsPage() {
   const { t } = useTranslation();
   const location = useLocation();
@@ -102,15 +107,15 @@ export default function DevtoolsPage() {
   return (
     <Page fill padded={false} title={title} description={description} extra={extra}>
       {error && status ? <Alert type="error" showIcon message={error} /> : null}
-      <WorkspaceMenu label={t("zdx.label.devtools.switch")} items={!status?.enabled ? [] : [
+      <WorkspaceMenu storageKey="devtools" toggleLabel={t("zdx.label.devtools.toggleSidebar")} label={t("zdx.label.devtools.switch")} items={!status?.enabled ? [] : [
         {
-          id:"home", label:t("zdx.label.devtools.back"), icon:tool ? <ArrowLeftOutlined /> : undefined,
+          id:"all", label:t("zdx.label.devtools.back"), icon:tool ? <ArrowLeftOutlined /> : undefined,
           selected:!tool && category === "all", select:() => {setTool(null); setCategory("all");}
         },
         ...(tool ? TOOLS.map(entry => ({
           id:entry.id, label:t(entry.labelKey), icon:<entry.icon />, selected:tool === entry.id, select:() => setTool(entry.id)
         })) : toolGroups.map(group => ({
-          id:group.id, label:t("zdx.label.devtools.groups."+group.id), count:group.tools.length,
+          id:group.id, icon:<GroupIcon id={group.tools[0]} />, label:t("zdx.label.devtools.groups."+group.id), count:group.tools.length,
           selected:category === group.id, select:() => setCategory(group.id)
         })))
       ]}>

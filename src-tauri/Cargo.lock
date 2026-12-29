@@ -3444,6 +3444,7 @@ dependencies = [
  "gif",
  "hmac",
  "image",
+ "libc",
  "libloading 0.8.9",
  "objc2",
  "objc2-app-kit",

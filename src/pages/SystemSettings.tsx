@@ -277,6 +277,16 @@ export default function SystemSettingsPage() {
   const named = location.pathname.match(/^\/settings\/([a-z0-9-]+)$/);
   const pluginRedirect = named && !["data", "clipboard", "screenshot", "plugins"].includes(named[1]) ? `/${named[1]}` : undefined;
   const redirect = toolPath[location.pathname] ?? pluginRedirect;
+  const [filter, setFilter] = useState("");
+  const matches = (...keys: string[]) => keys.some(key =>
+    t(key).toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
+  const visibleGroups = {
+    appearance: matches("zdx.label.system.appearance", "zdx.label.theme.title", "zdx.label.language.title"),
+    startup: matches("zdx.label.system.startup", "zdx.label.system.autostart", "zdx.label.system.background", "zdx.label.system.trayIcon"),
+    session: matches("zdx.label.system.session", "zdx.label.system.clipboardFeature", "zdx.label.system.screenshotFeature"),
+    about: matches("zdx.label.system.about", "zdx.label.system.version", "zdx.label.system.checkUpdate"),
+    diagnostics: matches("zdx.label.system.diagnostics"),
+  };
   const section = location.pathname === "/settings/data" ? "data" : "general";
   const heading = section === "data"
     ? { title: t("zdx.label.system.data"), description: t("zdx.text.system.sectionData") }
@@ -311,17 +321,24 @@ export default function SystemSettingsPage() {
 
   return (
     <Page title={heading.title} description={heading.description}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
       <Segmented
         aria-label={t("zdx.label.nav.settings")}
         value={section}
         onChange={(value) => navigate(value === "data" ? "/settings/data" : "/settings")}
         options={sections.map((item) => ({ value: item.key, label: item.label }))}
       />
+      {section === "general" && <Input allowClear style={{width:240}} value={filter}
+        placeholder={t("zdx.label.system.filterSettings")} aria-label={t("zdx.label.system.filterSettings")}
+        onChange={event => setFilter(event.target.value)} />}
+      </div>
       {section === "general" && (
-        <Flex vertical gap={24}>
+        <Flex vertical gap={16}>
           {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
           {error && <Alert type="error" showIcon message={t("zdx.text.system.error")} />}
-          <AppearanceSettings />
+          {!Object.values(visibleGroups).some(Boolean) && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.system.noSettings")} />}
+          <div hidden={!visibleGroups.appearance}><AppearanceSettings /></div>
+          <div hidden={!visibleGroups.startup}>
           <SettingGroup title={t("zdx.label.system.startup")}>
             <SettingRow label={t("zdx.label.system.autostart")} description={t("zdx.text.system.autostart")}>
               <Switch aria-label={t("zdx.label.system.autostart")} checked={autostart} disabled={!desktop || loading || busy} onChange={(enabled) => void update("autostart", enabled)} />
@@ -331,11 +348,14 @@ export default function SystemSettingsPage() {
             </SettingRow>
             <TrayIconPicker />
           </SettingGroup>
-          <SessionCapabilities desktop={desktop} />
+          </div>
+          <div hidden={!visibleGroups.session}><SessionCapabilities desktop={desktop} /></div>
+          <div hidden={!visibleGroups.about}>
           <SettingGroup title={t("zdx.label.system.about")}>
             <VersionCheck desktop={desktop} />
           </SettingGroup>
-          <Diagnostics desktop={desktop} />
+          </div>
+          <div hidden={!visibleGroups.diagnostics}><Diagnostics desktop={desktop} /></div>
         </Flex>
       )}
       {section === "data" && <DataSettingsPage />}

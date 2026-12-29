@@ -36,22 +36,10 @@ function matchesSelector(target: unknown, selector: string): boolean {
   return typeof query === "function" && Boolean(query.call(target, selector));
 }
 
-export type ArrowDelivery = { source: "dom" | "native" | null; at: number };
-
-const ARROW_PAIR_MS = 80;
-
-/// One key press can arrive twice: once from the page, and once from the
-/// keyboard tap. The second delivery is the same press and must not move again.
-/// A missing pair must not swallow the next press.
-export function takeArrowMove(source: "dom" | "native", pending: ArrowDelivery, now: number): boolean {
-  if (pending.source && pending.source !== source && now - pending.at <= ARROW_PAIR_MS) {
-    pending.source = null;
-    pending.at = 0;
-    return false;
-  }
-  pending.source = source;
-  pending.at = now;
-  return true;
+// macOS also sends the key to the webview for text input. First-render work
+// can delay that echo arbitrarily, so choose one source for the whole session.
+export function takeArrowMove(source: "dom" | "native", nativeCapture: boolean): boolean {
+  return source === (nativeCapture ? "native" : "dom");
 }
 
 /// Up and down move the clipboard list. An open menu, an IME composition, or the
