@@ -8,7 +8,7 @@
         "updates": "Updates",
         "project": "Project",
         "doctor": "Diagnostics",
-        "settings": "Connection",
+        "settings": "Settings",
         "link": "Connect a local SDK",
         "select": "Choose SDK executable",
         "reset": "Detect automatically",
@@ -46,12 +46,40 @@
         "unset": "Not set",
         "ltsOnly": "LTS only",
         "hideInstalled": "Hide installed",
-        "unknown": "Branch unavailable · unable to check"
+        "unknown": "Branch unavailable · unable to check",
+        "storage": "Storage",
+        "scan": "Scan storage",
+        "clean": "Remove selected · {{size}}",
+        "protected": "Protected",
+        "pin": "Pin current project",
+        "forget": "Unpin",
+        "folders": "Projects ({{total}})",
+        "fill": "Install missing ({{total}})",
+        "review": "Review changes",
+        "download": "Download progress",
+        "cancelDownload": "Cancel download",
+        "cancelling": "Cancelling…",
+        "schedule": "Scheduled checks and desktop alerts",
+        "off": "Off",
+        "every": "Every {{hours}} h",
+        "migration": "Environment transfer",
+        "export": "Export to folder",
+        "import": "Import environment",
+        "restoreDefaults": "Also restore the listed global defaults",
+        "mirrors": "Download mirrors",
+        "configure": "Configure mirrors",
+        "mirrorURL": "HTTPS mirror URL",
+        "official": "Remove mirror",
+        "saveMirror": "Save mirror settings",
+        "weekly": "Weekly",
+        "daily": "Daily",
+        "switchProject": "Switch and manage projects"
       }
     },
     "placeholder": {
       "sdk": {
-        "search": "Search version or distribution"
+        "search": "Search version or distribution",
+        "mirror": "Enter an HTTPS download prefix"
       }
     },
     "text": {
@@ -78,7 +106,7 @@
         "errors": {
           "operation": "SDK could not complete this operation. Check the version, connectivity and installed tools.",
           "expired": "The plan changed or expired. Select the action again.",
-          "invalid": "Select a valid SDK executable and version.",
+          "invalid": "Check the executable, version or configuration file format.",
           "protocol": "Incompatible service. Choose an SDK executable with MCP support.",
           "launch": "Cannot start SDK. Check executable permissions.",
           "download": "Download failed. Check connectivity and retry.",
@@ -94,9 +122,13 @@
           "unsupported": "This SDK or platform does not support this operation.",
           "dialog": "Could not open the system picker.",
           "project_file": "Check that the file is readable, is not a symbolic link and is at most 1 MB.",
-          "stale": "Project settings changed. Reopen the folder and try again.",
+          "stale": "Data has changed. Refresh and try again.",
           "saved_refresh": "Saved, but the result could not be read. Reopen the folder to verify.",
-          "uninstalled": "This version is no longer installed. Reopen the folder to check installed versions."
+          "uninstalled": "This version is no longer installed. Reopen the folder to check installed versions.",
+          "mirror": "Use an HTTPS mirror without credentials or query parameters.",
+          "duplicate": "This folder already contains pixo-sdk.json. Choose a different folder.",
+          "cancelled": "Download cancelled. Completed installs were kept.",
+          "manifest_limit": "An environment file can contain up to 200 versions."
         },
         "shared": "Effective versions include inherited settings. Edit shared pins on the right. Local pins take precedence.",
         "local": "Local pins override shared pins in this folder. Add .sdk-version.local to .gitignore to keep it private.",
@@ -105,7 +137,29 @@
         "override": "The local override will keep {{version}} active. Edit the local file to switch versions.",
         "locked": "This removes the checksum for the previous version of this tool.",
         "saved": "Project settings saved. Reload the environment in open terminals if needed.",
-        "results": "{{total}} versions"
+        "results": "{{total}} versions",
+        "storage": "Scan files managed by SDK. Defaults, external installations and versions pinned in the open project are protected.",
+        "scanHint": "Scan to sort by size, then select unused versions.",
+        "used": "Measured {{size}}",
+        "cleanupRisk": "Selected versions will be permanently removed. Check their paths and dependencies in other projects.",
+        "complete": "All requested versions are already installed.",
+        "batchHint": "Actions run in order. Only explicit default changes affect global defaults. Project files stay unchanged.",
+        "stage": "{{index}} of {{total}} · {{tool}} {{version}}",
+        "interrupted": "Completed {{completed}} of {{total}}. Stopped at {{tool}}. Completed actions are retained.",
+        "detected": "Detected",
+        "speed": "{{rate}}/s",
+        "monitorError": "Progress unavailable. Wait for SDK to report the result.",
+        "schedule": "Check upstream versions while Pixo runs and the plugin is enabled. Allow notifications for alerts. No automatic installations.",
+        "foundUpdates": "Available updates · {{total}}",
+        "partial": "Some branches could not be checked. Check manually.",
+        "notifyError": "Updates found. Desktop notification failed. Check system permissions.",
+        "checkFailed": "Last check failed. Try a manual check.",
+        "migration": "Save tools, versions and defaults in pixo-sdk.json. Excludes environment variables, mirrors and paths.",
+        "importHint": "Installed versions are skipped. External tools are downloaded via SDK. Global defaults stay unchanged unless selected.",
+        "mirrors": "Only download URLs change. Version lists still come from official sources. Settings are shared with the CLI.",
+        "hidden": "The existing custom address is hidden. Saving will replace it.",
+        "trust": "Use trusted mirrors only. Some tools also fetch checksums from the mirror.",
+        "folders": "Pinned paths stay on this device. Unpinning never deletes project files."
       }
     }
   }

@@ -80,7 +80,7 @@ version = "1.0.0"
 
 [[package]]
 name = "pixo-sdk"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "pixo-plugin-abi",
  "serde_json",

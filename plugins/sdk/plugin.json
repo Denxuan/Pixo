@@ -9,7 +9,7 @@
     "zh-CN": "管理 Java、Node.js、Go、Rust 等开发环境与项目版本",
     "en": "Manage Java, Node.js, Go, Rust and project toolchains"
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "order": 70,
   "engines": {
     "pixo": "^1.0.0"
@@ -36,7 +36,9 @@
     "sdk",
     "curl",
     "tar",
-    "rustup"
+    "rustup",
+    "osascript",
+    "notify-send"
   ],
   "contributes": {
     "views": [
@@ -111,6 +113,54 @@
       {
         "command": "sdk.apply",
         "title": "Apply"
+      },
+      {
+        "command": "sdk.progress",
+        "title": "Progress"
+      },
+      {
+        "command": "sdk.cancel",
+        "title": "Cancel"
+      },
+      {
+        "command": "sdk.folders",
+        "title": "Folders"
+      },
+      {
+        "command": "sdk.pin",
+        "title": "Pin"
+      },
+      {
+        "command": "sdk.reopen",
+        "title": "Reopen"
+      },
+      {
+        "command": "sdk.forget",
+        "title": "Forget"
+      },
+      {
+        "command": "sdk.mirrors",
+        "title": "Mirrors"
+      },
+      {
+        "command": "sdk.mirror",
+        "title": "Mirror"
+      },
+      {
+        "command": "sdk.disk",
+        "title": "Disk"
+      },
+      {
+        "command": "sdk.export",
+        "title": "Export"
+      },
+      {
+        "command": "sdk.import",
+        "title": "Import"
+      },
+      {
+        "command": "sdk.notify",
+        "title": "Notify"
       }
     ],
     "events": [

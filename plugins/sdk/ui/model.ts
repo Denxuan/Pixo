@@ -78,7 +78,12 @@ export function codes(e: unknown): string {
 
 export type Scope = "shared" | "local";
 type VersionFile = { versions: Project["versions"]; locked: Tool[] };
-export type Workspace = Project & Record<Scope, VersionFile> & { revision: number; directory: string };
+export type Workspace = Project &
+  Record<Scope, VersionFile> & {
+    revision: number;
+    directory: string;
+    detected?: Partial<Record<Tool, { version: string; source: string }>>;
+  };
 export function projectChoices(project: Workspace, scope: Scope, installed: Release[]) {
   const active = projectRows(project, installed);
   return ids

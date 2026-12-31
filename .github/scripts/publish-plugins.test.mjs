@@ -204,13 +204,13 @@ test("plugin publish deletes only archives that are on the plugins release", () 
   const fixtureDir = mkdtempSync(join(tmpdir(), "pixo-fixture-"));
   const fixture = join(fixtureDir, "plugins.json");
   writeFileSync(fixture, JSON.stringify(previous));
-  const setup = prepare({ mode: "plugins-present", fixture, assets: ["notes-macos-arm64.tar.gz"] });
+  const setup = prepare({ mode: "plugins-present", fixture, assets: ["notes-macos-arm64.tar.gz", "orphan-macos-arm64.tar.gz"] });
   try {
     sshArchives(join(setup.cwd, "plugin-assets"), "kept");
     const published = spawnSync("bash", [publishScript], { cwd: setup.cwd, encoding: "utf8", env: setup.env });
     assert.equal(published.status, 0, published.stderr);
     const deleted = calls(setup.cwd).filter((args) => args[1] === "delete-asset").map((args) => args[3]);
-    assert.deepEqual(deleted, ["notes-macos-arm64.tar.gz"]);
+    assert.deepEqual(deleted, ["orphan-macos-arm64.tar.gz"]);
   } finally {
     rmSync(setup.cwd, { recursive: true, force: true });
     rmSync(fixtureDir, { recursive: true, force: true });

@@ -1,3 +1,8 @@
+import ProjectSwitcher from "@plugins/sdk/ui/ProjectSwitcher";
+import Transfer from "@plugins/sdk/ui/Transfer";
+import Preferences from "@plugins/sdk/ui/Preferences";
+import StoragePanel from "@plugins/sdk/ui/StoragePanel";
+import { missing, reviewSteps, restore, applyStep, type Step, type Review } from "@plugins/sdk/ui/workflows";
 import ProjectEditor from "@plugins/sdk/ui/ProjectEditor";
 import ToolBadge from "@plugins/sdk/ui/ToolBadge";
 import Page from "@/components/Page";
@@ -30,6 +35,12 @@ export default function Manager({ call }: { call: Caller }) {
   const [remote, setRemote] = useState<Release[]>();
   const [updates, setUpdates] = useState<Update[]>();
   const [project, setProject] = useState<Workspace>();
+  const [folders, setFolders] = useState<string[]>([]);
+  const [batch, setBatch] = useState<Review[]>([]);
+  const [migration, importRows] = useState<Release[]>();
+  const [defaults, includeDefaults] = useState(false);
+  const [stage, setStage] = useState("");
+  const [diskRevision, invalidateDisk] = useState(0);
   const [checks, setChecks] = useState<Check[]>();
   const [query, setQuery] = useState("");
   const [ltsOnly, setLtsOnly] = useState(false);
@@ -44,11 +55,52 @@ export default function Manager({ call }: { call: Caller }) {
   const [notice, setNotice] = useState("");
   const [limit, setLimit] = useState(40);
   const supports = (op: string) => connection?.tools?.includes("sdk_" + op);
+  const tasks = project ? missing(project, installed) : [];
+  function review(steps: Step[], exact = false) {
+    void run("plan", async () => {
+      const plans = await reviewSteps(call, steps, installed, exact);
+      if (!plans.length) setNotice(text("complete"));
+      setBatch(plans);
+    });
+  }
+  function executeBatch() {
+    void run("batch", async () => {
+      setBatch([]);
+      let completed = 0;
+      try {
+        for (const item of batch) {
+          setStage(
+            t("zdx.text.sdk.stage", {
+              index: completed + 1,
+              total: batch.length,
+              tool: tools[item.plan.tool],
+              version: item.plan.version,
+            }),
+          );
+          await applyStep(call, item);
+          completed++;
+        }
+        setNotice(text("done"));
+      } catch (e) {
+        setStage(
+          t("zdx.text.sdk.interrupted", { total: batch.length, completed, tool: tools[batch[completed].plan.tool] }),
+        );
+        throw e;
+      } finally {
+        if (completed === batch.length) setStage("");
+        invalidateDisk((n) => n + 1);
+        setUpdates(undefined);
+        setChecks(undefined);
+        await refresh();
+      }
+    });
+  }
   async function run(key: string, operation: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
     setBusy(key);
     setError("");
+    setStage("");
     setNotice("");
     if (key !== "plan") setJustInstalled(undefined);
     try {
@@ -73,7 +125,10 @@ export default function Manager({ call }: { call: Caller }) {
       setUpdates(undefined);
       setChecks(undefined);
       setProject(undefined);
-      if (info.connected) await refresh();
+      if (info.connected) {
+        await refresh();
+        setFolders(await call<string[]>("sdk.folders"));
+      }
     });
   }
   useEffect(() => {
@@ -132,7 +187,7 @@ export default function Manager({ call }: { call: Caller }) {
   const busyBar = busy && (
     <div role="status" className="flex items-center gap-2 text-sm" style={muted}>
       <Spin size="small" />
-      {text(busy === "apply" ? "applying" : busy === "bootstrap" ? "downloading" : "loading")}
+      {text(busy === "apply" || busy === "batch" ? "applying" : busy === "bootstrap" ? "downloading" : "loading")}
     </div>
   );
   const choose = (
@@ -176,6 +231,8 @@ export default function Manager({ call }: { call: Caller }) {
             {busyBar}
           </>
         )}
+        {stage && <Typography.Text>{stage}</Typography.Text>}
+        {(busy === "apply" || busy === "batch") && <Transfer call={call} />}
         {notice && <Alert showIcon type="success" title={notice} />}
         {!connection?.connected ? (
           <div style={frame} className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
@@ -199,9 +256,9 @@ export default function Manager({ call }: { call: Caller }) {
               <Segmented
                 block
                 size="large"
-                className="min-w-[480px]"
+                className="min-w-[570px]"
                 disabled={!!busy}
-                options={["versions", "updates", "project", "doctor", "settings"].map((value) => ({
+                options={["versions", "project", "updates", "storage", "doctor", "settings"].map((value) => ({
                   value,
                   label: label(value),
                 }))}
@@ -382,36 +439,76 @@ export default function Manager({ call }: { call: Caller }) {
                     ))}
                   </>
                 )}
-                {tab === "project" && (
-                  <ProjectEditor
-                    key={project?.directory}
+                {tab === "storage" && (
+                  <StoragePanel
+                    key={diskRevision}
+                    call={call}
+                    run={run}
+                    busy={!!busy}
                     project={project}
-                    installed={installed}
-                    busy={!!busy || !supports("project_versions")}
-                    install={supports("available_versions") ? available : undefined}
-                    choose={() =>
-                      void run("project", async () => {
-                        const result = await call<Workspace | null>("sdk.project");
-                        if (result) {
-                          setProject(result);
-                          await refresh();
-                        }
-                      })
-                    }
-                    save={(scope, tool, version) =>
-                      void run("save", async () => {
-                        const result = await call<Workspace>("sdk.save_project", {
-                          revision: project?.revision,
-                          scope,
-                          tool,
-                          version,
-                          confirm: true,
-                        });
-                        setProject(result);
-                        setNotice(text("saved"));
-                      })
-                    }
+                    review={review}
                   />
+                )}
+                {tab === "project" && (
+                  <>
+                    {(project || folders.length > 0) && (
+                      <Flex wrap align="center" gap={8}>
+                        <ProjectSwitcher
+                          folders={folders}
+                          project={project}
+                          call={call}
+                          run={run}
+                          busy={!!busy}
+                          onChange={setFolders}
+                          open={async (value) => {
+                            setProject(value);
+                            await refresh();
+                          }}
+                        />
+                        {project && (
+                          <>
+                            <Button
+                              className="ml-auto"
+                              type="primary"
+                              disabled={!!busy || !tasks.length || !supports("install")}
+                              onClick={() => review(tasks)}
+                            >
+                              {t("zdx.label.sdk.fill", { total: tasks.length })}
+                            </Button>
+                          </>
+                        )}
+                      </Flex>
+                    )}
+                    <ProjectEditor
+                      key={project?.directory}
+                      project={project}
+                      installed={installed}
+                      busy={!!busy || !supports("project_versions")}
+                      install={supports("available_versions") ? available : undefined}
+                      choose={() =>
+                        void run("project", async () => {
+                          const result = await call<Workspace | null>("sdk.project");
+                          if (result) {
+                            setProject(result);
+                            await refresh();
+                          }
+                        })
+                      }
+                      save={(scope, tool, version) =>
+                        void run("save", async () => {
+                          const result = await call<Workspace>("sdk.save_project", {
+                            revision: project?.revision,
+                            scope,
+                            tool,
+                            version,
+                            confirm: true,
+                          });
+                          setProject(result);
+                          setNotice(text("saved"));
+                        })
+                      }
+                    />
+                  </>
                 )}
                 {tab === "doctor" && (
                   <>
@@ -457,6 +554,15 @@ export default function Manager({ call }: { call: Caller }) {
                       {choose}
                       {reset}
                     </Flex>
+                    <Preferences
+                      call={call}
+                      run={run}
+                      busy={!!busy}
+                      restore={(data) => {
+                        includeDefaults(false);
+                        importRows(data);
+                      }}
+                    />
                   </>
                 )}
               </div>
@@ -464,6 +570,66 @@ export default function Manager({ call }: { call: Caller }) {
           </>
         )}
       </div>
+      <Modal
+        open={!!migration}
+        title={label("import")}
+        okText={label("review")}
+        cancelText={label("cancel")}
+        onCancel={() => importRows(undefined)}
+        onOk={() => {
+          if (migration) review(restore(migration, installed, defaults), true);
+          importRows(undefined);
+        }}
+      >
+        <Flex vertical gap={10}>
+          <Typography.Text type="secondary">{text("importHint")}</Typography.Text>
+          <div className="max-h-64 overflow-auto">
+            {migration?.map((r, i) => (
+              <Flex key={i} gap={8} align="center" className="py-1">
+                <ToolBadge tool={r.tool} />
+                {tools[r.tool]} · {r.version}
+                {r.current && <Tag>{label("default")}</Tag>}
+              </Flex>
+            ))}
+          </div>
+          <Checkbox checked={defaults} onChange={(e) => includeDefaults(e.target.checked)}>
+            {label("restoreDefaults")}
+          </Checkbox>
+        </Flex>
+      </Modal>
+      <Modal
+        open={batch.length > 0}
+        title={label("review")}
+        onCancel={() => setBatch([])}
+        okText={label("confirm")}
+        cancelText={label("cancel")}
+        okButtonProps={{ danger: batch.some((i) => i.request.cleanup) }}
+        onOk={executeBatch}
+      >
+        <Flex vertical gap={12}>
+          <Alert
+            showIcon
+            type={batch.some((i) => i.request.cleanup) ? "warning" : "info"}
+            title={text(batch.some((i) => i.request.cleanup) ? "cleanupRisk" : "batchHint")}
+          />
+          <div className="max-h-80 overflow-auto">
+            {batch.map(({ request, plan }, i) => (
+              <div key={i} className="py-2">
+                <Flex gap={8} align="center" wrap>
+                  <ToolBadge tool={plan.tool} />
+                  <strong>{tools[plan.tool]}</strong>
+                  <Tag>{label(request.action)}</Tag>
+                  {request.version !== plan.version && <span>{request.version} → </span>}
+                  {plan.version}
+                </Flex>
+                <Typography.Text type="secondary" className="break-all font-mono text-xs">
+                  {plan.path}
+                </Typography.Text>
+              </div>
+            ))}
+          </div>
+        </Flex>
+      </Modal>
       <Drawer
         open={remote !== undefined}
         title={t("zdx.label.sdk.available", { tool: tools[tool] })}

@@ -95,7 +95,16 @@ export default function ProjectEditor({
             <div className="min-w-36 flex-1">
               <strong>{tools[r.tool]}</strong>
               <div className="flex flex-wrap items-center gap-1 text-xs" style={muted}>
-                {r.effective ? t("zdx.text.sdk.effective", { version: r.effective.version }) : text("unpinned")}
+                {r.effective
+                  ? t("zdx.text.sdk.effective", { version: r.effective.version })
+                  : project.detected?.[r.tool]
+                    ? text("detected")
+                    : text("unpinned")}
+                {!r.effective && project.detected?.[r.tool] && (
+                  <Tag color="blue">
+                    {project.detected[r.tool]?.source} · {project.detected[r.tool]?.version}
+                  </Tag>
+                )}
                 {r.override && <Tag color="gold">{label("local")}</Tag>}
                 {r.effective && (
                   <span

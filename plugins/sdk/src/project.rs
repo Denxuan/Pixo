@@ -23,7 +23,7 @@ pub fn clear() {
     CURRENT.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
-fn read(path: &Path) -> Result<Option<String>> {
+pub(super) fn read(path: &Path) -> Result<Option<String>> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Ok(m) if m.is_file() && m.len() <= 1024 * 1024 => fs::read_to_string(path)
@@ -68,6 +68,7 @@ pub fn open(exe: &Path, dir: PathBuf) -> Result<Value> {
     if !data["versions"].is_object() {
         data["versions"] = json!({});
     }
+    data["detected"] = detect(&dir);
     let revision = NEXT.fetch_add(1, Ordering::Relaxed);
     data["revision"] = json!(revision);
     data["directory"] = json!(dir);
@@ -121,13 +122,24 @@ fn write(selection: &Selection, index: usize, name: &str, version: &str) -> Resu
     }
     let old = files[index].as_deref();
     let body = patch(old.unwrap_or_default(), name, version);
+    replace(&path, old, &body, || {
+        Ok(hashes(&snapshot(dir)?) == selection.hashes)
+    })
+}
+pub(super) fn replace(
+    path: &Path,
+    old: Option<&str>,
+    body: &str,
+    unchanged: impl FnOnce() -> Result<bool>,
+) -> Result<()> {
+    let dir = path.parent().ok_or("storage")?;
     if body.len() > 1024 * 1024 {
         return Err("project_file");
     }
     let tmp = dir.join(format!(
         ".sdk-version.{}.{}.tmp",
         std::process::id(),
-        selection.revision
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let mut opts = fs::OpenOptions::new();
     #[cfg(unix)]
@@ -143,7 +155,7 @@ fn write(selection: &Selection, index: usize, name: &str, version: &str) -> Resu
     let result = (|| {
         output.write_all(body.as_bytes()).map_err(|_| "storage")?;
         if old.is_some() {
-            let permissions = fs::metadata(&path).map_err(|_| "storage")?.permissions();
+            let permissions = fs::metadata(path).map_err(|_| "storage")?.permissions();
             if permissions.readonly() {
                 return Err("storage");
             }
@@ -151,13 +163,13 @@ fn write(selection: &Selection, index: usize, name: &str, version: &str) -> Resu
         }
         output.sync_all().map_err(|_| "storage")?;
         drop(output);
-        if hashes(&snapshot(dir)?) != selection.hashes {
+        if !unchanged()? || read(path)?.as_deref() != old {
             return Err("stale");
         }
         if old.is_some() {
-            fs::rename(&tmp, &path)
+            fs::rename(&tmp, path)
         } else {
-            fs::hard_link(&tmp, &path)
+            fs::hard_link(&tmp, path)
         }
         .map_err(|_| "storage")
     })();
@@ -166,7 +178,7 @@ fn write(selection: &Selection, index: usize, name: &str, version: &str) -> Resu
     }
     result
 }
-pub fn refresh(exe: &Path, p: &Value) -> Result<Value> {
+pub fn selected(p: &Value) -> Result<PathBuf> {
     let dir = CURRENT
         .lock()
         .map_err(|_| "failed")?
@@ -175,7 +187,7 @@ pub fn refresh(exe: &Path, p: &Value) -> Result<Value> {
         .ok_or("stale")?
         .dir
         .clone();
-    open(exe, dir)
+    Ok(dir)
 }
 pub fn save(exe: &Path, p: &Value) -> Result<Value> {
     let index = match p["scope"].as_str() {
@@ -241,4 +253,86 @@ mod tests {
         }
         fs::remove_dir_all(root).unwrap();
     }
+}
+
+fn hint(file: &str, body: &str) -> Option<String> {
+    let raw = if file == "go.mod" {
+        let mut go = None;
+        for line in body.lines() {
+            let mut parts = line.split_whitespace();
+            match parts.next() {
+                Some("toolchain") => {
+                    if let Some(v) = parts.next().and_then(|v| v.strip_prefix("go")) {
+                        go = Some(v);
+                        break;
+                    }
+                }
+                Some("go") => go = parts.next(),
+                _ => {}
+            }
+        }
+        go?
+    } else {
+        body.lines()
+            .map(|l| l.split('#').next().unwrap_or_default().trim())
+            .find(|l| !l.is_empty())?
+    };
+    if file == ".java-version" {
+        for (prefix, suffix) in [
+            ("temurin-", "tem"),
+            ("zulu-", "zulu"),
+            ("corretto-", "corretto"),
+            ("liberica-", "liberica"),
+        ] {
+            if let Some(version) = raw.strip_prefix(prefix) {
+                let normalized = format!("{version}-{suffix}");
+                if version.as_bytes().first()?.is_ascii_digit()
+                    && validate_version(&normalized, false).is_ok()
+                {
+                    return Some(normalized);
+                }
+                return None;
+            }
+        }
+    }
+    let v = match file {
+        ".nvmrc" if raw == "lts/*" => "lts",
+        ".nvmrc" => raw.strip_prefix('v').unwrap_or(raw),
+        _ => raw,
+    };
+    if v != "lts" && !v.as_bytes().first()?.is_ascii_digit() {
+        return None;
+    }
+    validate_version(v, false).ok()?;
+    Some(v.to_owned())
+}
+fn detect(dir: &Path) -> Value {
+    let mut data = json!({});
+    for (name, file) in [
+        ("nodejs", ".nvmrc"),
+        ("java", ".java-version"),
+        ("go", "go.mod"),
+    ] {
+        if let Ok(Some(body)) = read(&dir.join(file))
+            && let Some(version) = hint(file, &body)
+        {
+            data[name] = json!({"version":version,"source":file})
+        }
+    }
+    data
+}
+#[test]
+fn detect_only_versions() {
+    assert_eq!(
+        hint("go.mod", "module xyz\ngo 1.22\ntoolchain go1.23.1 // ok").unwrap(),
+        "1.23.1"
+    );
+    assert_eq!(hint(".nvmrc", " #test\nv22.1.2 #test").unwrap(), "22.1.2");
+    assert_eq!(hint(".nvmrc", "lts/*").unwrap(), "lts");
+    assert_eq!(hint(".java-version", "21.0.2-tem").unwrap(), "21.0.2-tem");
+    assert_eq!(hint(".nvmrc", "22; echo bad"), None);
+    assert_eq!(
+        hint(".java-version", "temurin-21.0.2").unwrap(),
+        "21.0.2-tem"
+    );
 }

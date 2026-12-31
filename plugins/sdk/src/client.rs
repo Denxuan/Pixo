@@ -19,7 +19,15 @@ pub fn command(path: &Path) -> Command {
 
 // One bounded stdio session per operation. No server survives plugin unload.
 pub fn call(path: &Path, tool: &str, args: Value) -> Result<Value> {
+    let tracking = args["confirm"] == true
+        && matches!(tool, "sdk_install" | "sdk_update")
+        && args["tool"] != "rust";
     let mut child = command(path)
+        .stderr(if tracking {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -34,7 +42,12 @@ pub fn call(path: &Path, tool: &str, args: Value) -> Result<Value> {
     } else {
         180
     };
+    let session = input.map(transfer::Session::start);
     std::thread::scope(|scope| {
+        if let Some(stderr) = child.stderr.take() {
+            scope.spawn(move || transfer::observe(stderr));
+        }
+        let input = session.as_ref();
         let (tx, rx) = mpsc::channel();
         scope.spawn(move || {
             let result = match (input, output) {
@@ -48,7 +61,11 @@ pub fn call(path: &Path, tool: &str, args: Value) -> Result<Value> {
             .unwrap_or(Err("timeout"));
         let _ = child.kill();
         let _ = child.wait();
-        result
+        if result.is_err() && session.as_ref().is_some_and(|s| s.cancelled()) {
+            Err("cancelled")
+        } else {
+            result
+        }
     })
 }
 fn receive(reader: &mut impl BufRead, id: u64) -> Result<Value> {

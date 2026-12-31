@@ -7,11 +7,15 @@ use std::{
     sync::Mutex,
 };
 mod client;
+mod environment;
 mod host;
 mod project;
 mod runtime;
+mod transfer;
 type Result<T> = std::result::Result<T, &'static str>;
 static OP: Mutex<()> = Mutex::new(());
+/// # Safety
+/// The host table must remain valid until the plugin stops.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pixo_plugin_start(table: *const HostFns) -> i32 {
     if table.is_null() {
@@ -26,6 +30,8 @@ pub unsafe extern "C" fn pixo_plugin_start(table: *const HostFns) -> i32 {
     0
 }
 
+/// # Safety
+/// The host must provide valid NUL-terminated inputs and a writable output pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pixo_plugin_call(
     command: *const c_char,
@@ -56,6 +62,8 @@ pub unsafe extern "C" fn pixo_plugin_call(
     code
 }
 
+/// # Safety
+/// Pass only null or a still-owned pointer returned by pixo_plugin_call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pixo_plugin_free(ptr: *mut c_char) {
     if !ptr.is_null() {
@@ -63,6 +71,8 @@ pub unsafe extern "C" fn pixo_plugin_free(ptr: *mut c_char) {
     }
 }
 
+/// # Safety
+/// The host must finish all calls before unloading the plugin.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pixo_plugin_stop() {
     host::set_host(std::ptr::null());
@@ -128,6 +138,12 @@ fn change(p: &Value, confirm: bool) -> Result<(&'static str, Value)> {
 }
 fn preview(path: &Path, p: &Value) -> Result<Value> {
     let (name, args) = change(p, false)?;
+    if p["cleanup"] == true {
+        if name != "sdk_uninstall" {
+            return Err("invalid");
+        }
+        environment::guard_cleanup(path, p)?;
+    }
     let data = client::call(path, name, args)?;
     let plan = if name == "sdk_update" {
         &data["items"][0]
@@ -146,6 +162,9 @@ fn dispatch(command: &str, p: &Value) -> Result<Value> {
     let off = root.join("disabled");
     if command == "sdk.status" {
         return Ok(json!({"enabled":!off.exists()}));
+    }
+    if matches!(command, "sdk.progress" | "sdk.cancel") {
+        return transfer::status(command == "sdk.cancel");
     }
     let _guard = OP.try_lock().map_err(|_| "busy")?;
     if command == "sdk.set_enabled" {
@@ -180,6 +199,14 @@ fn dispatch(command: &str, p: &Value) -> Result<Value> {
     }
     let path = runtime::find(&root)?.ok_or("missing")?;
     match command {
+        "sdk.folders" | "sdk.pin" | "sdk.reopen" | "sdk.forget" => {
+            environment::folders(&root, &path, command, p)
+        }
+        "sdk.mirrors" | "sdk.mirror" => environment::mirrors(p, command == "sdk.mirror"),
+        "sdk.notify" => environment::notify(p),
+        "sdk.disk" => environment::disk(&path),
+        "sdk.export" => environment::export(&path),
+        "sdk.import" => environment::import(),
         "sdk.installed" => client::call(&path, "sdk_list_installed", json!({})),
         "sdk.available" => client::call(&path, "sdk_available_versions", json!({"tool":tool(p)?})),
         "sdk.updates" => client::call(&path, "sdk_check_updates", json!({})),
@@ -188,7 +215,7 @@ fn dispatch(command: &str, p: &Value) -> Result<Value> {
             Some(dir) => project::open(&path, dir),
             None => Ok(Value::Null),
         },
-        "sdk.refresh_project" => project::refresh(&path, p),
+        "sdk.refresh_project" => project::open(&path, project::selected(p)?),
         "sdk.save_project" if p["confirm"] == true => project::save(&path, p),
         "sdk.plan" => {
             let plan = preview(&path, p)?;

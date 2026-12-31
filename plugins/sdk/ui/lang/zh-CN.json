@@ -8,7 +8,7 @@
         "updates": "更新",
         "project": "项目版本",
         "doctor": "诊断",
-        "settings": "连接设置",
+        "settings": "设置",
         "link": "连接本机 SDK",
         "select": "选择 SDK 程序",
         "reset": "自动检测",
@@ -46,12 +46,40 @@
         "unset": "未设置",
         "ltsOnly": "仅看 LTS",
         "hideInstalled": "隐藏已安装",
-        "unknown": "分支数据缺失，无法确认更新"
+        "unknown": "分支数据缺失，无法确认更新",
+        "storage": "空间清理",
+        "scan": "扫描占用",
+        "clean": "清理所选 · {{size}}",
+        "protected": "已保护",
+        "pin": "收藏当前项目",
+        "forget": "取消收藏",
+        "folders": "我的项目 ({{total}})",
+        "fill": "补齐缺失版本 ({{total}})",
+        "review": "核对变更",
+        "download": "下载进度",
+        "cancelDownload": "取消下载",
+        "cancelling": "正在取消…",
+        "schedule": "定时检查与桌面通知",
+        "off": "关闭",
+        "every": "每 {{hours}} 小时",
+        "migration": "环境迁移",
+        "export": "导出到文件夹",
+        "import": "导入环境清单",
+        "restoreDefaults": "同时恢复清单中的全局默认版本",
+        "mirrors": "下载镜像",
+        "configure": "配置镜像源",
+        "mirrorURL": "HTTPS 镜像地址",
+        "official": "移除镜像",
+        "saveMirror": "保存镜像设置",
+        "weekly": "每周",
+        "daily": "每天",
+        "switchProject": "切换与管理项目"
       }
     },
     "placeholder": {
       "sdk": {
-        "search": "搜索版本号或发行版"
+        "search": "搜索版本号或发行版",
+        "mirror": "输入 HTTPS 下载地址前缀"
       }
     },
     "text": {
@@ -78,7 +106,7 @@
         "errors": {
           "operation": "SDK 未完成操作，请核对版本、网络连接与工具安装状态。",
           "expired": "操作计划已变更或过期，请重新选择。",
-          "invalid": "请选择正确的 SDK 程序和版本。",
+          "invalid": "请检查所选程序、版本号或配置文件格式。",
           "protocol": "不是兼容的 SDK 服务。请选择支持 MCP 的 sdk 程序。",
           "launch": "无法启动 SDK，请检查执行权限。",
           "download": "下载失败，请检查网络连接后重试。",
@@ -94,9 +122,13 @@
           "unsupported": "当前 SDK 或平台不支持此操作。",
           "dialog": "无法打开系统选择窗口。",
           "project_file": "请检查配置文件是否可读、不是符号链接且不超过 1 MB。",
-          "stale": "项目配置已变化，请重新选择目录后再试。",
+          "stale": "数据已变化，请刷新后再试。",
           "saved_refresh": "已保存，但读取结果失败，请重新选择目录确认。",
-          "uninstalled": "此版本已不在本地，请重新选择目录并检查安装状态。"
+          "uninstalled": "此版本已不在本地，请重新选择目录并检查安装状态。",
+          "mirror": "请输入不含凭据和查询参数的 HTTPS 镜像地址。",
+          "duplicate": "目标目录已有 pixo-sdk.json，请另选目录。",
+          "cancelled": "下载已取消，已完成的安装会保留。",
+          "manifest_limit": "单份环境清单最多支持 200 个版本。"
         },
         "shared": "左侧显示项目生效版本（含继承）。右侧修改当前目录的共享配置，本地配置优先。",
         "local": "本地配置优先于同目录的共享配置。如需仅在本机使用，请将 .sdk-version.local 加入 .gitignore。",
@@ -105,7 +137,29 @@
         "override": "本地配置优先，保存后仍会使用 {{version}}。要切换当前版本，请修改本地覆盖。",
         "locked": "将移除此工具旧版本的校验值。",
         "saved": "已保存项目配置。已打开的终端可能需要重新加载环境。",
-        "results": "共 {{total}} 个版本"
+        "results": "共 {{total}} 个版本",
+        "storage": "统计 SDK 托管文件的大小。当前默认版本、外部安装和当前项目指定的版本不可批量清理。",
+        "scanHint": "扫描后按占用大小排列，手动勾选不再使用的版本。",
+        "used": "已统计 {{size}}",
+        "cleanupRisk": "将永久卸载所选版本。其他项目仍可能依赖它们，请核对路径。",
+        "complete": "所需版本都已安装，无需变更。",
+        "batchHint": "按列表依次执行。只有标明“设为默认”的操作才会切换全局默认版本。不会修改项目文件。",
+        "stage": "第 {{index}} / {{total}} 项 · {{tool}} {{version}}",
+        "interrupted": "已完成 {{completed}} / {{total}} 项，已在 {{tool}} 停止。完成的操作会保留。",
+        "detected": "识别到需求",
+        "speed": "{{rate}}/秒",
+        "monitorError": "无法读取进度，请等待 SDK 返回执行结果。",
+        "schedule": "仅在 Pixo 运行且插件启用时查询上游版本。允许系统通知后可收到提醒，不会自动安装。",
+        "foundUpdates": "发现 {{total}} 项可用更新",
+        "partial": "部分分支无法确认，请手动检查。",
+        "notifyError": "有可用更新，无法发送桌面通知。请检查系统权限。",
+        "checkFailed": "上次检查失败，请手动重试。",
+        "migration": "将工具、版本及默认标记保存到 pixo-sdk.json，不包含环境变量、镜像和安装路径。",
+        "importHint": "将跳过已安装版本。外部安装的工具也会通过 SDK 下载，默认不切换全局版本。",
+        "mirrors": "仅替换安装包下载地址，版本目录仍从官方获取。与终端共用 SDK 配置。",
+        "hidden": "已有自定义地址已隐藏。保存将替换该设置。",
+        "trust": "仅使用可信镜像，部分工具会从同一镜像读取校验文件。",
+        "folders": "只在本机保存收藏目录的路径。取消收藏不会删除项目文件。"
       }
     }
   }

@@ -45,7 +45,7 @@ function mainWindowTarget(path: string) {
 }
 
 export default function AppShell() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = antdTheme.useToken();
@@ -54,6 +54,15 @@ export default function AppShell() {
   const hostOs = useHostOs();
   const presence = useToolPresence();
   const { plugins: installedPlugins } = presence;
+  useEffect(() => {
+    if (!isDesktop() || !showsAppChrome()) return;
+    for (const plugin of installedPlugins) {
+      if (!plugin.ready || localStorage.getItem(`pixo.plugin.autoload.${plugin.id}`) !== "1") continue;
+      void import("@/plugins/surface").then(({ loadPluginSurface }) =>
+        loadPluginSurface(plugin, { navigate, i18n, t: (key, options) => t(key, options ?? {}) }),
+      );
+    }
+  }, [installedPlugins, navigate, i18n, t]);
   const macos = macHost(hostOs);
   const home = location.pathname === "/";
   const chromeValue = useMemo(() => ({ setChrome: setPageChrome, extraHost }), [extraHost]);
