@@ -1,0 +1,90 @@
+{
+  "zdx": {
+    "label": {
+      "sdk": {
+        "title": "SDK Manager",
+        "refresh": "Refresh",
+        "versions": "Environments",
+        "updates": "Updates",
+        "project": "Project",
+        "doctor": "Diagnostics",
+        "settings": "Connection",
+        "link": "Connect a local SDK",
+        "select": "Choose SDK executable",
+        "reset": "Detect automatically",
+        "bootstrap": "Install SDK 0.2.4",
+        "noDefault": "No default",
+        "add": "Add version",
+        "default": "Default",
+        "external": "External",
+        "set_default": "Set default",
+        "uninstall": "Uninstall",
+        "install": "Install",
+        "check": "Check for updates",
+        "update": "Update",
+        "latest": "Up to date",
+        "chooseProject": "Choose project folder",
+        "installed": "Installed",
+        "notExact": "No exact match",
+        "inspect": "Run diagnostics",
+        "ok": "Passed",
+        "issue": "Error",
+        "warning": "Warning",
+        "state": "Version registry",
+        "toolCheck": "{{tool}} environment",
+        "available": "Install {{tool}}",
+        "makeDefault": "Set as default after installation",
+        "more": "Load more",
+        "confirm": "Confirm",
+        "cancel": "Cancel"
+      }
+    },
+    "placeholder": {
+      "sdk": {
+        "search": "Search version or distribution"
+      }
+    },
+    "text": {
+      "sdk": {
+        "setup": "Choose a trusted sdk or sdk.exe, or install a private copy for this plugin.",
+        "downloadHint": "Download 0.2.4 from Denxuan/sdk on GitHub and verify its SHA-256 before installing in Pixo’s SDK data folder. PATH and shell settings stay unchanged. Windows ARM uses the x64 build.",
+        "count": "Installed versions · {{total}}",
+        "empty": "No versions found",
+        "done": "Done. Existing terminals may need to reload their environment.",
+        "loading": "Reading SDK information…",
+        "applying": "Applying changes. Keep Pixo open until the operation finishes.",
+        "downloading": "Downloading and verifying SDK…",
+        "updates": "Check upstream stable releases for installed tools. Older versions are retained.",
+        "project": "Read .sdk-version in the selected directory and its parents. Only exact versions are compared. Environment variables stay private.",
+        "noProject": "No .sdk-version found",
+        "doctor": "Check local SDK state, defaults and installation paths.",
+        "settings": "Select a trusted SDK executable or restore automatic detection. The terminal and plugin share the local SDK registry.",
+        "repair": "Check local installations and defaults.",
+        "install": "Download and install this version.",
+        "uninstall": "Remove this registration and any SDK-managed installation files. Projects using it may stop working.",
+        "update": "Apply the SDK recommended update. Rust uses rustup.",
+        "set_default": "Change the global default. Project overrides still take priority.",
+        "failed": "Operation failed. Refresh and try again.",
+        "errors": {
+          "operation": "SDK could not complete this operation. Check the version, connectivity and installed tools.",
+          "expired": "The plan changed or expired. Select the action again.",
+          "invalid": "Select a valid SDK executable and version.",
+          "protocol": "Incompatible service. Choose an SDK executable with MCP support.",
+          "launch": "Cannot start SDK. Check executable permissions.",
+          "download": "Download failed. Check connectivity and retry.",
+          "archive": "Extraction failed. Check that tar is available.",
+          "storage": "Cannot write settings or installation files. Check folder permissions.",
+          "checksum": "Checksum mismatch. Installation stopped.",
+          "dependency": "Check that curl and tar are installed.",
+          "busy": "Another operation is running. Refresh shortly.",
+          "disabled": "Enable this plugin in plugin settings.",
+          "exists": "SDK already found. Refresh or restore automatic detection.",
+          "timeout": "Operation timed out. Refresh to check the current state.",
+          "missing": "SDK not found. Refresh and reconnect.",
+          "unsupported": "This SDK or platform does not support this operation.",
+          "dialog": "Could not open the system picker."
+        }
+      }
+    }
+  }
+}

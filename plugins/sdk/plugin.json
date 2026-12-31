@@ -1,0 +1,112 @@
+{
+  "manifestVersion": 1,
+  "name": "sdk",
+  "displayName": {
+    "zh-CN": "开发环境管理",
+    "en": "SDK Manager"
+  },
+  "description": {
+    "zh-CN": "管理 Java、Node.js、Go、Rust 等开发环境与项目版本",
+    "en": "Manage Java, Node.js, Go, Rust and project toolchains"
+  },
+  "version": "1.0.0",
+  "order": 70,
+  "engines": {
+    "pixo": "^1.0.0"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "platforms": [
+    "macos",
+    "windows",
+    "linux"
+  ],
+  "main": {
+    "macos": "libpixo_sdk.dylib",
+    "linux": "libpixo_sdk.so",
+    "windows": "pixo_sdk.dll"
+  },
+  "browser": "ui.js",
+  "permissions": [
+    "path:appdata",
+    "dialog:allow-open"
+  ],
+  "process": [
+    "sdk",
+    "curl",
+    "tar",
+    "rustup"
+  ],
+  "contributes": {
+    "views": [
+      {
+        "id": "sdk",
+        "group": "more",
+        "icon": "CodeOutlined",
+        "category": {
+          "id": "developer",
+          "zh-CN": "开发者工具",
+          "en": "Developer"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "sdk.status",
+        "title": "Status"
+      },
+      {
+        "command": "sdk.set_enabled",
+        "title": "Set Enabled"
+      },
+      {
+        "command": "sdk.connect",
+        "title": "Connect"
+      },
+      {
+        "command": "sdk.select",
+        "title": "Select"
+      },
+      {
+        "command": "sdk.reset",
+        "title": "Reset"
+      },
+      {
+        "command": "sdk.bootstrap",
+        "title": "Bootstrap"
+      },
+      {
+        "command": "sdk.installed",
+        "title": "Installed"
+      },
+      {
+        "command": "sdk.available",
+        "title": "Available"
+      },
+      {
+        "command": "sdk.updates",
+        "title": "Updates"
+      },
+      {
+        "command": "sdk.doctor",
+        "title": "Doctor"
+      },
+      {
+        "command": "sdk.project",
+        "title": "Project"
+      },
+      {
+        "command": "sdk.plan",
+        "title": "Plan"
+      },
+      {
+        "command": "sdk.apply",
+        "title": "Apply"
+      }
+    ],
+    "events": [
+      "sdk.enabled"
+    ]
+  }
+}

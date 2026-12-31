@@ -117,7 +117,7 @@ mod tests {
         for platform in ["macos", "windows", "linux"] {
             let rows = discover(&source, platform);
             let names: Vec<_> = rows.iter().map(|item| item.id.as_str()).collect();
-            let mut expected = vec!["ssh", "docker", "api", "devtools", "notes"];
+            let mut expected = vec!["ssh", "docker", "api", "devtools", "notes", "sdk"];
             if platform == "macos" {
                 expected.insert(2, "brew");
             }

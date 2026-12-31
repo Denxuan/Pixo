@@ -371,7 +371,11 @@ function writeArchive(files, dest) {
   const stage = mkdtempSync(join(tmpdir(), "pixo-plugin-"));
   try {
     for (const [name, source] of files) cpSync(source, join(stage, name));
-    const result = spawnSync("tar", ["-czf", dest, "-C", stage, ...files.map(([name]) => name).sort()], { stdio: "inherit" });
+    // macOS bsdtar otherwise adds AppleDouble entries for extended attributes.
+    const result = spawnSync("tar", ["-czf", dest, "-C", stage, ...files.map(([name]) => name).sort()], {
+      stdio: "inherit",
+      env: { ...process.env, COPYFILE_DISABLE: "1" },
+    });
     if (result.status !== 0) process.exit(result.status ?? 1);
   } finally {
     rmSync(stage, { recursive: true, force: true });

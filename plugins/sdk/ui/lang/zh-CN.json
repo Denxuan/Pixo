@@ -1,0 +1,90 @@
+{
+  "zdx": {
+    "label": {
+      "sdk": {
+        "title": "开发环境管理",
+        "refresh": "刷新",
+        "versions": "开发环境",
+        "updates": "更新",
+        "project": "项目版本",
+        "doctor": "诊断",
+        "settings": "连接设置",
+        "link": "连接本机 SDK",
+        "select": "选择 SDK 程序",
+        "reset": "自动检测",
+        "bootstrap": "安装 SDK 0.2.4",
+        "noDefault": "未设默认",
+        "add": "安装新版本",
+        "default": "当前默认",
+        "external": "外部安装",
+        "set_default": "设为默认",
+        "uninstall": "卸载",
+        "install": "安装",
+        "check": "检查更新",
+        "update": "更新",
+        "latest": "已是最新",
+        "chooseProject": "选择项目目录",
+        "installed": "已安装",
+        "notExact": "未找到完全相同的版本",
+        "inspect": "运行诊断",
+        "ok": "正常",
+        "issue": "异常",
+        "warning": "警告",
+        "state": "版本记录",
+        "toolCheck": "{{tool}} 环境",
+        "available": "安装 {{tool}}",
+        "makeDefault": "安装后设为默认",
+        "more": "加载更多",
+        "confirm": "确认执行",
+        "cancel": "取消"
+      }
+    },
+    "placeholder": {
+      "sdk": {
+        "search": "搜索版本号或发行版"
+      }
+    },
+    "text": {
+      "sdk": {
+        "setup": "选择可信的 sdk 或 sdk.exe。若尚未安装，可以下载插件专用版本。",
+        "downloadHint": "从 GitHub 的 Denxuan/sdk 下载 0.2.4，核对 SHA-256 后安装到 Pixo 的 SDK 数据目录。不会修改系统 PATH 或终端配置。Windows ARM 使用 x64 兼容版本。",
+        "count": "已安装 {{total}} 个版本",
+        "empty": "暂无版本",
+        "done": "操作已完成。已打开的终端可能需要重新加载环境。",
+        "loading": "正在读取 SDK 信息…",
+        "applying": "正在修改开发环境，请等待完成再退出 Pixo。",
+        "downloading": "正在下载并校验 SDK…",
+        "updates": "向上游查询已安装工具的稳定版本。更新不会自动清理旧版本。",
+        "project": "读取所选目录和父目录的 .sdk-version，仅比较完整版本号，不展示环境变量。",
+        "noProject": "没有找到 .sdk-version",
+        "doctor": "检查本地 SDK 状态、默认版本和安装路径。",
+        "settings": "选择可信的 SDK 可执行文件，或恢复自动检测。终端与插件共用 SDK 的本地版本记录。",
+        "repair": "请检查本地安装和默认版本设置。",
+        "install": "将下载并安装此版本。",
+        "uninstall": "将移除此版本的注册信息，并删除由 SDK 管理的安装文件。依赖它的项目可能无法运行。",
+        "update": "按 SDK 的推荐版本更新，Rust 将调用 rustup。",
+        "set_default": "将更改全局默认版本。项目配置仍然优先。",
+        "failed": "操作失败，请刷新后重试。",
+        "errors": {
+          "operation": "SDK 未完成操作，请核对版本、网络连接与工具安装状态。",
+          "expired": "操作计划已变更或过期，请重新选择。",
+          "invalid": "请选择正确的 SDK 程序和版本。",
+          "protocol": "不是兼容的 SDK 服务。请选择支持 MCP 的 sdk 程序。",
+          "launch": "无法启动 SDK，请检查执行权限。",
+          "download": "下载失败，请检查网络连接后重试。",
+          "archive": "无法解压安装包，请检查 tar 是否可用。",
+          "storage": "无法保存设置或安装文件。请检查目录权限。",
+          "checksum": "安装包校验失败，已停止安装。",
+          "dependency": "请确认系统已安装 curl 和 tar。",
+          "busy": "已有操作正在执行，请稍后刷新。",
+          "disabled": "插件已停用，请在插件管理中开启。",
+          "exists": "已发现 SDK，请刷新或恢复自动检测。",
+          "timeout": "操作超时，请刷新并确认当前状态。",
+          "missing": "未找到 SDK，请刷新并重新连接。",
+          "unsupported": "当前 SDK 或平台不支持此操作。",
+          "dialog": "无法打开系统选择窗口。"
+        }
+      }
+    }
+  }
+}
