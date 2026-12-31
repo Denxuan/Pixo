@@ -33,7 +33,7 @@ pub fn call(path: &Path, tool: &str, args: Value) -> Result<Value> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|_| "launch")?;
-    let input = child.stdin.take();
+    let mut input = child.stdin.take();
     let output = child.stdout.take();
     let timeout = if args["confirm"] == true {
         1800
@@ -42,16 +42,21 @@ pub fn call(path: &Path, tool: &str, args: Value) -> Result<Value> {
     } else {
         180
     };
-    let session = input.map(transfer::Session::start);
+    let session = if tracking {
+        input.take().map(transfer::Session::start)
+    } else {
+        None
+    };
     std::thread::scope(|scope| {
         if let Some(stderr) = child.stderr.take() {
             scope.spawn(move || transfer::observe(stderr));
         }
-        let input = session.as_ref();
+        let tracked = session.as_ref();
         let (tx, rx) = mpsc::channel();
         scope.spawn(move || {
-            let result = match (input, output) {
-                (Some(w), Some(r)) => exchange(w, BufReader::new(r), tool, args),
+            let result = match (tracked, input, output) {
+                (Some(w), _, Some(r)) => exchange(w, BufReader::new(r), tool, args),
+                (_, Some(w), Some(r)) => exchange(w, BufReader::new(r), tool, args),
                 _ => Err("launch"),
             };
             let _ = tx.send(result);

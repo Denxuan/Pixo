@@ -12,7 +12,7 @@
         "link": "Connect a local SDK",
         "select": "Choose SDK executable",
         "reset": "Detect automatically",
-        "bootstrap": "Install SDK 0.2.4",
+        "bootstrap": "Install SDK 0.3.0",
         "noDefault": "No default",
         "add": "Add version",
         "default": "Default",
@@ -73,7 +73,10 @@
         "saveMirror": "Save mirror settings",
         "weekly": "Weekly",
         "daily": "Daily",
-        "switchProject": "Switch and manage projects"
+        "switchProject": "Switch and manage projects",
+        "reviewOld": "Review old versions",
+        "finish_update": "Switch and migrate",
+        "prune": "Permanently remove {{version}} after switching"
       }
     },
     "placeholder": {
@@ -85,7 +88,7 @@
     "text": {
       "sdk": {
         "setup": "Choose a trusted sdk or sdk.exe, or install a private copy for this plugin.",
-        "downloadHint": "Download 0.2.4 from Denxuan/sdk on GitHub and verify its SHA-256 before installing in Pixo’s SDK data folder. PATH and shell settings stay unchanged. Windows ARM uses the x64 build.",
+        "downloadHint": "Download 0.3.0 from Denxuan/sdk on GitHub and verify its SHA-256 before installing in Pixo’s SDK data folder. PATH and shell settings stay unchanged. Windows ARM uses the x64 build.",
         "count": "Installed versions · {{total}}",
         "empty": "No versions found",
         "done": "Done. Existing terminals may need to reload their environment.",
@@ -128,7 +131,8 @@
           "mirror": "Use an HTTPS mirror without credentials or query parameters.",
           "duplicate": "This folder already contains pixo-sdk.json. Choose a different folder.",
           "cancelled": "Download cancelled. Completed installs were kept.",
-          "manifest_limit": "An environment file can contain up to 200 versions."
+          "manifest_limit": "An environment file can contain up to 200 versions.",
+          "finish_failed": "Migration, switching or cleanup did not fully complete. Check the current default, migrated data and old installation."
         },
         "shared": "Effective versions include inherited settings. Edit shared pins on the right. Local pins take precedence.",
         "local": "Local pins override shared pins in this folder. Add .sdk-version.local to .gitignore to keep it private.",
@@ -159,7 +163,13 @@
         "mirrors": "Only download URLs change. Version lists still come from official sources. Settings are shared with the CLI.",
         "hidden": "The existing custom address is hidden. Saving will replace it.",
         "trust": "Use trusted mirrors only. Some tools also fetch checksums from the mirror.",
-        "folders": "Pinned paths stay on this device. Unpinning never deletes project files."
+        "folders": "Pinned paths stay on this device. Unpinning never deletes project files.",
+        "finish_update": "Switch the global default after any selected migration succeeds. A failed migration keeps the previous default.",
+        "move_nodejs": "Reinstall third-party global npm packages at their original versions. This may run install scripts. Only migrate trusted environments.",
+        "move_maven": "Copy settings.xml and toolchains.xml, backing up destination files with .sdk-default.",
+        "keepOld": "Cleanup is disabled for project dependencies and downgrades.",
+        "afterInstall": "Review migration and the default switch after installation.",
+        "legacySDK": "This SDK supports the original update flow. Select an SDK with sdk_finish_update in Settings to migrate and clean up."
       }
     }
   }

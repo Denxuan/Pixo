@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use std::{env, io::Write};
 
 const EXE: &str = if cfg!(windows) { "sdk.exe" } else { "sdk" };
-const VERSION: &str = "0.2.4";
+const VERSION: &str = "0.3.0";
 pub fn selected(root: &Path) -> Result<Option<PathBuf>> {
     let file = root.join("executable.json");
     match fs::read(file) {
@@ -63,27 +63,27 @@ pub fn choose(root: &Path) -> Result<Value> {
     connect(root)
 }
 fn asset(os: &str, arch: &str) -> Result<(&'static str, &'static str)> {
-    // Denxuan/sdk release 0.2.4. Never execute a download without a pinned digest.
+    // Denxuan/sdk release 0.3.0. Never execute a download without a pinned digest.
     Ok(match (os, arch) {
         ("macos", "aarch64") => (
             "darwin_arm64",
-            "65268c3ae9e8c161e80a79955981c69a002bedd3cfe143ee48877e0a1ecb9498",
+            "6c1b5927c7445049a1b1142eefbfe0716867eaa2aff2a4d3a1445510307c019d",
         ),
         ("macos", "x86_64") => (
             "darwin_amd64",
-            "e7e3440f8280038d47e05a6ab368daee28af51e85e9666431029c2e2e87f7dbc",
+            "4cfbf0676685d934e9f8f26cd22fb517226e5ca6c0cea075da85e2f85f136bc8",
         ),
         ("linux", "aarch64") => (
             "linux_arm64",
-            "594c26a3a30faafeb7de7d5259e6cdbc9df350bffb45d848bff7010713af79d0",
+            "ee03c94c3065b32cb508c790aa10428a89d44e116a8fbaad9400386c25c651a0",
         ),
         ("linux", "x86_64") => (
             "linux_amd64",
-            "3b5ed9e1de42fc0f771efd546223bd2596120238f0c447d65efc930d6350953d",
+            "fa3f10c947a6d32439da6feceb6c7f627ef03116619a795448ebb1b28df2441e",
         ),
         ("windows", "x86_64" | "aarch64") => (
             "windows_amd64",
-            "76449e58c085206d64d2166d267fc532307f45d3a5466ea102225ef07a26d5fb",
+            "2e29682d992d8b059f70cd5579210aec224354cb5a33ea5bd612ba8d6435479a",
         ),
         _ => return Err("unsupported"),
     })

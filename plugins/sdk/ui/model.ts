@@ -44,8 +44,16 @@ export interface Check {
   status: string;
   path?: string;
 }
-export type Action = "install" | "update" | "uninstall" | "set_default";
-export type Change = { action: Action; tool: Tool; version: string; setDefault: boolean };
+export type Action = "install" | "update" | "uninstall" | "set_default" | "finish_update";
+export type Change = {
+  action: Action;
+  tool: Tool;
+  version: string;
+  setDefault: boolean;
+  previous?: string;
+  migrate?: boolean;
+  prune?: boolean;
+};
 export interface Plan {
   tool: Tool;
   version: string;

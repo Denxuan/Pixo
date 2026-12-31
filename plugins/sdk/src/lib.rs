@@ -127,6 +127,23 @@ fn change(p: &Value, confirm: bool) -> Result<(&'static str, Value)> {
         Some("uninstall") => "sdk_uninstall",
         Some("set_default") => "sdk_set_default",
         Some("update") => "sdk_update",
+        Some("finish_update") => {
+            let name = tool(p)?;
+            let previous = p["previous"].as_str().ok_or("invalid")?;
+            let version = p["version"].as_str().ok_or("invalid")?;
+            validate_version(previous, false)?;
+            validate_version(version, false)?;
+            if previous == version
+                || name == "rust"
+                || (p["migrate"] == true && !matches!(name, "nodejs" | "maven"))
+            {
+                return Err("invalid");
+            }
+            return Ok((
+                "sdk_finish_update",
+                json!({"tool":name,"version":version,"previous":previous,"migrate":p["migrate"]==true,"prune":p["prune"]==true,"dry_run":!confirm,"confirm":confirm}),
+            ));
+        }
         _ => return Err("invalid"),
     };
     let version = p["version"].as_str().unwrap_or_default();
@@ -156,6 +173,42 @@ fn preview(path: &Path, p: &Value) -> Result<Value> {
     Ok(plan.clone())
 }
 
+fn independent(command: &str) -> bool {
+    matches!(
+        command,
+        "sdk.installed"
+            | "sdk.available"
+            | "sdk.updates"
+            | "sdk.doctor"
+            | "sdk.disk"
+            | "sdk.folders"
+            | "sdk.mirrors"
+            | "sdk.notify"
+    )
+}
+#[test]
+fn only_stateless_queries_bypass_mutation_lock() {
+    for cmd in [
+        "sdk.installed",
+        "sdk.available",
+        "sdk.updates",
+        "sdk.doctor",
+        "sdk.disk",
+    ] {
+        assert!(independent(cmd));
+    }
+    for cmd in [
+        "sdk.plan",
+        "sdk.apply",
+        "sdk.save_project",
+        "sdk.select",
+        "sdk.mirror",
+        "sdk.set_enabled",
+        "sdk.project",
+    ] {
+        assert!(!independent(cmd));
+    }
+}
 fn dispatch(command: &str, p: &Value) -> Result<Value> {
     let root = host::data_dir()?;
     fs::create_dir_all(&root).map_err(|_| "storage")?;
@@ -166,7 +219,11 @@ fn dispatch(command: &str, p: &Value) -> Result<Value> {
     if matches!(command, "sdk.progress" | "sdk.cancel") {
         return transfer::status(command == "sdk.cancel");
     }
-    let _guard = OP.try_lock().map_err(|_| "busy")?;
+    let _guard = if independent(command) {
+        None
+    } else {
+        Some(OP.try_lock().map_err(|_| "busy")?)
+    };
     if command == "sdk.set_enabled" {
         let enabled = p["enabled"].as_bool().ok_or("invalid")?;
         if enabled {
@@ -251,6 +308,18 @@ fn dispatch(command: &str, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finish_update_requires_bound_versions() {
+        let mut request = json!({"action":"finish_update","tool":"nodejs","previous":"20.1.0","version":"22.2.0","migrate":true,"prune":true,"confirm":true,"path":"/tmp"});
+        let (name, args) = change(&request, false).unwrap();
+        assert_eq!(name, "sdk_finish_update");
+        assert_eq!(args["dry_run"], true);
+        assert_eq!(args["confirm"], false);
+        assert!(args.get("path").is_none());
+        assert_eq!(change(&request, true).unwrap().1["prune"], true);
+        request["previous"] = json!("../bad");
+        assert!(change(&request, true).is_err());
+    }
     #[test]
     fn changes_are_scoped() {
         for v in ["../x", "a/b", "--help", "x y", ""] {

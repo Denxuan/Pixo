@@ -48,6 +48,9 @@ export function restore(rows: Release[], installed: Release[], defaults: boolean
 }
 export function protectedRow(row: DiskRow, project?: Workspace) {
   if (row.current || !row.managed || row.bytes === null || !row.path || row.tool === "rust") return true;
+  return projectUses(row, project);
+}
+function projectUses(row: Release, project?: Workspace) {
   if (!project) return false;
   return [
     project.versions[row.tool],
@@ -95,4 +98,30 @@ export function amount(bytes: number, lang: string) {
     unit: ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"][power],
     maximumFractionDigits: 1,
   }).format(bytes / 1024 ** power);
+}
+
+export function finishOptions(
+  supported: boolean,
+  installed: Release[],
+  tool: Tool,
+  version: string,
+  project?: Workspace,
+) {
+  if (!supported) return;
+  const old = installed.find((r) => r.tool === tool && r.current);
+  if (
+    !old?.managed ||
+    old.version === version ||
+    tool === "rust" ||
+    !installed.some((r) => r.tool === tool && r.version === version && r.managed)
+  )
+    return;
+  return {
+    tool,
+    version,
+    previous: old.version,
+    migrate: tool === "nodejs" || tool === "maven",
+    prune: false,
+    canPrune: !projectUses(old, project) && version.localeCompare(old.version, "en", { numeric: true }) > 0,
+  };
 }

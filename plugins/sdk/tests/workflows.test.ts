@@ -1,5 +1,14 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { applyStep, missing, protectedRow, restore, reviewSteps, satisfies, amount } from "../ui/workflows";
+import {
+  finishOptions,
+  applyStep,
+  missing,
+  protectedRow,
+  restore,
+  reviewSteps,
+  satisfies,
+  amount,
+} from "../ui/workflows";
 import { due, configure, startSchedule, lastResult } from "../ui/schedule";
 import type { Caller, Workspace, Release } from "../ui/model";
 
@@ -103,4 +112,36 @@ test("scheduled checks deduplicate timers, send only an update count, never inst
   configure(0);
   await vi.advanceTimersByTimeAsync(7 * 3600000);
   expect(fn).toHaveBeenCalledTimes(4);
+});
+
+test("finish is opt-in for removal and honors the installed SDK and project", () => {
+  const items = [
+    { ...node, managed: true },
+    { ...node, managed: true, current: false, version: "22.10.0" },
+  ];
+  expect(finishOptions(false, items, "nodejs", "22.10.0")).toBeUndefined();
+  expect(finishOptions(true, items, "nodejs", "22.10.0")).toMatchObject({
+    previous: node.version,
+    migrate: true,
+    canPrune: true,
+    prune: false,
+  });
+  expect(finishOptions(true, items, "nodejs", "22.10.0", project)?.canPrune).toBe(false);
+  expect(finishOptions(true, [node, items[1]], "nodejs", "22.10.0")).toBeUndefined();
+  expect(finishOptions(true, items, "nodejs", "23")).toBeUndefined();
+});
+test("downgrades keep the source and only Maven and Node get migration", () => {
+  const versions = [
+    { ...go, current: true, managed: true },
+    { ...go, version: "1.20.0", managed: true },
+  ];
+  expect(finishOptions(true, versions, "go", "1.20.0")).toMatchObject({ migrate: false, canPrune: false });
+  expect(
+    finishOptions(
+      true,
+      versions.map((v) => ({ ...v, tool: "maven" })),
+      "maven",
+      "1.20.0",
+    )?.migrate,
+  ).toBe(true);
 });

@@ -12,7 +12,7 @@
         "link": "连接本机 SDK",
         "select": "选择 SDK 程序",
         "reset": "自动检测",
-        "bootstrap": "安装 SDK 0.2.4",
+        "bootstrap": "安装 SDK 0.3.0",
         "noDefault": "未设默认",
         "add": "安装新版本",
         "default": "当前默认",
@@ -73,7 +73,10 @@
         "saveMirror": "保存镜像设置",
         "weekly": "每周",
         "daily": "每天",
-        "switchProject": "切换与管理项目"
+        "switchProject": "切换与管理项目",
+        "reviewOld": "检查旧版本",
+        "finish_update": "切换版本与迁移",
+        "prune": "切换成功后永久卸载旧版本 {{version}}"
       }
     },
     "placeholder": {
@@ -85,7 +88,7 @@
     "text": {
       "sdk": {
         "setup": "选择可信的 sdk 或 sdk.exe。若尚未安装，可以下载插件专用版本。",
-        "downloadHint": "从 GitHub 的 Denxuan/sdk 下载 0.2.4，核对 SHA-256 后安装到 Pixo 的 SDK 数据目录。不会修改系统 PATH 或终端配置。Windows ARM 使用 x64 兼容版本。",
+        "downloadHint": "从 GitHub 的 Denxuan/sdk 下载 0.3.0，核对 SHA-256 后安装到 Pixo 的 SDK 数据目录。不会修改系统 PATH 或终端配置。Windows ARM 使用 x64 兼容版本。",
         "count": "已安装 {{total}} 个版本",
         "empty": "暂无版本",
         "done": "操作已完成。已打开的终端可能需要重新加载环境。",
@@ -128,7 +131,8 @@
           "mirror": "请输入不含凭据和查询参数的 HTTPS 镜像地址。",
           "duplicate": "目标目录已有 pixo-sdk.json，请另选目录。",
           "cancelled": "下载已取消，已完成的安装会保留。",
-          "manifest_limit": "单份环境清单最多支持 200 个版本。"
+          "manifest_limit": "单份环境清单最多支持 200 个版本。",
+          "finish_failed": "切换、迁移或清理未全部完成。请检查默认版本、已迁移内容及旧版本状态。"
         },
         "shared": "左侧显示项目生效版本（含继承）。右侧修改当前目录的共享配置，本地配置优先。",
         "local": "本地配置优先于同目录的共享配置。如需仅在本机使用，请将 .sdk-version.local 加入 .gitignore。",
@@ -159,7 +163,13 @@
         "mirrors": "仅替换安装包下载地址，版本目录仍从官方获取。与终端共用 SDK 配置。",
         "hidden": "已有自定义地址已隐藏。保存将替换该设置。",
         "trust": "仅使用可信镜像，部分工具会从同一镜像读取校验文件。",
-        "folders": "只在本机保存收藏目录的路径。取消收藏不会删除项目文件。"
+        "folders": "只在本机保存收藏目录的路径。取消收藏不会删除项目文件。",
+        "finish_update": "将切换全局默认版本。已选择的迁移会先执行，迁移失败时保留原默认版本。",
+        "move_nodejs": "按原版本重装第三方 npm 全局包。可能运行包的安装脚本，请仅迁移可信环境。",
+        "move_maven": "复制 settings.xml 和 toolchains.xml，原目标配置备份为 .sdk-default。",
+        "keepOld": "当前项目依赖旧版本或目标版本不更新，已禁用清理。",
+        "afterInstall": "安装后再确认迁移和切换默认版本。",
+        "legacySDK": "当前 SDK 不支持迁移和更新后清理。可继续安装，或在设置中选择支持 sdk_finish_update 的 SDK。"
       }
     }
   }

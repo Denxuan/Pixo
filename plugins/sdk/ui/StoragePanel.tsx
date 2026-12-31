@@ -1,22 +1,24 @@
 import ToolBadge from "@plugins/sdk/ui/ToolBadge";
-import { tools, type Caller, type Workspace } from "@plugins/sdk/ui/model";
-import { amount, protectedRow, type DiskRow, type Run, type Step } from "@plugins/sdk/ui/workflows";
+import { tools, type Workspace } from "@plugins/sdk/ui/model";
+import { amount, protectedRow, type DiskRow, type Step } from "@plugins/sdk/ui/workflows";
 export default function StoragePanel({
-  call,
-  run,
+  rows,
+  scan,
+  scanning,
   busy,
   project,
   review,
 }: {
-  call: Caller;
-  run: Run;
+  rows?: DiskRow[];
+  scan: () => void;
+  scanning: boolean;
   busy: boolean;
   project?: Workspace;
   review: (steps: Step[]) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
-  const [rows, set] = useState<DiskRow[]>();
+
   const [selection, select] = useState<DiskRow[]>([]);
   const label = (k: string) => t("zdx.label.sdk." + k);
   const total = (items: DiskRow[]) =>
@@ -24,20 +26,17 @@ export default function StoragePanel({
       items.reduce((a, b) => a + (b.bytes ?? 0), 0),
       i18n.language,
     );
-  const chosen = selection.filter((r) => !protectedRow(r, project));
+  const chosen = selection.filter((r) => rows?.includes(r) && !protectedRow(r, project));
   return (
     <>
       <Flex align="center" wrap gap={12}>
         <Button
           disabled={busy}
-          onClick={() =>
-            void run("disk", async () => {
-              select([]);
-              set(undefined);
-              const data = await call<DiskRow[]>("sdk.disk");
-              set(data.sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)));
-            })
-          }
+          loading={scanning}
+          onClick={() => {
+            select([]);
+            scan();
+          }}
         >
           {label("scan")}
         </Button>
@@ -47,7 +46,7 @@ export default function StoragePanel({
             <Button
               danger
               className="ml-auto"
-              disabled={busy || !chosen.length}
+              disabled={scanning || busy || !chosen.length}
               onClick={() =>
                 review(
                   chosen.map((r) => ({
@@ -79,7 +78,7 @@ export default function StoragePanel({
         >
           <Checkbox
             aria-label={tools[row.tool] + " " + row.version}
-            disabled={busy || protectedRow(row, project)}
+            disabled={scanning || busy || protectedRow(row, project)}
             checked={chosen.includes(row)}
             onChange={(e) => select(e.target.checked ? [...selection, row] : selection.filter((i) => i !== row))}
           />

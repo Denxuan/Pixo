@@ -2,7 +2,16 @@ import ProjectSwitcher from "@plugins/sdk/ui/ProjectSwitcher";
 import Transfer from "@plugins/sdk/ui/Transfer";
 import Preferences from "@plugins/sdk/ui/Preferences";
 import StoragePanel from "@plugins/sdk/ui/StoragePanel";
-import { missing, reviewSteps, restore, applyStep, type Step, type Review } from "@plugins/sdk/ui/workflows";
+import {
+  finishOptions,
+  missing,
+  reviewSteps,
+  restore,
+  applyStep,
+  type DiskRow,
+  type Step,
+  type Review,
+} from "@plugins/sdk/ui/workflows";
 import ProjectEditor from "@plugins/sdk/ui/ProjectEditor";
 import ToolBadge from "@plugins/sdk/ui/ToolBadge";
 import Page from "@/components/Page";
@@ -40,17 +49,44 @@ export default function Manager({ call }: { call: Caller }) {
   const [migration, importRows] = useState<Release[]>();
   const [defaults, includeDefaults] = useState(false);
   const [stage, setStage] = useState("");
-  const [diskRevision, invalidateDisk] = useState(0);
+  const [diskRows, setDiskRows] = useState<DiskRow[]>();
   const [checks, setChecks] = useState<Check[]>();
   const [query, setQuery] = useState("");
   const [ltsOnly, setLtsOnly] = useState(false);
   const [hideInstalled, setHideInstalled] = useState(false);
   const [justInstalled, setJustInstalled] = useState<Plan>();
   const [makeDefault, setMakeDefault] = useState(false);
-  const [pending, setPending] = useState<{ request: Change; plan: Plan }>();
+  const [pending, setPending] = useState<{ request: Change; plan: Plan; followUp?: boolean }>();
+  const [finish, setFinish] = useState<ReturnType<typeof finishOptions>>();
   const [bootstrap, setBootstrap] = useState(false);
   const [busy, setBusy] = useState("");
   const lock = useRef(false);
+  const reads = useRef(new Map<string, symbol>());
+  const [loading, setLoading] = useState<string[]>([]);
+  function invalidateReads() {
+    reads.current.clear();
+    setDiskRows(undefined);
+    setLoading([]);
+    setRemote(undefined);
+  }
+  async function queryData<T>(key: string, read: () => Promise<T>, commit: (data: T) => void) {
+    if (reads.current.has(key)) return;
+    const ticket = Symbol(key);
+    reads.current.set(key, ticket);
+    setLoading([...reads.current.keys()]);
+    setError("");
+    try {
+      const data = await read();
+      if (reads.current.get(key) === ticket) commit(data);
+    } catch (e) {
+      if (reads.current.get(key) === ticket) setError(codes(e));
+    } finally {
+      if (reads.current.get(key) === ticket) {
+        reads.current.delete(key);
+        setLoading([...reads.current.keys()]);
+      }
+    }
+  }
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [limit, setLimit] = useState(40);
@@ -88,7 +124,7 @@ export default function Manager({ call }: { call: Caller }) {
         throw e;
       } finally {
         if (completed === batch.length) setStage("");
-        invalidateDisk((n) => n + 1);
+
         setUpdates(undefined);
         setChecks(undefined);
         await refresh();
@@ -98,6 +134,7 @@ export default function Manager({ call }: { call: Caller }) {
   async function run(key: string, operation: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
+    if (["connect", "reset", "select", "apply", "batch", "bootstrap"].includes(key)) invalidateReads();
     setBusy(key);
     setError("");
     setStage("");
@@ -115,6 +152,7 @@ export default function Manager({ call }: { call: Caller }) {
   async function refresh() {
     const result = await call<{ items: Release[] | null }>("sdk.installed");
     setInstalled(result.items ?? []);
+    return result.items ?? [];
   }
   function connect(mode = "connect") {
     return run(mode, async () => {
@@ -134,17 +172,32 @@ export default function Manager({ call }: { call: Caller }) {
   useEffect(() => {
     void connect();
   }, []);
+  const finishSupported = !!supports("finish_update");
   function plan(action: Change["action"], target: Tool, version = "") {
+    if (action === "set_default") {
+      const options = finishOptions(finishSupported, installed, target, version, project);
+      if (options) {
+        setFinish(options);
+        return;
+      }
+    }
+    const followUp =
+      action === "install" &&
+      remote !== undefined &&
+      makeDefault &&
+      finishSupported &&
+      target !== "rust" &&
+      installed.some((i) => i.tool === target && i.current && i.managed);
     const request = {
       action,
       tool: target,
       version,
-      setDefault: action === "install" && remote !== undefined && makeDefault,
+      setDefault: action === "install" && remote !== undefined && makeDefault && !followUp,
     };
     void run("plan", async () => {
       const result = await call<Plan>("sdk.plan", request);
       if (tab === "updates" && version && result.version !== version) throw { code: "expired" };
-      setPending({ request, plan: result });
+      setPending({ request, plan: result, followUp });
     });
   }
   function execute() {
@@ -152,26 +205,44 @@ export default function Manager({ call }: { call: Caller }) {
     void run("apply", async () => {
       setPending(undefined);
       setRemote(undefined);
-      await call("sdk.apply", { ...pending, confirm: true });
+      try {
+        await call("sdk.apply", { ...pending, confirm: true });
+      } catch (e) {
+        if (pending.request.action === "finish_update") {
+          await refresh();
+          setUpdates(undefined);
+          throw { code: "finish_failed" };
+        }
+        throw e;
+      }
       setChecks(undefined);
       setUpdates(undefined);
       setNotice(text("done"));
-      await refresh();
-      if (tab === "updates" && pending.request.action === "install") setJustInstalled(pending.plan);
+      const latest = await refresh();
+      if (
+        (pending.followUp || tab === "updates") &&
+        finishSupported &&
+        ["install", "update"].includes(pending.request.action)
+      ) {
+        setFinish(finishOptions(finishSupported, latest, pending.plan.tool, pending.plan.version, project));
+      }
+      if (tab === "updates" && ["install", "update", "set_default"].includes(pending.request.action))
+        setJustInstalled(pending.plan);
     });
   }
   function available(tool: Tool) {
     setTool(tool);
-    void run("available", async () => {
-      setRemote([]);
-      setLimit(40);
-      setQuery("");
-      setMakeDefault(false);
-      setLtsOnly(false);
-      setHideInstalled(false);
-      const result = await call<{ items: Release[] | null }>("sdk.available", { tool });
-      setRemote(result.items ?? []);
-    });
+    setRemote([]);
+    setLimit(40);
+    setQuery("");
+    setMakeDefault(false);
+    setLtsOnly(false);
+    setHideInstalled(false);
+    void queryData(
+      "available",
+      () => call<{ items: Release[] | null }>("sdk.available", { tool }),
+      (result) => setRemote(result.items ?? []),
+    );
   }
   const rows = installed.filter((i) => i.tool === tool).sort((a, b) => Number(b.current) - Number(a.current));
   const releases = filterReleases(remote ?? [], query, ltsOnly, hideInstalled);
@@ -257,7 +328,6 @@ export default function Manager({ call }: { call: Caller }) {
                 block
                 size="large"
                 className="min-w-[570px]"
-                disabled={!!busy}
                 options={["versions", "project", "updates", "storage", "doctor", "settings"].map((value) => ({
                   value,
                   label: label(value),
@@ -282,7 +352,6 @@ export default function Manager({ call }: { call: Caller }) {
                       <button
                         type="button"
                         key={id}
-                        disabled={!!busy}
                         aria-pressed={tool === id}
                         className="flex shrink-0 cursor-pointer items-center gap-3 rounded-xl border-none px-3 py-3 text-left text-sm transition-colors hover:brightness-95"
                         style={{
@@ -368,16 +437,13 @@ export default function Manager({ call }: { call: Caller }) {
                 {tab !== "project" && <Typography.Text type="secondary">{text(tab)}</Typography.Text>}
                 {tab === "updates" && (
                   <>
+                    {!finishSupported && <Alert type="info" showIcon title={text("legacySDK")} />}
                     <Button
                       className="self-start"
                       type="primary"
-                      disabled={!!busy || !supports("check_updates")}
-                      onClick={() =>
-                        void run("updates", async () => {
-                          setUpdates(undefined);
-                          setUpdates(await checkUpdates(call));
-                        })
-                      }
+                      loading={loading.includes("updates")}
+                      disabled={!supports("check_updates") || !!busy}
+                      onClick={() => void queryData("updates", () => checkUpdates(call), setUpdates)}
                     >
                       {label("check")}
                     </Button>
@@ -388,12 +454,23 @@ export default function Manager({ call }: { call: Caller }) {
                           {tools[justInstalled.tool]} · {justInstalled.version}
                         </strong>
                         <Tag color="green">{label("installed")}</Tag>
-                        <Button
-                          disabled={!!busy || !supports("set_default")}
-                          onClick={() => plan("set_default", justInstalled.tool, justInstalled.version)}
-                        >
-                          {label("set_default")}
-                        </Button>
+                        {!installed.some(
+                          (i) => i.tool === justInstalled.tool && i.version === justInstalled.version && i.current,
+                        ) && (
+                          <Button
+                            disabled={!!busy || !supports("set_default")}
+                            onClick={() => plan("set_default", justInstalled.tool, justInstalled.version)}
+                          >
+                            {label("set_default")}
+                          </Button>
+                        )}
+                        {installed.some(
+                          (i) => i.tool === justInstalled.tool && i.version !== justInstalled.version && i.managed,
+                        ) && (
+                          <Button disabled={!!busy} onClick={() => setTab("storage")}>
+                            {label("reviewOld")}
+                          </Button>
+                        )}
                       </Flex>
                     )}
                     {updates?.length === 0 && empty}
@@ -441,9 +518,15 @@ export default function Manager({ call }: { call: Caller }) {
                 )}
                 {tab === "storage" && (
                   <StoragePanel
-                    key={diskRevision}
-                    call={call}
-                    run={run}
+                    rows={diskRows}
+                    scanning={loading.includes("disk")}
+                    scan={() =>
+                      void queryData(
+                        "disk",
+                        () => call<DiskRow[]>("sdk.disk"),
+                        (data) => setDiskRows(data.sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0))),
+                      )
+                    }
                     busy={!!busy}
                     project={project}
                     review={review}
@@ -515,10 +598,13 @@ export default function Manager({ call }: { call: Caller }) {
                     <Button
                       type="primary"
                       className="self-start"
-                      disabled={!!busy || !supports("doctor")}
+                      loading={loading.includes("doctor")}
+                      disabled={!supports("doctor")}
                       onClick={() =>
-                        void run("doctor", async () =>
-                          setChecks((await call<{ checks: Check[] }>("sdk.doctor")).checks),
+                        void queryData(
+                          "doctor",
+                          () => call<{ checks: Check[] }>("sdk.doctor"),
+                          (data) => setChecks(data.checks),
                         )
                       }
                     >
@@ -636,6 +722,8 @@ export default function Manager({ call }: { call: Caller }) {
         size="min(460px,95vw)"
         onClose={() => {
           if (!busy) {
+            reads.current.delete("available");
+            setLoading([...reads.current.keys()]);
             setRemote(undefined);
             setError("");
           }
@@ -679,7 +767,7 @@ export default function Manager({ call }: { call: Caller }) {
           <Checkbox checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)}>
             {label("makeDefault")}
           </Checkbox>
-          {!busy && !error && !releases.length && empty}
+          {loading.includes("available") ? <Spin /> : !busy && !error && !releases.length && empty}
           {releases.slice(0, limit).map((r) => (
             <Flex key={r.version} align="center" gap={8} wrap>
               <strong className="break-all font-mono">{r.version}</strong>
@@ -696,13 +784,64 @@ export default function Manager({ call }: { call: Caller }) {
           {limit < releases.length && <Button onClick={() => setLimit(limit + 40)}>{label("more")}</Button>}
         </Flex>
       </Drawer>
+      {finish && (
+        <Modal
+          open
+          title={label("finish_update")}
+          okText={label("review")}
+          cancelText={label("cancel")}
+          onCancel={() => setFinish(undefined)}
+          onOk={() => {
+            const { tool, version, previous, migrate, prune } = finish;
+            setFinish(undefined);
+            void run("plan", async () => {
+              const request: Change = {
+                action: "finish_update",
+                tool,
+                version,
+                previous,
+                migrate,
+                prune,
+                setDefault: true,
+              };
+              const result = await call<Plan>("sdk.plan", request);
+              if (result.version !== version || result.tool !== tool) throw { code: "expired" };
+              setPending({ request, plan: result });
+            });
+          }}
+        >
+          <Flex vertical gap={12}>
+            <Flex align="center" gap={10}>
+              <ToolBadge tool={finish.tool} />
+              <strong>
+                {tools[finish.tool]} · {finish.previous} → {finish.version}
+              </strong>
+            </Flex>
+            <Typography.Text type="secondary">{text("finish_update")}</Typography.Text>
+            {(finish.tool === "nodejs" || finish.tool === "maven") && (
+              <Checkbox checked={finish.migrate} onChange={(e) => setFinish({ ...finish, migrate: e.target.checked })}>
+                {text("move_" + finish.tool)}
+              </Checkbox>
+            )}
+            <Checkbox
+              disabled={!finish.canPrune}
+              checked={finish.prune}
+              onChange={(e) => setFinish({ ...finish, prune: e.target.checked })}
+            >
+              {t("zdx.label.sdk.prune", { version: finish.previous })}
+            </Checkbox>
+            {!finish.canPrune && <Typography.Text type="secondary">{text("keepOld")}</Typography.Text>}
+            {finish.prune && <Alert showIcon type="warning" title={text("cleanupRisk")} />}
+          </Flex>
+        </Modal>
+      )}
       <Modal
         centered
         open={!!pending}
         title={pending && label(pending.request.action)}
         okText={label("confirm")}
         cancelText={label("cancel")}
-        okButtonProps={{ danger: pending?.request.action === "uninstall" }}
+        okButtonProps={{ danger: pending?.request.action === "uninstall" || pending?.request.prune }}
         onOk={execute}
         onCancel={() => setPending(undefined)}
       >
@@ -713,6 +852,11 @@ export default function Manager({ call }: { call: Caller }) {
             </Typography.Text>
             {pending.plan.path && <Typography.Text className="break-all">{pending.plan.path}</Typography.Text>}
             <Typography.Text>{text(pending.request.action)}</Typography.Text>
+            {pending.request.migrate && <Typography.Text>{text("move_" + pending.request.tool)}</Typography.Text>}
+            {pending.request.prune && (
+              <Alert showIcon type="warning" title={t("zdx.label.sdk.prune", { version: pending.request.previous })} />
+            )}
+            {pending.followUp && <Typography.Text>{text("afterInstall")}</Typography.Text>}
             {pending.request.setDefault && <Typography.Text>{label("makeDefault")}</Typography.Text>}
           </Flex>
         )}
