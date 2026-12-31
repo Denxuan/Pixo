@@ -1,3 +1,4 @@
+mod app_icon;
 mod app_update;
 mod clipboard;
 mod command_list;

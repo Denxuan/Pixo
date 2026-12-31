@@ -1,5 +1,6 @@
+import { AppIconContext } from "@/hooks/useAppIcon";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { setBackground, setTrayIcon, systemHostOs } from "@/api/system";
+import { setAppIcon, setBackground, setTrayIcon, systemHostOs } from "@/api/system";
 
 import BootScreen from "@/components/BootScreen";
 import { useSharedSettings } from "@/hooks/useSharedSettings";
@@ -108,6 +109,16 @@ export default function App() {
   const hydrated = useSettingsHydrated();
   useSharedSettings(appWindow);
   const dark = surface === "overlay" || surface === "pin" || surface === "delay" || isDarkTheme(mode, systemDark);
+  const appIcon = dark ? "/pixo-icon.png" : "/pixo-icon-light.png";
+  useEffect(() => {
+    if (!appWindow || !hydrated) return;
+    const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (favicon) favicon.href = appIcon;
+    if (isDesktop()) {
+      void setAppIcon(dark).catch((error) => console.error("Failed to apply app icon", error));
+    }
+  }, [appIcon, appWindow, dark, hydrated]);
+
   const material = useWindowMaterial(appWindow);
   const translucent = appWindow && materialIsTranslucent(material);
 
@@ -165,9 +176,11 @@ export default function App() {
       <IllustrationVars active={illustrated} canvas={appWindow} dark={dark} translucent={translucent} />
       <ScrollbarTone />
         <div className={dark ? "dark h-full overflow-hidden" : "h-full overflow-hidden"} style={{ colorScheme: dark ? "dark" : "light", background: surface === "panel" || surface === "recorder" || surface === "camera" || surface === "overlay" || surface === "pin" || surface === "delay" ? "transparent" : surface === "scroll" ? "#1c1c1c" : appWindow ? (translucent ? "transparent" : undefined) : "#000" }}>
+        <AppIconContext.Provider value={appIcon}>
         <Suspense fallback={appWindow ? <BootScreen /> : null}>
           {surface === "recorder" ? <ScreenshotRecorder /> : surface === "delay" ? <ScreenshotDelay /> : surface === "camera" ? <ScreenshotCamera /> : surface === "scroll" ? <ScreenshotScrollHud /> : surface === "overlay" ? <ScreenshotOverlay /> : surface === "pin" ? <ScreenshotPin /> : surface === "panel" ? <ClipboardPanel /> : <AppRouter />}
         </Suspense>
+        </AppIconContext.Provider>
       </div>
     </ConfigProvider>
   );

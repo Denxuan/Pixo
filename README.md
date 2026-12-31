@@ -39,3 +39,9 @@ macOS 发行包使用固定自签名且未经 Apple 公证。首次打开时 mac
 ## Recommended IDE Setup
 
 - [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+
+### macOS 图标
+
+使用完整 Xcode 26 或更高版本构建。Tauri 将 `src-tauri/icons/Pixo.icon` 编译为应用包内的 `Assets.car`。Finder 根据系统的图标外观设置选择白底或深色底。运行中的 Dock 图标跟随 Pixo 设置。旧系统和 DMG 挂载卷使用白底 `src-tauri/icons/icon.icns`。更新素材时请保留这个白底版本。
+
+发布工作流还会给构建机上的 DMG 文件设置 Finder 图标。GitHub Release 下载不会保留 macOS 资源叉。如需给本地文件设置相同图标，在仓库根目录运行 `swift scripts/set-dmg-icon.swift "/path/to/Pixo.dmg"`。此操作不改变 DMG 的 SHA-256。

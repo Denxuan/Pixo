@@ -61,3 +61,4 @@ export function importBundle(kind: "hosts" | "endpoints", title: string) {
   if (!isDesktop()) return Promise.resolve(null);
   return invoke<BundleReport | null>("system_import_bundle", { kind, title });
 }
+export const setAppIcon = (dark: boolean) => invoke<void>("set_app_icon", { dark });

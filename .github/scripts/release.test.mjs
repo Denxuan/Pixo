@@ -168,3 +168,19 @@ test("plugin packages publish separately from the app", () => {
   assert.match(publish, /Plugin packages for Pixo\./);
   assert.doesNotMatch(plugins, /tags:/);
 });
+
+test("macOS ships a two-appearance prism and a static volume icon", () => {
+  const read = (path) => readFileSync(new URL("../../src-tauri/" + path, import.meta.url));
+  const { bundle } = JSON.parse(read("tauri.macos.conf.json"));
+  const document = bundle.icon.find((path) => path.endsWith(".icon"));
+  const icon = JSON.parse(read(document + "/icon.json"));
+  const fills = icon["fill-specializations"];
+  const light = fills.find((item) => !item.appearance).value.solid;
+  const dark = fills.find((item) => item.appearance === "dark").value.solid;
+  assert.match(light, /^extended-srgb:0\.98/);
+  assert.match(dark, /^extended-srgb:0\.07/);
+  const layer = read(document + "/Assets/" + icon.groups[0].layers[0]["image-name"]);
+  assert.equal(layer.readUInt32BE(16), 1024);
+  assert.equal(layer.readUInt32BE(20), 1024);
+  assert.equal(read(bundle.icon.find((path) => path.endsWith(".icns"))).toString("ascii", 0, 4), "icns");
+});

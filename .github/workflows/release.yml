@@ -91,6 +91,10 @@ jobs:
           APPLE_SIGNING_IDENTITY: 0C8919D845D4DB02FBE57A62A8455D1ECD170353
         run: |
           set -euo pipefail
+          xcodebuild -version
+          test "$(xcodebuild -version | awk '/^Xcode / { split($2, v, "."); print v[1] }')" -ge 26
+          xcrun --find actool
+          xcrun --find assetutil
           pnpm tauri build --target "${{ matrix.target }}" --bundles dmg
           dmg="$(echo src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)"
           mount_point="$RUNNER_TEMP/pixo-dmg"
@@ -99,6 +103,12 @@ jobs:
           trap cleanup EXIT
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount_point"
           app="$mount_point/pixo.app"
+          resources="$app/Contents/Resources"
+          test -s "$resources/Assets.car"
+          icon_name="$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")"
+          test -n "$icon_name"
+          xcrun assetutil --info "$resources/Assets.car" > "$RUNNER_TEMP/pixo-assets.json"
+          cmp src-tauri/icons/icon.icns "$mount_point/.VolumeIcon.icns"
           codesign --verify --deep --strict --verbose=2 "$app"
           if codesign -dvvv "$app" 2>&1 | grep -q "Signature=adhoc"; then
             echo "macOS build was ad hoc signed." >&2
@@ -120,6 +130,9 @@ jobs:
           trap - EXIT
           version=$(node .github/scripts/release-version.mjs)
           node .github/scripts/release-assets.mjs collect --system macos --arch "${{ matrix.arch }}" --version "$version" --bundle "src-tauri/target/${{ matrix.target }}/release/bundle" --out release-assets
+          swift scripts/set-dmg-icon.swift release-assets/*.dmg
+          xattr -p com.apple.ResourceFork release-assets/*.dmg >/dev/null
+          cmp "$dmg" release-assets/*.dmg
       - name: Build Linux packages
         if: matrix.platform == 'linux'
         run: |

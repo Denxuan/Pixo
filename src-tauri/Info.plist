@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDisplayName</key>
+	<string>Pixo</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Pixo 会打开摄像头，并在录屏区域右下角显示实时画面。</string>
 	<key>NSMicrophoneUsageDescription</key>

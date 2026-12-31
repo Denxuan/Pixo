@@ -1,3 +1,4 @@
+import { useAppIcon } from "@/hooks/useAppIcon";
 import { listen } from "@tauri-apps/api/event";
 
 import { clipboardCopy, clipboardList, clipboardStatus } from "@/api/clipboard";
@@ -17,6 +18,7 @@ import { formatRelativeTime } from "@/utils/time";
 const SEARCH_LIMIT = 6;
 
 export default function HomePage({ onDismiss, presence }: { onDismiss?: () => void; presence: ReturnType<typeof useToolPresence> }) {
+  const appIcon = useAppIcon();
   const palette = Boolean(onDismiss);
   const scope = palette ? "palette" : "home";
   const { t, i18n } = useTranslation();
@@ -149,7 +151,7 @@ export default function HomePage({ onDismiss, presence }: { onDismiss?: () => vo
         style={palette ? undefined : { marginTop: "clamp(8px, calc(50vh - 274px), 200px)" }}>
         {!palette && (
           <h1 className="m-0 flex items-center justify-center gap-3 text-[34px] font-semibold tracking-[-1.3px]" style={{ color: token.colorText }}>
-            <img src="/pixo-icon.png" width={48} height={48} alt="" />Pixo
+            <img src={appIcon} width={48} height={48} alt="" />Pixo
           </h1>
         )}
         <Input

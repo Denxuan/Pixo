@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset=".55" stop-color="#FBFCFF"/>
+      <stop offset="1" stop-color="#E4EAF4"/>
+    </linearGradient>
+    <radialGradient id="ambient" cx=".2" cy=".1" r=".9">
+      <stop offset="0" stop-color="#546CBB" stop-opacity=".035"/>
+      <stop offset="1" stop-color="#546CBB" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8E9FC9" stop-opacity=".65"/>
+      <stop offset=".5" stop-color="#95A7D5" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#8E9FC9" stop-opacity=".19"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1=".3" x2="1" y2=".7">
+      <stop offset="0" stop-color="#4185BB"/>
+      <stop offset=".48" stop-color="#253D81"/>
+      <stop offset=".68" stop-color="#5448AA"/>
+      <stop offset="1" stop-color="#695FCF"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".08" y1=".03" x2=".94" y2=".96">
+      <stop offset="0" stop-color="#94EDFA"/>
+      <stop offset=".31" stop-color="#54C5F9"/>
+      <stop offset=".58" stop-color="#448BF4"/>
+      <stop offset=".82" stop-color="#786AF3"/>
+      <stop offset="1" stop-color="#B990FF"/>
+    </linearGradient>
+    <linearGradient id="leftFacet" x1=".1" y1="0" x2=".94" y2="1">
+      <stop offset="0" stop-color="#F4FCFF" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#58CDE8" stop-opacity=".04"/>
+    </linearGradient>
+    <linearGradient id="rightFacet" x1="0" y1="0" x2="1" y2=".9">
+      <stop offset="0" stop-color="#B6E7FF" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#6461DF" stop-opacity=".66"/>
+    </linearGradient>
+    <linearGradient id="frontFacet" x1=".1" y1=".1" x2="1" y2="1">
+      <stop offset="0" stop-color="#B3F2F4" stop-opacity=".78"/>
+      <stop offset=".66" stop-color="#6798EA" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#B0A0F6" stop-opacity=".67"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".94"/>
+      <stop offset=".44" stop-color="#E5F3FF" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#E9E2FF" stop-opacity=".64"/>
+    </linearGradient>
+    <filter id="shadow" x="-35%" y="-60%" width="170%" height="240%">
+      <feGaussianBlur stdDeviation="26"/>
+    </filter>
+    <path id="prism" fill-rule="evenodd"
+      d="M476 230Q512 202 548 230L785 422Q819 450 785 478L548 670Q512 698 476 670L239 478Q205 450 239 422Z
+         M493 379Q512 364 531 379L603 437Q619 450 603 463L531 521Q512 536 493 521L421 463Q405 450 421 437Z"/>
+    <clipPath id="prismClip">
+      <path clip-rule="evenodd"
+        d="M476 230Q512 202 548 230L785 422Q819 450 785 478L548 670Q512 698 476 670L239 478Q205 450 239 422Z
+           M493 379Q512 364 531 379L603 437Q619 450 603 463L531 521Q512 536 493 521L421 463Q405 450 421 437Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Neutral, softly lit tile with transparent exterior. -->
+  <rect x="58" y="58" width="908" height="908" rx="215" fill="url(#background)"/>
+  <rect x="58" y="58" width="908" height="908" rx="215" fill="url(#ambient)"/>
+  <rect x="61" y="61" width="902" height="902" rx="212" fill="none" stroke="url(#rim)" stroke-width="6"/>
+
+  <!-- A floating optical prism: thick translucent body and faceted upper surface. -->
+  <ellipse cx="512" cy="745" rx="265" ry="48" fill="#516AA0" opacity=".32" filter="url(#shadow)"/>
+  <use href="#prism" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#prism" transform="translate(0 100)" fill="url(#side)" stroke="#617BCB" stroke-opacity=".44" stroke-width="3"/>
+  <path d="M220 450L220 550Q220 567 239 578L476 770Q512 798 548 770L785 578Q804 565 804 550V450L548 670Q512 698 476 670Z"
+        fill="url(#side)"/>
+  <path d="M512 684V784M220 550Q220 567 239 578L476 770Q512 798 548 770L785 578Q804 565 804 550"
+        fill="none" stroke="#A4B6F4" stroke-opacity=".35" stroke-width="3"/>
+  <path d="M420 450V529L493 588Q512 603 531 588L604 529V450L531 521Q512 536 493 521Z"
+        fill="#17264A" opacity=".84"/>
+
+  <use href="#prism" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#prism" fill="url(#face)"/>
+  <g clip-path="url(#prismClip)">
+    <path d="M512 201L512 365L405 450H205Z" fill="url(#leftFacet)"/>
+    <path d="M512 201L819 450H619L512 365Z" fill="url(#rightFacet)"/>
+    <path d="M205 450H405L512 535L619 450H819L512 699Z" fill="url(#frontFacet)"/>
+    <path d="M512 211V374M219 450H413M611 450H805M512 526V689" fill="none" stroke="#94EDFA" stroke-opacity=".2" stroke-width="3"/>
+  </g>
+  <use href="#prism" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#prism" fill="none" stroke="url(#edge)" stroke-width="4"/>
+</svg>
