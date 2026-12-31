@@ -174,9 +174,27 @@ function bindCopy() {
   });
 }
 
+
+const views = document.querySelectorAll<HTMLButtonElement>("[data-view]");
+const preview = document.querySelector<HTMLAnchorElement>(".preview")!;
+const screenshot = preview.querySelector("img")!;
+
+function showView(button: HTMLButtonElement) {
+  for (const view of views) view.setAttribute("aria-pressed", String(view === button));
+  preview.href = `${import.meta.env.BASE_URL}${button.dataset.view}.png`;
+  screenshot.src = preview.href;
+  screenshot.alt = button.textContent ?? "";
+}
+
+for (const button of views) button.addEventListener("click", () => showView(button));
+
 await readArchitecture();
 applyCopy();
+showView(views[0]);
 bindSearch();
-bindLang(() => applyCopy());
+bindLang(() => {
+  applyCopy();
+  screenshot.alt = document.querySelector('[data-view][aria-pressed="true"]')?.textContent ?? "";
+});
 bindCopy();
 void loadRelease();
