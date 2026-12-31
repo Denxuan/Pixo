@@ -9,7 +9,7 @@
     "zh-CN": "管理 Java、Node.js、Go、Rust 等开发环境与项目版本",
     "en": "Manage Java, Node.js, Go, Rust and project toolchains"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "order": 70,
   "engines": {
     "pixo": "^1.0.0"
@@ -95,6 +95,14 @@
       {
         "command": "sdk.project",
         "title": "Project"
+      },
+      {
+        "command": "sdk.refresh_project",
+        "title": "Refresh project versions"
+      },
+      {
+        "command": "sdk.save_project",
+        "title": "Save project version"
       },
       {
         "command": "sdk.plan",

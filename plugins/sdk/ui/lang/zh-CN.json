@@ -36,7 +36,17 @@
         "makeDefault": "安装后设为默认",
         "more": "加载更多",
         "confirm": "确认执行",
-        "cancel": "取消"
+        "cancel": "取消",
+        "shared": "项目共享",
+        "local": "本地覆盖",
+        "choose": "选择版本",
+        "chooseVersion": "选择 {{tool}} 版本",
+        "saveTitle": "修改 {{tool}} 项目版本",
+        "save": "保存版本",
+        "unset": "未设置",
+        "ltsOnly": "仅看 LTS",
+        "hideInstalled": "隐藏已安装",
+        "unknown": "分支数据缺失，无法确认更新"
       }
     },
     "placeholder": {
@@ -54,8 +64,8 @@
         "loading": "正在读取 SDK 信息…",
         "applying": "正在修改开发环境，请等待完成再退出 Pixo。",
         "downloading": "正在下载并校验 SDK…",
-        "updates": "向上游查询已安装工具的稳定版本。更新不会自动清理旧版本。",
-        "project": "读取所选目录和父目录的 .sdk-version，仅比较完整版本号，不展示环境变量。",
+        "updates": "Node.js 和 Java 的 LTS 版本只检查同一主版本的更新，Java 保持原发行商。安装更新不会切换默认版本或删除旧版本。",
+        "project": "从已安装的版本中选择，保存到所选目录。文件不存在时会自动创建，不会修改全局默认版本。",
         "noProject": "没有找到 .sdk-version",
         "doctor": "检查本地 SDK 状态、默认版本和安装路径。",
         "settings": "选择可信的 SDK 可执行文件，或恢复自动检测。终端与插件共用 SDK 的本地版本记录。",
@@ -82,8 +92,20 @@
           "timeout": "操作超时，请刷新并确认当前状态。",
           "missing": "未找到 SDK，请刷新并重新连接。",
           "unsupported": "当前 SDK 或平台不支持此操作。",
-          "dialog": "无法打开系统选择窗口。"
-        }
+          "dialog": "无法打开系统选择窗口。",
+          "project_file": "请检查配置文件是否可读、不是符号链接且不超过 1 MB。",
+          "stale": "项目配置已变化，请重新选择目录后再试。",
+          "saved_refresh": "已保存，但读取结果失败，请重新选择目录确认。",
+          "uninstalled": "此版本已不在本地，请重新选择目录并检查安装状态。"
+        },
+        "shared": "左侧显示项目生效版本（含继承）。右侧修改当前目录的共享配置，本地配置优先。",
+        "local": "本地配置优先于同目录的共享配置。如需仅在本机使用，请将 .sdk-version.local 加入 .gitignore。",
+        "effective": "项目生效 · {{version}}",
+        "unpinned": "项目未指定",
+        "override": "本地配置优先，保存后仍会使用 {{version}}。要切换当前版本，请修改本地覆盖。",
+        "locked": "将移除此工具旧版本的校验值。",
+        "saved": "已保存项目配置。已打开的终端可能需要重新加载环境。",
+        "results": "共 {{total}} 个版本"
       }
     }
   }

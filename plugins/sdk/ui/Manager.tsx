@@ -1,16 +1,19 @@
+import ProjectEditor from "@plugins/sdk/ui/ProjectEditor";
+import ToolBadge from "@plugins/sdk/ui/ToolBadge";
 import Page from "@/components/Page";
 import {
   ids,
   tools,
   codes,
-  projectRows,
+  checkUpdates,
+  filterReleases,
   type Connection,
   type Change,
   type Check,
   type Caller,
   type Release,
   type Plan,
-  type Project,
+  type Workspace,
   type Tool,
   type Update,
 } from "@plugins/sdk/ui/model";
@@ -26,9 +29,12 @@ export default function Manager({ call }: { call: Caller }) {
   const [installed, setInstalled] = useState<Release[]>([]);
   const [remote, setRemote] = useState<Release[]>();
   const [updates, setUpdates] = useState<Update[]>();
-  const [project, setProject] = useState<Project>();
+  const [project, setProject] = useState<Workspace>();
   const [checks, setChecks] = useState<Check[]>();
   const [query, setQuery] = useState("");
+  const [ltsOnly, setLtsOnly] = useState(false);
+  const [hideInstalled, setHideInstalled] = useState(false);
+  const [justInstalled, setJustInstalled] = useState<Plan>();
   const [makeDefault, setMakeDefault] = useState(false);
   const [pending, setPending] = useState<{ request: Change; plan: Plan }>();
   const [bootstrap, setBootstrap] = useState(false);
@@ -44,6 +50,7 @@ export default function Manager({ call }: { call: Caller }) {
     setBusy(key);
     setError("");
     setNotice("");
+    if (key !== "plan") setJustInstalled(undefined);
     try {
       await operation();
     } catch (e) {
@@ -73,9 +80,15 @@ export default function Manager({ call }: { call: Caller }) {
     void connect();
   }, []);
   function plan(action: Change["action"], target: Tool, version = "") {
-    const request = { action, tool: target, version, setDefault: action === "install" && makeDefault };
+    const request = {
+      action,
+      tool: target,
+      version,
+      setDefault: action === "install" && remote !== undefined && makeDefault,
+    };
     void run("plan", async () => {
       const result = await call<Plan>("sdk.plan", request);
+      if (tab === "updates" && version && result.version !== version) throw { code: "expired" };
       setPending({ request, plan: result });
     });
   }
@@ -89,10 +102,24 @@ export default function Manager({ call }: { call: Caller }) {
       setUpdates(undefined);
       setNotice(text("done"));
       await refresh();
+      if (tab === "updates" && pending.request.action === "install") setJustInstalled(pending.plan);
     });
   }
-  const rows = installed.filter((i) => i.tool === tool);
-  const releases = (remote ?? []).filter((i) => i.version.toLowerCase().includes(query.toLowerCase().trim()));
+  function available(tool: Tool) {
+    setTool(tool);
+    void run("available", async () => {
+      setRemote([]);
+      setLimit(40);
+      setQuery("");
+      setMakeDefault(false);
+      setLtsOnly(false);
+      setHideInstalled(false);
+      const result = await call<{ items: Release[] | null }>("sdk.available", { tool });
+      setRemote(result.items ?? []);
+    });
+  }
+  const rows = installed.filter((i) => i.tool === tool).sort((a, b) => Number(b.current) - Number(a.current));
+  const releases = filterReleases(remote ?? [], query, ltsOnly, hideInstalled);
   const frame = {
     background: token.colorBgContainer,
     border: "1px solid " + token.colorBorderSecondary,
@@ -126,7 +153,17 @@ export default function Manager({ call }: { call: Caller }) {
       extra={
         <Flex gap={8} align="center">
           {connection?.connected && <Tag color="success">SDK {connection.version}</Tag>}
-          <Button disabled={!!busy} onClick={() => void connect()}>
+          <Button
+            disabled={!!busy}
+            onClick={() => {
+              if (tab === "project" && project) {
+                void run("refresh", async () => {
+                  await refresh();
+                  setProject(await call<Workspace>("sdk.refresh_project", { revision: project.revision }));
+                });
+              } else void connect();
+            }}
+          >
             {label("refresh")}
           </Button>
         </Flex>
@@ -160,6 +197,9 @@ export default function Manager({ call }: { call: Caller }) {
           <>
             <div className="shrink-0 overflow-x-auto">
               <Segmented
+                block
+                size="large"
+                className="min-w-[480px]"
                 disabled={!!busy}
                 options={["versions", "updates", "project", "doctor", "settings"].map((value) => ({
                   value,
@@ -176,7 +216,7 @@ export default function Manager({ call }: { call: Caller }) {
             {tab === "versions" ? (
               <div className="flex min-h-0 flex-1 overflow-hidden max-sm:flex-col" style={frame}>
                 <div
-                  className="flex w-48 shrink-0 flex-col gap-1 overflow-auto p-2 max-sm:w-auto max-sm:flex-row"
+                  className="flex w-52 shrink-0 flex-col gap-1 overflow-auto p-2 max-sm:w-auto max-sm:flex-row"
                   style={{ background: token.colorFillQuaternary }}
                 >
                   {ids.map((id) => {
@@ -187,17 +227,21 @@ export default function Manager({ call }: { call: Caller }) {
                         key={id}
                         disabled={!!busy}
                         aria-pressed={tool === id}
-                        className="flex shrink-0 cursor-pointer flex-col gap-1 rounded-lg border-none px-3 py-2 text-left text-sm"
+                        className="flex shrink-0 cursor-pointer items-center gap-3 rounded-xl border-none px-3 py-3 text-left text-sm transition-colors hover:brightness-95"
                         style={{
-                          background: tool === id ? token.colorPrimaryBg : "transparent",
+                          background: tool === id ? token.colorBgContainer : "transparent",
+                          boxShadow: tool === id ? token.boxShadowTertiary : undefined,
                           color: tool === id ? token.colorPrimary : token.colorText,
                         }}
                         onClick={() => setTool(id)}
                       >
-                        <strong>{tools[id]}</strong>
-                        <span className="max-w-full truncate text-xs" style={muted}>
-                          {current?.version ?? label("noDefault")}
-                        </span>
+                        <ToolBadge tool={id} />
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <strong>{tools[id]}</strong>
+                          <span className="max-w-full truncate text-xs" style={muted}>
+                            {current?.version ?? label("noDefault")}
+                          </span>
+                        </div>
                       </button>
                     );
                   })}
@@ -215,16 +259,7 @@ export default function Manager({ call }: { call: Caller }) {
                     <Button
                       type="primary"
                       disabled={!!busy || !supports("available_versions")}
-                      onClick={() =>
-                        void run("available", async () => {
-                          setRemote([]);
-                          setLimit(40);
-                          setQuery("");
-                          setMakeDefault(false);
-                          const result = await call<{ items: Release[] | null }>("sdk.available", { tool });
-                          setRemote(result.items ?? []);
-                        })
-                      }
+                      onClick={() => available(tool)}
                     >
                       {label("add")}
                     </Button>
@@ -235,6 +270,7 @@ export default function Manager({ call }: { call: Caller }) {
                       className="mt-4 flex flex-col gap-2 rounded-xl p-4"
                       key={item.version}
                       style={{
+                        background: item.current ? token.colorPrimaryBg : undefined,
                         border: "1px solid " + (item.current ? token.colorPrimaryBorder : token.colorBorderSecondary),
                       }}
                     >
@@ -272,7 +308,7 @@ export default function Manager({ call }: { call: Caller }) {
               </div>
             ) : (
               <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-5" style={frame}>
-                <Typography.Text type="secondary">{text(tab)}</Typography.Text>
+                {tab !== "project" && <Typography.Text type="secondary">{text(tab)}</Typography.Text>}
                 {tab === "updates" && (
                   <>
                     <Button
@@ -280,22 +316,63 @@ export default function Manager({ call }: { call: Caller }) {
                       type="primary"
                       disabled={!!busy || !supports("check_updates")}
                       onClick={() =>
-                        void run("updates", async () =>
-                          setUpdates((await call<{ items: Update[] }>("sdk.updates")).items ?? []),
-                        )
+                        void run("updates", async () => {
+                          setUpdates(undefined);
+                          setUpdates(await checkUpdates(call));
+                        })
                       }
                     >
                       {label("check")}
                     </Button>
+                    {justInstalled && (
+                      <Flex wrap align="center" gap={10}>
+                        <ToolBadge tool={justInstalled.tool} />
+                        <strong>
+                          {tools[justInstalled.tool]} · {justInstalled.version}
+                        </strong>
+                        <Tag color="green">{label("installed")}</Tag>
+                        <Button
+                          disabled={!!busy || !supports("set_default")}
+                          onClick={() => plan("set_default", justInstalled.tool, justInstalled.version)}
+                        >
+                          {label("set_default")}
+                        </Button>
+                      </Flex>
+                    )}
                     {updates?.length === 0 && empty}
                     {updates?.map((u) => (
-                      <Flex key={u.tool} gap={12} wrap align="center">
+                      <Flex
+                        key={u.tool + u.current}
+                        gap={12}
+                        wrap
+                        align="center"
+                        className="rounded-xl p-3"
+                        style={{ background: token.colorFillQuaternary }}
+                      >
+                        <ToolBadge tool={u.tool} />
                         <strong>{tools[u.tool]}</strong>
+                        {u.lts && <Tag color="green">LTS</Tag>}
                         <span>
-                          {u.current || label("noDefault")} → {u.latest}
+                          {u.current || label("noDefault")} {u.current !== u.latest && <>→ {u.latest}</>}
                         </span>
-                        {u.available ? (
-                          <Button disabled={!!busy || !supports("update")} onClick={() => plan("update", u.tool)}>
+                        <div className="flex-1" />
+                        {u.unknown ? (
+                          <Tag color="warning">{label("unknown")}</Tag>
+                        ) : u.alreadyInstalled ? (
+                          <Flex align="center" gap={8} wrap>
+                            <Tag color="green">{label("installed")}</Tag>
+                            <Button
+                              disabled={!!busy || !supports("set_default")}
+                              onClick={() => plan("set_default", u.tool, u.latest)}
+                            >
+                              {label("set_default")}
+                            </Button>
+                          </Flex>
+                        ) : u.available ? (
+                          <Button
+                            disabled={!!busy || !supports(u.lts ? "install" : "update")}
+                            onClick={() => (u.lts ? plan("install", u.tool, u.latest) : plan("update", u.tool))}
+                          >
                             {label("update")}
                           </Button>
                         ) : (
@@ -306,36 +383,35 @@ export default function Manager({ call }: { call: Caller }) {
                   </>
                 )}
                 {tab === "project" && (
-                  <>
-                    <Button
-                      type="primary"
-                      className="self-start"
-                      disabled={!!busy || !supports("project_versions")}
-                      onClick={() =>
-                        void run("project", async () => {
-                          const result = await call<Project | null>("sdk.project");
-                          if (result) setProject(result);
-                        })
-                      }
-                    >
-                      {label("chooseProject")}
-                    </Button>
-                    {project &&
-                      (project.found ? (
-                        <>
-                          <Typography.Text className="break-all select-text">{project.file}</Typography.Text>
-                          {projectRows(project, installed).map((r) => (
-                            <Flex key={r.tool} align="center" gap={12} wrap>
-                              <strong>{tools[r.tool]}</strong>
-                              <span>{r.version}</span>
-                              <Tag>{label(r.state)}</Tag>
-                            </Flex>
-                          ))}
-                        </>
-                      ) : (
-                        <Empty description={text("noProject")} />
-                      ))}
-                  </>
+                  <ProjectEditor
+                    key={project?.directory}
+                    project={project}
+                    installed={installed}
+                    busy={!!busy || !supports("project_versions")}
+                    install={supports("available_versions") ? available : undefined}
+                    choose={() =>
+                      void run("project", async () => {
+                        const result = await call<Workspace | null>("sdk.project");
+                        if (result) {
+                          setProject(result);
+                          await refresh();
+                        }
+                      })
+                    }
+                    save={(scope, tool, version) =>
+                      void run("save", async () => {
+                        const result = await call<Workspace>("sdk.save_project", {
+                          revision: project?.revision,
+                          scope,
+                          tool,
+                          version,
+                          confirm: true,
+                        });
+                        setProject(result);
+                        setNotice(text("saved"));
+                      })
+                    }
+                  />
                 )}
                 {tab === "doctor" && (
                   <>
@@ -411,6 +487,29 @@ export default function Manager({ call }: { call: Caller }) {
               setLimit(40);
             }}
           />
+          <Flex wrap align="center" gap={12}>
+            {remote?.some((r) => r.lts) && (
+              <Checkbox
+                checked={ltsOnly}
+                onChange={(e) => {
+                  setLtsOnly(e.target.checked);
+                  setLimit(40);
+                }}
+              >
+                {label("ltsOnly")}
+              </Checkbox>
+            )}
+            <Checkbox
+              checked={hideInstalled}
+              onChange={(e) => {
+                setHideInstalled(e.target.checked);
+                setLimit(40);
+              }}
+            >
+              {label("hideInstalled")}
+            </Checkbox>
+            <Typography.Text type="secondary">{t("zdx.text.sdk.results", { total: releases.length })}</Typography.Text>
+          </Flex>
           <Checkbox checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)}>
             {label("makeDefault")}
           </Checkbox>

@@ -36,7 +36,17 @@
         "makeDefault": "Set as default after installation",
         "more": "Load more",
         "confirm": "Confirm",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "shared": "Shared",
+        "local": "Local override",
+        "choose": "Choose version",
+        "chooseVersion": "Choose {{tool}} version",
+        "saveTitle": "Change project version of {{tool}}",
+        "save": "Save version",
+        "unset": "Not set",
+        "ltsOnly": "LTS only",
+        "hideInstalled": "Hide installed",
+        "unknown": "Branch unavailable · unable to check"
       }
     },
     "placeholder": {
@@ -54,8 +64,8 @@
         "loading": "Reading SDK information…",
         "applying": "Applying changes. Keep Pixo open until the operation finishes.",
         "downloading": "Downloading and verifying SDK…",
-        "updates": "Check upstream stable releases for installed tools. Older versions are retained.",
-        "project": "Read .sdk-version in the selected directory and its parents. Only exact versions are compared. Environment variables stay private.",
+        "updates": "Node.js and Java LTS updates stay on the installed major version and Java distribution. Updates keep existing versions and defaults.",
+        "project": "Choose an installed version for this folder. Saving creates the file if needed and leaves global defaults unchanged.",
         "noProject": "No .sdk-version found",
         "doctor": "Check local SDK state, defaults and installation paths.",
         "settings": "Select a trusted SDK executable or restore automatic detection. The terminal and plugin share the local SDK registry.",
@@ -82,8 +92,20 @@
           "timeout": "Operation timed out. Refresh to check the current state.",
           "missing": "SDK not found. Refresh and reconnect.",
           "unsupported": "This SDK or platform does not support this operation.",
-          "dialog": "Could not open the system picker."
-        }
+          "dialog": "Could not open the system picker.",
+          "project_file": "Check that the file is readable, is not a symbolic link and is at most 1 MB.",
+          "stale": "Project settings changed. Reopen the folder and try again.",
+          "saved_refresh": "Saved, but the result could not be read. Reopen the folder to verify.",
+          "uninstalled": "This version is no longer installed. Reopen the folder to check installed versions."
+        },
+        "shared": "Effective versions include inherited settings. Edit shared pins on the right. Local pins take precedence.",
+        "local": "Local pins override shared pins in this folder. Add .sdk-version.local to .gitignore to keep it private.",
+        "effective": "Effective · {{version}}",
+        "unpinned": "No project pin",
+        "override": "The local override will keep {{version}} active. Edit the local file to switch versions.",
+        "locked": "This removes the checksum for the previous version of this tool.",
+        "saved": "Project settings saved. Reload the environment in open terminals if needed.",
+        "results": "{{total}} versions"
       }
     }
   }

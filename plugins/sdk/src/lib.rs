@@ -8,6 +8,7 @@ use std::{
 };
 mod client;
 mod host;
+mod project;
 mod runtime;
 type Result<T> = std::result::Result<T, &'static str>;
 static OP: Mutex<()> = Mutex::new(());
@@ -96,16 +97,8 @@ fn tool(p: &Value) -> Result<&str> {
         })
         .ok_or("invalid")
 }
-fn change(p: &Value, confirm: bool) -> Result<(&'static str, Value)> {
-    let name = match p["action"].as_str() {
-        Some("install") => "sdk_install",
-        Some("uninstall") => "sdk_uninstall",
-        Some("set_default") => "sdk_set_default",
-        Some("update") => "sdk_update",
-        _ => return Err("invalid"),
-    };
-    let version = p["version"].as_str().unwrap_or_default();
-    if (name != "sdk_update" && version.is_empty())
+fn validate_version(version: &str, optional: bool) -> Result<()> {
+    if (!optional && version.is_empty())
         || version.len() > 100
         || version.starts_with(['.', '-'])
         || version.contains("..")
@@ -115,6 +108,19 @@ fn change(p: &Value, confirm: bool) -> Result<(&'static str, Value)> {
     {
         return Err("invalid");
     }
+    Ok(())
+}
+
+fn change(p: &Value, confirm: bool) -> Result<(&'static str, Value)> {
+    let name = match p["action"].as_str() {
+        Some("install") => "sdk_install",
+        Some("uninstall") => "sdk_uninstall",
+        Some("set_default") => "sdk_set_default",
+        Some("update") => "sdk_update",
+        _ => return Err("invalid"),
+    };
+    let version = p["version"].as_str().unwrap_or_default();
+    validate_version(version, name == "sdk_update")?;
     Ok((
         name,
         json!({"tool":tool(p)?,"version":version,"set_default":p["setDefault"]==true && matches!(name,"sdk_install"|"sdk_update"),"dry_run":!confirm,"confirm":confirm}),
@@ -150,6 +156,7 @@ fn dispatch(command: &str, p: &Value) -> Result<Value> {
             }
         } else {
             fs::write(off, []).map_err(|_| "storage")?;
+            project::clear();
             PLAN.lock().unwrap_or_else(|e| e.into_inner()).take();
         }
         host::emit("enabled", &enabled);
@@ -178,9 +185,11 @@ fn dispatch(command: &str, p: &Value) -> Result<Value> {
         "sdk.updates" => client::call(&path, "sdk_check_updates", json!({})),
         "sdk.doctor" => client::call(&path, "sdk_doctor", json!({})),
         "sdk.project" => match host::pick(true)? {
-            Some(dir) => client::call(&path, "sdk_project_versions", json!({"directory":dir})),
+            Some(dir) => project::open(&path, dir),
             None => Ok(Value::Null),
         },
+        "sdk.refresh_project" => project::refresh(&path, p),
+        "sdk.save_project" if p["confirm"] == true => project::save(&path, p),
         "sdk.plan" => {
             let plan = preview(&path, p)?;
             *PLAN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending {
