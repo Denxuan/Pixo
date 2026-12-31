@@ -105,7 +105,7 @@ fn on_main_thread() -> bool {
     }
 }
 
-fn available() -> Result<(), &'static str> {
+pub(super) fn available() -> Result<(), &'static str> {
     #[cfg(target_os = "macos")]
     {
         return if unsafe { AXIsProcessTrusted() } != 0 {

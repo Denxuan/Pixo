@@ -42,6 +42,8 @@ export default defineConfig(() => ({
             "Modal",
             "Popconfirm",
             "Popover",
+            "QRCode",
+            "Slider",
             "Progress",
             "Segmented",
             "Select",

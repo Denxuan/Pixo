@@ -114,6 +114,7 @@ struct Inner {
     library: Mutex<Option<Library>>,
     app: AppHandle,
     next_id: AtomicU64,
+    last_region: Mutex<Option<(MonitorInfo, Rect)>>,
     starting: AtomicBool,
     last_scroll: Mutex<Option<(u64, u32, f64, f64, f64, f64)>>,
 }
@@ -144,6 +145,7 @@ pub fn initialize(app: AppHandle) -> Result<ScreenshotState, ScreenshotError> {
             library: Mutex::new(library),
             app: app.clone(),
             next_id: AtomicU64::new(1),
+            last_region: Mutex::new(None),
             starting: AtomicBool::new(false),
             last_scroll: Mutex::new(None),
         }),
@@ -335,7 +337,12 @@ impl ScreenshotState {
         if !self.lock_settings().enabled {
             return Err(ScreenshotError::new("unsupported"));
         }
-        if mode != "capture" && mode != "record" && mode != "scroll" && mode != "ocr" {
+        if mode != "repeat"
+            && mode != "capture"
+            && mode != "record"
+            && mode != "scroll"
+            && mode != "ocr"
+        {
             return Err(ScreenshotError::new("invalid_input"));
         }
         if self.inner.starting.swap(true, Ordering::SeqCst) {
@@ -401,7 +408,8 @@ impl ScreenshotState {
         {
             return Err(ScreenshotError::new("invalid_input"));
         }
-        let save_dir = self.lock_settings().save_dir.clone();
+        let quality = self.settings();
+        let save_dir = quality.save_dir.clone();
         let session = self
             .inner
             .session
@@ -421,6 +429,16 @@ impl ScreenshotState {
             return Err(ScreenshotError::new("invalid_input"));
         }
         let plan = super::record::RecordPlan {
+            max_edge: if format == super::record::RecordFormat::Gif {
+                quality.gif_edge
+            } else {
+                quality.record_edge
+            },
+            fps: if format == super::record::RecordFormat::Gif {
+                quality.gif_fps
+            } else {
+                quality.record_fps
+            },
             session_id: live.id,
             monitor_index: monitor_index as usize,
             x: x.round().max(0.0) as u32,
@@ -627,6 +645,7 @@ impl ScreenshotState {
                         "auto": tick.auto,
                         "driving": tick.driving,
                         "permission": tick.permission,
+                        "inputFailed": tick.input_failed,
                         "pointerOut": tick.pointer_out,
                         "matchLost": tick.match_lost,
                         "speed": tick.speed,
@@ -818,10 +837,13 @@ impl ScreenshotState {
 
     pub fn save_frame(&self, session_id: u64) -> Result<SaveResult, ScreenshotError> {
         let png = self.frame_png(session_id)?;
-        self.save_encoded(&png, None, None)
+        self.save_encoded(&png, None, None, true)
     }
 
-    fn frame_png(&self, session_id: u64) -> Result<Vec<u8>, ScreenshotError> {
+    pub(super) fn frame_pixels(
+        &self,
+        session_id: u64,
+    ) -> Result<(u32, u32, Vec<u8>), ScreenshotError> {
         let rgba = {
             let slot = self
                 .inner
@@ -840,6 +862,10 @@ impl ScreenshotState {
             let (width, height, _) = frame::header(bytes)?;
             (width, height, bytes[16..].to_vec())
         };
+        Ok(rgba)
+    }
+    fn frame_png(&self, session_id: u64) -> Result<Vec<u8>, ScreenshotError> {
+        let rgba = self.frame_pixels(session_id)?;
         super::bytes::encode_png(rgba.0, rgba.1, &rgba.2)
     }
 
@@ -883,7 +909,7 @@ impl ScreenshotState {
     ) -> Result<SaveResult, ScreenshotError> {
         self.check_session(id)?;
         let bytes = decode_base64(png_base64)?;
-        let result = self.save_encoded(&bytes, directory, note)?;
+        let result = self.save_encoded(&bytes, directory, note, false)?;
         let mut slot = self
             .inner
             .session
@@ -900,6 +926,7 @@ impl ScreenshotState {
         bytes: &[u8],
         directory: Option<&str>,
         note: Option<&str>,
+        scrolling: bool,
     ) -> Result<SaveResult, ScreenshotError> {
         let (width, height, rgba) = decode_rgba_png(bytes)?;
         let settings = self.settings();
@@ -915,7 +942,14 @@ impl ScreenshotState {
             write_new_image(&directory, &local_stamp(), "png", bytes)?
         };
         let saved = path.to_string_lossy().into_owned();
-        self.remember_file(Path::new(&saved), note);
+        if scrolling {
+            match self.with_library(|library| library.remember_capture(&path, note, true)) {
+                Some(Ok(())) => self.notify_library(),
+                _ => eprintln!("screenshot library: scroll save failed"),
+            }
+        } else {
+            self.remember_file(&path, note);
+        }
         Ok(SaveResult { path: saved })
     }
 
@@ -934,9 +968,29 @@ impl ScreenshotState {
         let _ = self.inner.app.emit("screenshot://library", ());
     }
 
+    pub fn favorite(&self, id: i64, path: &str, value: bool) -> Result<(), ScreenshotError> {
+        self.with_library(|library| library.set_favorite(id, path, value))
+            .ok_or_else(|| ScreenshotError::new("storage"))??;
+        self.notify_library();
+        Ok(())
+    }
+
     pub fn library_list(&self, query: Option<&str>) -> Vec<LibraryItem> {
+        self.library_filtered(query, None)
+    }
+    pub fn library_filtered(
+        &self,
+        query: Option<&str>,
+        category: Option<&str>,
+    ) -> Vec<LibraryItem> {
         let mut items = self
-            .with_library(|library| library.list(query, 80))
+            .with_library(|library| {
+                if category.is_some() {
+                    library.list_filtered(query, 80, category)
+                } else {
+                    library.list(query, 80)
+                }
+            })
             .and_then(Result::ok)
             .unwrap_or_default();
         let root = PathBuf::from(&self.lock_settings().save_dir);
@@ -965,6 +1019,25 @@ impl ScreenshotState {
             .path)
     }
 
+    pub fn studio_image(&self, id: i64) -> Result<Vec<u8>, ScreenshotError> {
+        let item = self
+            .with_library(|l| l.get(id))
+            .ok_or_else(|| ScreenshotError::new("storage"))??;
+        if item.kind != "image"
+            || fs::metadata(&item.path)
+                .map_err(|_| ScreenshotError::new("not_found"))?
+                .len()
+                > 80 * 1024 * 1024
+        {
+            return Err(ScreenshotError::new("invalid_input"));
+        }
+        let data = fs::read(item.path).map_err(|_| ScreenshotError::new("storage"))?;
+        let (w, h) = super::bytes::image_size(&data)?;
+        if u64::from(w) * u64::from(h) > 80_000_000 {
+            return Err(ScreenshotError::new("invalid_input"));
+        }
+        Ok(data)
+    }
     pub fn library_thumb(&self, id: i64) -> Result<Vec<u8>, ScreenshotError> {
         let item = self
             .with_library(|library| library.get(id))
@@ -1264,6 +1337,30 @@ impl ScreenshotState {
         };
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let monitors = monitor_infos(&captured);
+        let mut editor = Editor::new();
+        if mode == "repeat" {
+            let last = self
+                .inner
+                .last_region
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let Some(document) =
+                last.and_then(|(saved, rect)| repeat_region(&monitors, &saved, rect))
+            else {
+                give_back(&self.inner.app, &hidden, previous_app.as_deref());
+                return Err(ScreenshotError::with_params(
+                    "not_found",
+                    serde_json::json!({"reason":"region"}),
+                ));
+            };
+            let widths: Vec<_> = monitors.iter().map(|m| m.width).collect();
+            let heights: Vec<_> = monitors.iter().map(|m| m.height).collect();
+            if let Err(error) = editor.adopt(document, &widths, &heights) {
+                give_back(&self.inner.app, &hidden, previous_app.as_deref());
+                return Err(error);
+            }
+        }
         let mut frames = Vec::with_capacity(captured.len());
         for monitor in &captured {
             match frame::encode(monitor.width, monitor.height, &monitor.rgba) {
@@ -1305,7 +1402,7 @@ impl ScreenshotState {
             frames,
             monitors: monitors.clone(),
             windows: Vec::new(),
-            editor: Editor::new(),
+            editor,
             hidden,
             previous_app,
             signature,
@@ -1314,7 +1411,11 @@ impl ScreenshotState {
                 .map(|monitor| (monitor.width, monitor.height))
                 .collect(),
             truncated,
-            mode: mode.to_string(),
+            mode: if mode == "repeat" {
+                "capture".into()
+            } else {
+                mode.to_string()
+            },
         };
         windows::arm_labels(&self.inner.app, &overlays, &session.frames, id);
         let view = session.view();
@@ -1348,10 +1449,27 @@ impl ScreenshotState {
             return Err(ScreenshotError::new("too_large"));
         }
         let encoded = fs::read(&item.path).map_err(|_| ScreenshotError::new("not_found"))?;
+        self.edit_encoded(&encoded)
+    }
+
+    pub fn edit_encoded(&self, encoded: &[u8]) -> Result<SessionView, ScreenshotError> {
+        if !self.lock_settings().enabled {
+            return Err(ScreenshotError::new("unsupported"));
+        }
+        if super::record::is_active() {
+            return Err(ScreenshotError::new("busy"));
+        }
+        if encoded.len() > 80 * 1024 * 1024 {
+            return Err(ScreenshotError::new("too_large"));
+        }
+        let (width, height) = super::bytes::image_size(encoded)?;
+        if u64::from(width) * u64::from(height) > 160_000_000 {
+            return Err(ScreenshotError::new("too_large"));
+        }
         if self.inner.starting.swap(true, Ordering::SeqCst) {
             return Err(ScreenshotError::new("busy"));
         }
-        let result = self.start_library(&encoded);
+        let result = self.start_library(encoded);
         self.inner.starting.store(false, Ordering::SeqCst);
         result
     }
@@ -1543,6 +1661,26 @@ impl ScreenshotState {
         let session = slot.take();
         drop(slot);
         if let Some(session) = session {
+            if !cancel
+                && session.mode == "capture"
+                && session
+                    .content
+                    .iter()
+                    .zip(&session.monitors)
+                    .all(|(d, m)| *d == (m.width, m.height))
+            {
+                let doc = session.editor.document();
+                if let (Some(rect), Some(monitor)) = (
+                    doc.selection,
+                    session.monitors.get(doc.monitor_index as usize),
+                ) {
+                    *self
+                        .inner
+                        .last_region
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = Some((monitor.clone(), rect));
+                }
+            }
             self.end_overlays(session.hidden, session.previous_app);
             let phase = if cancel { "cancelled" } else { "finished" };
             let _ = self.inner.app.emit(
@@ -1617,6 +1755,28 @@ impl ScreenshotState {
     }
 }
 
+fn repeat_region(
+    monitors: &[MonitorInfo],
+    saved: &MonitorInfo,
+    selection: Rect,
+) -> Option<EditorDocument> {
+    let monitor = monitors.iter().find(|m| {
+        (m.x, m.y, m.width, m.height, m.scale_factor)
+            == (
+                saved.x,
+                saved.y,
+                saved.width,
+                saved.height,
+                saved.scale_factor,
+            )
+    })?;
+    Some(EditorDocument {
+        monitor_index: monitor.index,
+        selection: Some(selection),
+        ..Default::default()
+    })
+}
+
 impl LiveSession {
     fn view(&self) -> SessionView {
         SessionView {
@@ -1633,7 +1793,7 @@ impl LiveSession {
     }
 }
 
-fn write_new_image(
+pub(super) fn write_new_image(
     directory: &Path,
     stamp: &str,
     extension: &str,
@@ -2282,6 +2442,32 @@ mod tests {
     use super::{folder_dialog_start, resolve_save_directory};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn repeat_uses_geometry_not_monitor_order_and_rejects_scale_changes() {
+        let old = super::MonitorInfo {
+            index: 0,
+            x: -800,
+            y: 0,
+            width: 800,
+            height: 600,
+            scale_factor: 1.,
+        };
+        let mut current = old.clone();
+        current.index = 1;
+        let rect = super::Rect {
+            x: 12.,
+            y: 50.,
+            w: 120.,
+            h: 70.,
+        };
+        let doc = super::repeat_region(&[current.clone()], &old, rect).unwrap();
+        assert_eq!(doc.monitor_index, 1);
+        assert_eq!(doc.selection, Some(rect));
+        assert!(doc.marks.is_empty());
+        current.scale_factor = 2.;
+        assert!(super::repeat_region(&[current], &old, rect).is_none());
+    }
 
     #[test]
     fn resolve_save_directory_keeps_the_setting_until_a_real_folder_is_chosen() {

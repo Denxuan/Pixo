@@ -123,3 +123,10 @@ export function isTextEditingTarget(target: unknown): boolean {
   const type = (input.type || "text").toLowerCase();
   return type !== "button" && type !== "checkbox" && type !== "radio" && type !== "file" && type !== "submit" && type !== "reset" && type !== "range";
 }
+
+export function historyStep(ids: number[], current: number | null, key: string) {
+  if (!ids.length || (key !== "ArrowDown" && key !== "ArrowUp")) return null;
+  const index = current === null ? -1 : ids.indexOf(current);
+  const step = key === "ArrowDown" ? 1 : -1;
+  return ids[Math.max(0, Math.min(ids.length - 1, index + step))];
+}

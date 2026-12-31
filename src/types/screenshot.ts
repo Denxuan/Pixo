@@ -6,12 +6,13 @@ export type Point = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 
 export type Mark =
+  | { kind: "number"; x: number; y: number; number: number; size: StrokeSize; color: PaletteColor }
   | { kind: "rect"; x: number; y: number; w: number; h: number; size: StrokeSize; color: PaletteColor }
   | { kind: "ellipse"; x: number; y: number; w: number; h: number; size: StrokeSize; color: PaletteColor }
   | { kind: "arrow"; x1: number; y1: number; x2: number; y2: number; size: StrokeSize; color: PaletteColor }
   | { kind: "pen"; points: Point[]; size: StrokeSize; color: PaletteColor }
   | { kind: "highlight"; points: Point[]; size: StrokeSize; color: PaletteColor }
-  | { kind: "highlightShape"; shape: HighlightMode; x: number; y: number; w: number; h: number; size: StrokeSize; color: PaletteColor; opacity: number }
+  | { kind: "highlightShape"; shape: HighlightMode | "spotlight"; x: number; y: number; w: number; h: number; size: StrokeSize; color: PaletteColor; opacity: number }
   | { kind: "mosaicPen"; points: Point[]; size: StrokeSize }
   | { kind: "mosaicRect"; x: number; y: number; w: number; h: number; size: StrokeSize }
   | { kind: "text"; x: number; y: number; w: number; text: string; size: StrokeSize; fontSize: number; color: PaletteColor; form?: TextForm }
@@ -71,6 +72,10 @@ export type ShotSettings = {
   hideSelf: boolean;
   scrollMaxHeight: number;
   scrollAuto: boolean;
+  recordEdge: number;
+  recordFps: number;
+  gifEdge: number;
+  gifFps: number;
   captureDelay: 0 | 3 | 5;
   enabled: boolean;
 };
@@ -79,6 +84,8 @@ export type CopyResult = { history: string };
 export type SaveResult = { path: string };
 
 export type ShotFile = {
+  favorite?: boolean;
+  scrolling?: boolean;
   canDeleteFile?: boolean;
   id: number;
   kind: string;
@@ -92,4 +99,4 @@ export type ShotFile = {
 export type HighlightMode = "rect" | "ellipse" | "fill";
 export type TextForm = "plain" | "fill" | "stroke";
 export type RecordCursor = "off" | "highlight" | "click" | "both";
-export type ShotTool = "adjust" | "rect" | "ellipse" | "arrow" | "pen" | "highlight" | "mosaic" | "text" | "tag" | "watermark";
+export type ShotTool = "adjust" | "spotlight" | "number" | "rect" | "ellipse" | "arrow" | "pen" | "highlight" | "mosaic" | "text" | "tag" | "watermark";

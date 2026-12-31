@@ -2,7 +2,7 @@ import type { SessionView, ShotTool } from "@/types/screenshot";
 
 export const TOOL_KEYS: Record<ShotTool, string> = {
   adjust: "V", rect: "R", ellipse: "E", arrow: "A", pen: "P",
-  text: "T", tag: "N", mosaic: "M", highlight: "H", watermark: "W",
+  spotlight: "L", number: "B", text: "T", tag: "N", mosaic: "M", highlight: "H", watermark: "W",
 };
 
 type Keys = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "repeat">;

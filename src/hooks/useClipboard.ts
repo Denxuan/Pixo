@@ -236,9 +236,9 @@ export function useClipboardHistory() {
       await loadRef.current(undefined, false);
     }),
     readNow: () => run(() => clipboardReadNow()),
-    setPaused: (paused: boolean) => run(async () => {
+    setPaused: (paused: boolean, minutes?: number) => run(async () => {
       const revision = ++statusRequest.current;
-      const next = await clipboardSetPaused(paused);
+      const next = await clipboardSetPaused(paused, minutes);
       if (revision === statusRequest.current) setStatus(next);
     }),
     loadSettings: () => run(async () => {

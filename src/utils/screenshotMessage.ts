@@ -5,6 +5,7 @@ type Translate = TFunction;
 
 export function screenshotErrorText(t: Translate, error: ScreenshotRequestError) {
   const reason = error.params.reason;
+  if (reason === "region") return t("zdx.text.screenshot.regionMissing");
   if (error.code === "permission_denied" && reason === "accessibility") return t("zdx.text.screenshot.scrollNeedsAccess");
   if (error.code === "invalid_input" && reason === "scroll") return t("zdx.text.screenshot.scrollNeedSelection");
   if (error.code === "not_found" && reason === "scroll") return t("zdx.text.screenshot.scrollStill");

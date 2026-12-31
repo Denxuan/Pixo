@@ -1,5 +1,5 @@
 import { ClipboardRequestError, clipboardReveal, clipboardSetLabel } from "@/api/clipboard";
-import { ScreenshotRequestError, screenshotPinClipboard } from "@/api/screenshot";
+import { ScreenshotRequestError, screenshotEditClipboard, screenshotPinClipboard } from "@/api/screenshot";
 import { clipboardErrorText } from "@/utils/clipboardMessage";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
 
@@ -53,5 +53,15 @@ export function useClipItemActions(
     }
   }
 
-  return { stickingId, revealingId, stick, reveal, saveLabel };
+  async function editImage(id: number) {
+    try {
+      await screenshotEditClipboard(id);
+      return true;
+    } catch (error) {
+      report("warning", error instanceof ScreenshotRequestError ? screenshotErrorText(t, error) : t("zdx.text.screenshot.error.unknown"));
+      return false;
+    }
+  }
+
+  return { editImage, stickingId, revealingId, stick, reveal, saveLabel };
 }

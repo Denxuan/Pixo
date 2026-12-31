@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 import type { CopyResult, EditorDocument, SaveResult, SessionView, ShotFile, ShotSettings, ShotStatus } from "@/types/screenshot";
 import { isDesktop } from "@/utils/desktop";
@@ -80,12 +80,20 @@ export function screenshotStart(hideSelf?: boolean) {
   return call<SessionView>("screenshot_start", { mode: "capture", hideSelf });
 }
 
-export function screenshotStartMode(mode: "capture" | "record" | "scroll" | "ocr") {
+export function screenshotEditClipboard(id: number) {
+  return call<SessionView>("screenshot_edit_clipboard", { id });
+}
+
+export function screenshotStartMode(mode: "repeat" | "capture" | "record" | "scroll" | "ocr") {
   return call<SessionView>("screenshot_start", { mode });
 }
 
-export function screenshotLibrary(query?: string) {
-  return call<ShotFile[]>("screenshot_library_list", { query });
+export function screenshotLibrary(query?: string, category?: string) {
+  return call<ShotFile[]>("screenshot_library_list", { query, category });
+}
+
+export function screenshotLibraryFavorite(item: ShotFile) {
+  return call<void>("screenshot_library_favorite", { id: item.id, path: item.path, value: !item.favorite });
 }
 
 export function screenshotLibraryDelete(items: ShotFile[], deleteFile = false) {
@@ -189,7 +197,13 @@ export function screenshotRecordResume(generation?: number) {
   return call<void>("screenshot_record_resume", { generation });
 }
 
-export async function screenshotRecordPreview(generation?: number) {
+export async function screenshotRecordPreview(generation: number, format: "gif" | "mp4") {
+  if (format === "mp4") return convertFileSrc(String(generation), "pixorecord");
+  const bytes = await screenshotRecordGif(generation);
+  return URL.createObjectURL(new Blob([bytes.slice()], { type: "image/gif" }));
+}
+
+async function screenshotRecordGif(generation: number) {
   return toBytes(await call<unknown>("screenshot_record_preview", { generation }));
 }
 
@@ -218,7 +232,7 @@ export function screenshotRecordDiscard() {
 }
 
 export function screenshotRecognizeText(pngBase64: string) {
-  return call<{ text: string }>("screenshot_recognize_text", { pngBase64 });
+  return call<{ text: string; lines:OcrLine[] }>("screenshot_recognize_text", { pngBase64 });
 }
 
 export function screenshotCopyText(text: string) {
@@ -309,3 +323,11 @@ export function openScreenRecordingSettings() {
   if (!isDesktop()) return Promise.resolve();
   return invoke("permissions_open", { id: "screenRecording" });
 }
+
+export interface OcrLine { text:string; top:number; bottom:number }
+export async function studioImage(id:number){
+ return toBytes(await call<unknown>("screenshot_studio_image",{id}));
+}
+export function studioSave(pngBase64:string){return call<string>("screenshot_studio_save",{pngBase64})}
+export function splitImage(height:number,id?:number,sessionId?:number){return call<number>("screenshot_split",{height,id,sessionId})}
+export function trimRecording(generation:number,start:number,end:number){return call<string>("screenshot_record_trim",{generation,start,end})}

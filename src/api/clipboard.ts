@@ -144,8 +144,8 @@ export function clipboardStatus(): Promise<ClipboardStatus> {
   return call("clipboard_status");
 }
 
-export function clipboardSetPaused(paused: boolean): Promise<ClipboardStatus> {
-  return call("clipboard_set_paused", { paused });
+export function clipboardSetPaused(paused: boolean, minutes?: number): Promise<ClipboardStatus> {
+  return call("clipboard_set_paused", { paused, minutes });
 }
 
 export function clipboardSetEnabled(enabled: boolean): Promise<ClipboardStatus> {
@@ -182,3 +182,21 @@ export function takeClipboardMainRequest(): Promise<{ path: string; enable: bool
   if (!isDesktop()) return Promise.resolve(null);
   return invoke("clipboard_take_main_request");
 }
+
+export interface ClipGroup { id: number; name: string; color: number; protected: boolean; items: number[] }
+export type GroupChange =
+  | { action: "save"; id?: number; name: string; color: number; protected: boolean }
+  | { action: "remove"; id: number }
+  | { action: "toggle"; id: number; clip: number; add: boolean }
+  | { action: "move"; id: number; delta: number };
+
+export function clipboardGroups(change?: GroupChange) {
+  return call<ClipGroup[]>("clipboard_groups", { change });
+}
+
+export interface QueueProgress { next: number; total: number; error: string | null }
+export function clipboardQueue(ids?: number[]) {
+  return call<QueueProgress>("clipboard_queue", { ids });
+}
+
+export function clipboardCopyProcessed(text:string){return call<void>("clipboard_copy_processed",{text})}

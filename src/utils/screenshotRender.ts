@@ -274,6 +274,24 @@ function drawMark(ctx: CanvasRenderingContext2D, mark: Mark) {
     drawText(ctx, mark);
     return;
   }
+  if (mark.kind === "number") {
+    const radius = textSize(mark.size) * 0.85;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(mark.x, mark.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE[mark.color];
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "white";
+    ctx.stroke();
+    ctx.fillStyle = ["yellow", "white", "green"].includes(mark.color) ? "#151515" : "white";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold " + radius * 1.2 + "px sans-serif";
+    ctx.fillText(String(mark.number), mark.x, mark.y, radius * 1.65);
+    ctx.restore();
+    return;
+  }
   if (mark.kind === "tag") drawTag(ctx, mark);
 }
 
@@ -302,6 +320,7 @@ function drawHighlights(ctx: CanvasRenderingContext2D, marks: Mark[], width: num
   }
   ctx.drawImage(shadeCanvas, 0, 0);
   for (const mark of shapes) {
+    if (mark.shape === "spotlight") continue;
     ctx.save();
     ctx.beginPath();
     if (!traceHighlight(ctx, mark)) {
@@ -321,7 +340,7 @@ function traceHighlight(ctx: CanvasRenderingContext2D, mark: Extract<Mark, { kin
   const w = Math.abs(mark.w);
   const h = Math.abs(mark.h);
   if (w < 1 || h < 1) return false;
-  if (mark.shape === "ellipse") ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  if (mark.shape === "ellipse" || mark.shape === "spotlight") ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   else ctx.rect(x, y, w, h);
   return true;
 }

@@ -33,6 +33,7 @@ pub(crate) fn mic_level() -> u32 {
 }
 
 struct PcmSink {
+    failed: AtomicBool,
     writer: Mutex<BufWriter<File>>,
     path: PathBuf,
     microphone: bool,
@@ -44,6 +45,7 @@ impl PcmSink {
         let path = directory.join(format!("{name}-{}.f32", std::process::id()));
         let file = File::create(&path).map_err(|error| error.to_string())?;
         Ok(Arc::new(Self {
+            failed: AtomicBool::new(false),
             writer: Mutex::new(BufWriter::new(file)),
             path,
             microphone,
@@ -51,25 +53,34 @@ impl PcmSink {
     }
 
     fn push(&self, stereo: &[f32]) {
-        if stereo.is_empty() || paused() {
+        if stereo.is_empty() || paused() || self.failed.load(Ordering::Acquire) {
             return;
         }
         if self.microphone {
             MIC_LEVEL.store(level_of(stereo), Ordering::Relaxed);
         }
-        let mut writer = self.writer.lock().unwrap_or_else(|error| error.into_inner());
+        let mut writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         for sample in stereo {
             if writer.write_all(&sample.to_le_bytes()).is_err() {
+                self.failed.store(true, Ordering::Release);
                 return;
             }
         }
-        let _ = writer.flush();
     }
 
-    fn finish(&self) -> PathBuf {
-        let mut writer = self.writer.lock().unwrap_or_else(|error| error.into_inner());
-        let _ = writer.flush();
-        self.path.clone()
+    fn finish(&self) -> Result<PathBuf, String> {
+        let mut writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        writer.flush().map_err(|error| error.to_string())?;
+        if self.failed.load(Ordering::Acquire) {
+            return Err("storage".into());
+        }
+        Ok(self.path.clone())
     }
 }
 
@@ -150,16 +161,14 @@ impl AudioCapture {
     pub(crate) fn finish(mut self) -> Result<PathBuf, String> {
         self.stop_streams();
         let mut inputs = Vec::new();
-        if let Some(sink) = self.microphone_pcm.take() {
-            inputs.push(sink.finish());
+        if let Some(sink) = self.microphone_pcm.as_ref() {
+            inputs.push(sink.finish()?);
         }
-        if let Some(sink) = self.speaker_pcm.take() {
-            inputs.push(sink.finish());
+        if let Some(sink) = self.speaker_pcm.as_ref() {
+            inputs.push(sink.finish()?);
         }
         mix_pcm_files(&inputs, &self.mixed)?;
-        for path in inputs {
-            let _ = fs::remove_file(path);
-        }
+
         MIC_LEVEL.store(0, Ordering::Relaxed);
         let mixed = std::mem::take(&mut self.mixed);
         Ok(mixed)
@@ -645,7 +654,10 @@ fn write_i16(writer: &mut BufWriter<File>, sample: f32) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-pub(crate) fn read_pcm_chunk(reader: &mut BufReader<File>, frames: usize) -> Result<Vec<i16>, String> {
+pub(crate) fn read_pcm_chunk(
+    reader: &mut BufReader<File>,
+    frames: usize,
+) -> Result<Vec<i16>, String> {
     let mut bytes = vec![0u8; frames * 4];
     let mut filled = 0usize;
     while filled < bytes.len() {
@@ -665,6 +677,22 @@ pub(crate) fn read_pcm_chunk(reader: &mut BufReader<File>, frames: usize) -> Res
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pcm_reports_write_and_flush_errors() {
+        let path = std::env::current_exe().unwrap();
+        let sink = super::PcmSink {
+            path: path.clone(),
+            microphone: false,
+            failed: super::AtomicBool::new(false),
+            writer: super::Mutex::new(super::BufWriter::new(super::File::open(path).unwrap())),
+        };
+        sink.push(&[0.0; 2]);
+        assert!(sink.finish().is_err());
+        sink.push(&[0.0; 4096]);
+        assert!(sink.failed.load(super::Ordering::Acquire));
+        assert!(sink.finish().is_err());
+    }
+
     use super::*;
 
     #[test]

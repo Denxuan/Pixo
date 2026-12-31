@@ -15,6 +15,7 @@ mod macos_chrome;
 mod model;
 mod mp4;
 mod ocr;
+pub(crate) mod preview;
 mod record;
 mod scroll;
 mod session;

@@ -8,6 +8,23 @@ use super::model::{
 use super::service::ClipboardState;
 
 #[tauri::command]
+pub fn clipboard_groups(
+    state: State<'_, ClipboardState>,
+    change: Option<super::store::groups::Change>,
+) -> Result<Vec<super::store::groups::Group>, ClipboardError> {
+    state.groups(change)
+}
+
+#[tauri::command]
+pub fn clipboard_queue(
+    app: tauri::AppHandle,
+    state: State<'_, ClipboardState>,
+    ids: Option<Vec<i64>>,
+) -> Result<super::queue::Progress, ClipboardError> {
+    super::queue::configure(&app, &state, ids)
+}
+
+#[tauri::command]
 pub fn clipboard_list(
     state: State<'_, ClipboardState>,
     query: Option<String>,
@@ -140,8 +157,9 @@ pub fn clipboard_status(state: State<'_, ClipboardState>) -> Result<Status, Clip
 pub fn clipboard_set_paused(
     state: State<'_, ClipboardState>,
     paused: bool,
+    minutes: Option<u32>,
 ) -> Result<Status, ClipboardError> {
-    state.set_paused(paused)
+    state.pause_for(paused, minutes)
 }
 
 #[tauri::command]
@@ -183,4 +201,12 @@ pub fn clipboard_set_label(
     label: Option<String>,
 ) -> Result<(), ClipboardError> {
     state.set_label(id, label.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn clipboard_copy_processed(
+    state: State<'_, ClipboardState>,
+    text: String,
+) -> Result<(), ClipboardError> {
+    state.note_text(&text, "clipboard").map(|_| ())
 }

@@ -100,36 +100,6 @@
   outline-offset: 2px;
 }
 
-.pixo-clip-active {
-  background: var(--pixo-primary) !important;
-}
-
-.pixo-clip-active,
-.pixo-clip-active .ant-typography,
-.pixo-clip-active .ant-typography-secondary,
-.pixo-clip-active .ant-btn,
-.pixo-clip-active .anticon,
-.pixo-clip-active kbd,
-.pixo-clip-active span {
-  color: #fff !important;
-}
-
-.pixo-clip-active kbd {
-  background: rgba(255, 255, 255, 0.18) !important;
-  box-shadow: none !important;
-}
-
-.pixo-clip-active .ant-btn-dangerous,
-.pixo-clip-active .ant-btn-dangerous .anticon {
-  color: #ffd6d3 !important;
-}
-
-.pixo-clip-active input,
-.pixo-clip-active .ant-input,
-.pixo-clip-active .ant-input-affix-wrapper {
-  color: var(--pixo-ink) !important;
-}
-
 .pixo-nav .ant-menu-item-selected {
   color: #fff !important;
 }

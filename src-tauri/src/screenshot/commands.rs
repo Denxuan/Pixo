@@ -180,11 +180,22 @@ pub fn screenshot_copy_text(app: AppHandle, text: String) -> Result<(), Screensh
 }
 
 #[tauri::command]
+pub fn screenshot_library_favorite(
+    state: State<'_, ScreenshotState>,
+    id: i64,
+    path: String,
+    value: bool,
+) -> Result<(), ScreenshotError> {
+    state.favorite(id, &path, value)
+}
+
+#[tauri::command]
 pub fn screenshot_library_list(
     state: State<'_, ScreenshotState>,
     query: Option<String>,
+    category: Option<String>,
 ) -> Vec<super::library::LibraryItem> {
-    state.library_list(query.as_deref())
+    state.library_filtered(query.as_deref(), category.as_deref())
 }
 
 #[tauri::command]
@@ -202,6 +213,21 @@ pub fn screenshot_library_copy(
     id: i64,
 ) -> Result<(), ScreenshotError> {
     state.library_copy(id)
+}
+
+#[tauri::command(async)]
+pub fn screenshot_edit_clipboard(
+    state: State<'_, ScreenshotState>,
+    clipboard: State<'_, crate::clipboard::ClipboardState>,
+    id: i64,
+) -> Result<SessionView, ScreenshotError> {
+    let bytes = clipboard
+        .image(id, false)
+        .map_err(|_| ScreenshotError::new("not_found"))?;
+    if !bytes.starts_with(b"\x89PNG") {
+        return Err(ScreenshotError::new("invalid_input"));
+    }
+    state.edit_encoded(&bytes)
 }
 
 #[tauri::command(async)]
@@ -653,7 +679,10 @@ pub fn screenshot_record_stop(generation: Option<u64>) {
 }
 
 #[tauri::command]
-pub fn screenshot_record_pause(app: AppHandle, generation: Option<u64>) -> Result<(), ScreenshotError> {
+pub fn screenshot_record_pause(
+    app: AppHandle,
+    generation: Option<u64>,
+) -> Result<(), ScreenshotError> {
     super::record::set_paused_generation(true, generation)?;
     let _ = app.emit(
         "screenshot://record",
@@ -663,7 +692,10 @@ pub fn screenshot_record_pause(app: AppHandle, generation: Option<u64>) -> Resul
 }
 
 #[tauri::command]
-pub fn screenshot_record_resume(app: AppHandle, generation: Option<u64>) -> Result<(), ScreenshotError> {
+pub fn screenshot_record_resume(
+    app: AppHandle,
+    generation: Option<u64>,
+) -> Result<(), ScreenshotError> {
     super::record::set_paused_generation(false, generation)?;
     let _ = app.emit(
         "screenshot://record",
@@ -673,7 +705,9 @@ pub fn screenshot_record_resume(app: AppHandle, generation: Option<u64>) -> Resu
 }
 
 #[tauri::command]
-pub fn screenshot_record_preview(generation: Option<u64>) -> Result<tauri::ipc::Response, ScreenshotError> {
+pub fn screenshot_record_preview(
+    generation: Option<u64>,
+) -> Result<tauri::ipc::Response, ScreenshotError> {
     Ok(tauri::ipc::Response::new(
         super::record::preview_bytes_generation(generation)?,
     ))
@@ -687,11 +721,16 @@ pub fn screenshot_record_held() -> bool {
 #[tauri::command]
 pub fn screenshot_record_meta() -> Result<serde_json::Value, ScreenshotError> {
     let (bytes, format) = super::record::preview_meta()?;
-    Ok(serde_json::json!({ "bytes": bytes, "format": format, "generation": super::record::generation() }))
+    Ok(
+        serde_json::json!({ "bytes": bytes, "format": format, "generation": super::record::generation() }),
+    )
 }
 
 #[tauri::command]
-pub fn screenshot_record_download(app: AppHandle, generation: Option<u64>) -> Result<SaveResult, ScreenshotError> {
+pub fn screenshot_record_download(
+    app: AppHandle,
+    generation: Option<u64>,
+) -> Result<SaveResult, ScreenshotError> {
     let path = super::record::download_preview_generation(generation)?;
     if let Some(state) = app.try_state::<ScreenshotState>() {
         state.remember_file(std::path::Path::new(&path), None);
@@ -700,7 +739,10 @@ pub fn screenshot_record_download(app: AppHandle, generation: Option<u64>) -> Re
 }
 
 #[tauri::command]
-pub fn screenshot_record_copy(app: AppHandle, generation: Option<u64>) -> Result<(), ScreenshotError> {
+pub fn screenshot_record_copy(
+    app: AppHandle,
+    generation: Option<u64>,
+) -> Result<(), ScreenshotError> {
     super::record::copy_preview_generation(&app, generation)
 }
 
@@ -721,4 +763,146 @@ fn capture_from_app(app: &AppHandle) {
 pub fn screenshot_is_enabled(app: &AppHandle) -> bool {
     app.try_state::<ScreenshotState>()
         .is_none_or(|state| state.settings().enabled)
+}
+
+#[tauri::command]
+pub async fn screenshot_studio_image(
+    state: State<'_, ScreenshotState>,
+    id: i64,
+) -> Result<tauri::ipc::Response, ScreenshotError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        state.studio_image(id).map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(|_| ScreenshotError::new("storage"))?
+}
+#[tauri::command]
+pub async fn screenshot_studio_save(
+    state: State<'_, ScreenshotState>,
+    png_base64: String,
+) -> Result<String, ScreenshotError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if png_base64.len() > 90 * 1024 * 1024 {
+            return Err(ScreenshotError::new("invalid_input"));
+        }
+        let bytes = super::bytes::decode_base64(&png_base64)?;
+        let (width, height) = super::bytes::image_size(&bytes)?;
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+            || width.max(height) > 16384
+            || u64::from(width) * u64::from(height) > 16_000_000
+        {
+            return Err(ScreenshotError::new("invalid_input"));
+        }
+        let (w, h, rgba) = super::bytes::decode_rgba_png(&bytes)?;
+        let data = super::bytes::encode_png(w, h, &rgba)?;
+        let dir = super::session::resolve_save_directory(None, &state.settings().save_dir)?;
+        std::fs::create_dir_all(&dir).map_err(|_| ScreenshotError::new("storage"))?;
+        let path =
+            super::session::write_new_image(&dir, &super::clock::local_stamp(), "png", &data)?;
+        state.remember_file(&path, None);
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|_| ScreenshotError::new("storage"))?
+}
+#[tauri::command]
+pub async fn screenshot_split(
+    state: State<'_, ScreenshotState>,
+    id: Option<i64>,
+    session_id: Option<u64>,
+    height: u32,
+) -> Result<usize, ScreenshotError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (w, h, pixels) = match (id, session_id) {
+            (Some(id), None) => {
+                let im = image::load_from_memory(&state.studio_image(id)?)
+                    .map_err(|_| ScreenshotError::new("invalid_input"))?
+                    .into_rgba8();
+                (im.width(), im.height(), im.into_raw())
+            }
+            (None, Some(s)) => state.frame_pixels(s)?,
+            _ => return Err(ScreenshotError::new("invalid_input")),
+        };
+        let dir = super::session::resolve_save_directory(None, &state.settings().save_dir)?;
+        std::fs::create_dir_all(&dir).map_err(|_| ScreenshotError::new("storage"))?;
+        let paths = split_parts(&dir, w, h, &pixels, height)?;
+        for path in &paths {
+            state.remember_file(path, None);
+        }
+        Ok(paths.len())
+    })
+    .await
+    .map_err(|_| ScreenshotError::new("storage"))?
+}
+fn split_parts(
+    dir: &std::path::Path,
+    w: u32,
+    h: u32,
+    pixels: &[u8],
+    height: u32,
+) -> Result<Vec<std::path::PathBuf>, ScreenshotError> {
+    if w == 0
+        || h == 0
+        || !(128..=16384).contains(&height)
+        || h.div_ceil(height) > 100
+        || u64::from(w) * u64::from(h) != pixels.len() as u64 / 4
+        || pixels.len() % 4 != 0
+    {
+        return Err(ScreenshotError::new("invalid_input"));
+    }
+    let stamp = super::clock::local_stamp();
+    let mut paths = vec![];
+    for (i, chunk) in pixels.chunks(w as usize * 4 * height as usize).enumerate() {
+        let part = super::bytes::encode_png(w, (chunk.len() / 4 / w as usize) as u32, chunk)
+            .and_then(|data| {
+                super::session::write_new_image(dir, &format!("{stamp}_{:03}", i + 1), "png", &data)
+            });
+        match part {
+            Ok(path) => paths.push(path),
+            Err(e) => {
+                for path in paths {
+                    let _ = std::fs::remove_file(path);
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(paths)
+}
+#[test]
+fn split_keeps_last_partial_row() {
+    let dir = std::env::temp_dir();
+    let data = (0..257 * 4).map(|i| i as u8).collect::<Vec<_>>();
+    let paths = split_parts(&dir, 1, 257, &data, 128).unwrap();
+    assert_eq!(paths.len(), 3);
+    let mut all = vec![];
+    for p in paths {
+        all.extend(
+            super::bytes::decode_rgba_png(&std::fs::read(&p).unwrap())
+                .unwrap()
+                .2,
+        );
+        std::fs::remove_file(p).unwrap();
+    }
+    assert_eq!(all, data);
+    assert!(split_parts(&dir, 1, 257, &data, 0).is_err());
+}
+#[tauri::command]
+pub async fn screenshot_record_trim(
+    state: State<'_, ScreenshotState>,
+    generation: u64,
+    start: u32,
+    end: u32,
+) -> Result<String, ScreenshotError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = super::record::trim_held(generation, start, end)?;
+        state.remember_file(&path, None);
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|_| ScreenshotError::new("storage"))?
 }

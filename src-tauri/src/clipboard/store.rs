@@ -88,6 +88,9 @@ pub struct Removal {
     pub image_hashes: Vec<String>,
 }
 
+#[path = "groups.rs"]
+pub(crate) mod groups;
+
 pub struct Store {
     conn: Connection,
 }
@@ -159,6 +162,7 @@ impl Store {
             tx.pragma_update(None, "user_version", 5).map_err(storage)?;
             tx.commit().map_err(storage)?;
         }
+        groups::initialize(&conn)?;
         Ok(Self { conn })
     }
 
@@ -314,9 +318,8 @@ impl Store {
             }
             None => (None, None, None),
         };
-        let pattern = query
-            .filter(|query| !query.trim().is_empty())
-            .map(like_owned);
+        let search = Search::parse(query.unwrap_or_default());
+        let pattern = (!search.words.is_empty()).then(|| like_owned(&search.words));
         let mut statement = self
             .conn
             .prepare(&format!(
@@ -324,6 +327,12 @@ impl Store {
                  WHERE (?1 IS NULL OR kind = ?1)
                    AND (?2 = 0 OR pinned = 1)
                    AND (?3 IS NULL OR IFNULL(text, '') LIKE ?3 ESCAPE '\\' OR IFNULL(files_json, '') LIKE ?3 ESCAPE '\\' OR IFNULL(label, '') LIKE ?3 ESCAPE '\\')
+                   AND (?13 IS NULL OR EXISTS (SELECT 1 FROM clip_members WHERE group_id=?13 AND clip_id=clip_items.id))
+                   AND (?8 IS NULL OR source_app LIKE ?8 ESCAPE '\\')
+                   AND (?9 IS NULL OR kind = ?9)
+                   AND (?10 = 0 OR date(last_copied_at / 1000, 'unixepoch', 'localtime') = date('now','localtime'))
+                   AND (?11 = 0 OR (kind='text' AND (trim(text) LIKE 'https://%' OR trim(text) LIKE 'http://%')))
+                   AND (?12 IS NULL OR (kind='files' AND EXISTS (SELECT 1 FROM json_each(files_json) WHERE value LIKE ?12 ESCAPE '\\')))
                    AND (
                      ?4 IS NULL
                      OR pinned < ?4
@@ -338,12 +347,18 @@ impl Store {
             .query_map(
                 params![
                     kind.map(|kind| kind.as_str().to_string()),
-                    i64::from(pinned_only),
+                    i64::from(pinned_only || search.pinned),
                     pattern,
                     cursor_pinned,
                     cursor_time,
                     cursor_id,
                     i64::from(limit) + 1,
+                    search.app,
+                    search.kind,
+                    search.today,
+                    search.url,
+                    search.extension,
+                    search.group,
                 ],
                 map_row,
             )
@@ -556,7 +571,7 @@ impl Store {
             let cutoff = now - i64::from(settings.retention_days) * 24 * 60 * 60 * 1000;
             collect_matches(
                 &self.conn,
-                "SELECT id, kind, content_hash FROM clip_items WHERE pinned = 0 AND last_copied_at < ?1",
+                "SELECT id, kind, content_hash FROM clip_items WHERE pinned = 0 AND NOT EXISTS(SELECT 1 FROM clip_members m JOIN clip_groups g ON g.id=m.group_id WHERE m.clip_id=clip_items.id AND g.protected=1) AND last_copied_at < ?1",
                 params![cutoff],
                 &mut seen,
                 &mut removal,
@@ -565,7 +580,7 @@ impl Store {
         collect_matches(
             &self.conn,
             "SELECT id, kind, content_hash FROM clip_items
-             WHERE pinned = 0
+             WHERE pinned = 0 AND NOT EXISTS(SELECT 1 FROM clip_members m JOIN clip_groups g ON g.id=m.group_id WHERE m.clip_id=clip_items.id AND g.protected=1)
              ORDER BY last_copied_at DESC, id DESC
              LIMIT -1 OFFSET ?1",
             params![i64::from(settings.max_items)],
@@ -589,7 +604,7 @@ impl Store {
             let cutoff = now - i64::from(settings.retention_days) * 24 * 60 * 60 * 1000;
             transaction
                 .execute(
-                    "DELETE FROM clip_items WHERE pinned = 0 AND last_copied_at < ?1",
+                    "DELETE FROM clip_items WHERE pinned = 0 AND NOT EXISTS(SELECT 1 FROM clip_members m JOIN clip_groups g ON g.id=m.group_id WHERE m.clip_id=clip_items.id AND g.protected=1) AND last_copied_at < ?1",
                     params![cutoff],
                 )
                 .map_err(storage)?;
@@ -835,6 +850,52 @@ fn parse_cursor(cursor: &str) -> Option<(i64, i64, i64)> {
         return None;
     }
     Some((pinned, time, id))
+}
+
+#[derive(Default)]
+struct Search {
+    words: String,
+    app: Option<String>,
+    kind: Option<String>,
+    today: bool,
+    pinned: bool,
+    url: bool,
+    extension: Option<String>,
+    group: Option<i64>,
+}
+
+impl Search {
+    fn parse(query: &str) -> Self {
+        let mut search = Self::default();
+        let mut words = Vec::new();
+        for word in query.split_whitespace() {
+            let lower = word.to_ascii_lowercase();
+            match lower.as_str() {
+                _ if lower.starts_with("group:") && lower[6..].parse::<i64>().is_ok() => {
+                    search.group = lower[6..].parse().ok()
+                }
+                "date:today" => search.today = true,
+                "is:pinned" => search.pinned = true,
+                "type:url" => search.url = true,
+                "type:text" | "type:files" | "type:image" => search.kind = Some(lower[5..].into()),
+                _ if lower.starts_with("app:") && word.len() > 4 => {
+                    search.app = Some(like_owned(&word[4..]))
+                }
+                _ if lower.starts_with("ext:") && word.len() > 4 => {
+                    let mut suffix = like_owned(&format!(".{}", word[4..].trim_start_matches('.')));
+                    suffix.pop();
+                    search.extension = Some(suffix);
+                }
+                _ => words.push(word),
+            }
+        }
+        search.words = if words.len() == query.split_whitespace().count() {
+            query.trim().into()
+        } else {
+            words.join(" ")
+        };
+        search
+    }
 }
 
 fn like_owned(query: &str) -> String {
@@ -1242,6 +1303,71 @@ mod tests {
                 .unwrap_err()
                 .code,
             "saved_limit"
+        );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn combined_search_filters_before_pagination() {
+        let (mut store, directory) = test_store();
+        store
+            .upsert(text_request(
+                "one",
+                "https://test.example",
+                super::super::util::now_millis(),
+            ))
+            .unwrap();
+        store.upsert(text_request("two", "plain", 1)).unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE clip_items SET source_app='Chrome', pinned=1 WHERE text LIKE 'https%'",
+                [],
+            )
+            .unwrap();
+        let mut file = text_request("report", "", 2);
+        file.kind = ClipKind::Files;
+        file.text = None;
+        file.files_json = Some(r#"["/tmp/report.PDF","/tmp/second.txt"]"#.into());
+        store.upsert(file).unwrap();
+        assert_eq!(
+            store
+                .list(Some("ext:pdf type:files"), None, false, None, 10)
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
+        assert!(
+            store
+                .list(Some("ext:pd"), None, false, None, 10)
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        let page = store
+            .list(
+                Some("app:chrome type:url date:today is:pinned example"),
+                None,
+                false,
+                None,
+                1,
+            )
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert!(
+            store
+                .list(Some("type:image"), None, false, None, 10)
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        assert!(
+            store
+                .list(Some("app:%"), None, false, None, 10)
+                .unwrap()
+                .items
+                .is_empty()
         );
         let _ = std::fs::remove_dir_all(directory);
     }

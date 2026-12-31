@@ -59,8 +59,9 @@ export function ClipboardUseHints({ pasteAutomatically, paste = true }: { pasteA
   const macos = isApplePlatform();
   const hints = !paste
     ? [
+        { keys: "↑ ↓", label: t("zdx.label.clipboard.browseHistory") },
         { keys: formatShortcut("Enter", macos), label: t("zdx.label.clipboard.copy") },
-        { keys: formatShortcut("Alt+Shift+Enter", macos), label: t("zdx.label.clipboard.pastePlain") },
+        { keys: formatShortcut("Alt+Shift+Enter", macos), label: t("zdx.label.clipboard.copyPlain") },
       ]
     : pasteAutomatically
     ? [

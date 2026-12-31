@@ -1306,6 +1306,7 @@ pub struct ScrollStatus {
     pub auto: bool,
     pub driving: bool,
     pub permission: bool,
+    pub input_failed: bool,
     pub pointer_out: bool,
     pub match_lost: bool,
     pub speed: u8,
@@ -1472,7 +1473,9 @@ pub fn capture_strip(
     let mut timed_out = false;
     let mut reached_limit = false;
     let mut input_ready = false;
-    let mut saw_auto = false;
+    let mut input_failed = false;
+    let mut prompted = false;
+    let mut check_at = Instant::now();
     let mut stable = 0u32;
     let deadline = Instant::now() + Duration::from_secs(90);
     let mut last_status = Instant::now();
@@ -1482,13 +1485,14 @@ pub fn capture_strip(
             break;
         }
         let enabled = auto_enabled();
-        if enabled && (!saw_auto || !input_ready) {
-            input_ready = prepare_input();
-        }
         if !enabled {
             input_ready = false;
+            check_at = Instant::now();
+        } else if Instant::now() >= check_at {
+            input_ready = prepare_input(&mut prompted);
+            input_failed = false;
+            check_at = Instant::now() + Duration::from_millis(750);
         }
-        saw_auto = enabled;
         let pointer_out = enabled && input_ready && !pointer_in_selection(&cursor);
         let lost = match_lost.load(Ordering::Acquire);
         let driving = enabled
@@ -1496,23 +1500,28 @@ pub fn capture_strip(
             && !pointer_out
             && !lost
             && clock.elapsed().as_millis() as u64 >= hold_until.load(Ordering::Acquire);
+        let scrolled = driving && scroll_down(&cursor);
+        if driving && !scrolled {
+            input_failed = true;
+            input_ready = false;
+            check_at = Instant::now() + Duration::from_secs(1);
+        }
         if last_status.elapsed() >= Duration::from_millis(200) {
             status(ScrollStatus {
                 auto: enabled,
-                driving,
-                permission: enabled && !input_ready,
+                driving: scrolled,
+                permission: enabled && !input_ready && !input_failed,
+                input_failed: enabled && input_failed,
                 pointer_out,
                 match_lost: lost,
                 speed: speed(),
             });
             last_status = Instant::now();
         }
-        if driving && !scroll_down(&cursor) {
-            input_ready = false;
-        }
+
         // The wheel needs a moment to move the page. A hand flick does not:
         // grabbing the next frame does not wait for the previous one to be joined.
-        if driving {
+        if scrolled {
             thread::sleep(auto_delay());
         }
         if stopped() {
@@ -1530,13 +1539,10 @@ pub fn capture_strip(
             break;
         }
         if frame == newest {
-            if driving {
-                stable = stable.saturating_add(1);
-                if stable >= BOTTOM_STABLE {
-                    break;
-                }
-            } else {
-                stable = 0;
+            if bottom_reached(&mut stable, scrolled) {
+                break;
+            }
+            if !scrolled {
                 thread::sleep(Duration::from_millis(4));
             }
             continue;
@@ -1759,25 +1765,44 @@ fn crop_raw(
     Some(cropped)
 }
 
-fn prepare_input() -> bool {
+fn bottom_reached(stable: &mut u32, scrolled: bool) -> bool {
+    *stable = if scrolled {
+        stable.saturating_add(1)
+    } else {
+        0
+    };
+    *stable >= BOTTOM_STABLE
+}
+
+fn check_permission(granted: bool, prompted: &mut bool, prompt: impl FnOnce()) -> bool {
+    if !granted && !*prompted {
+        *prompted = true;
+        prompt();
+    }
+    granted
+}
+
+fn prepare_input(prompted: &mut bool) -> bool {
     #[cfg(target_os = "macos")]
     {
-        if crate::permissions::accessibility_granted() {
-            return true;
-        }
-        crate::permissions::prompt_accessibility();
-        return false;
+        check_permission(
+            crate::permissions::accessibility_granted(),
+            prompted,
+            || {
+                crate::permissions::prompt_accessibility();
+            },
+        )
     }
     #[cfg(not(target_os = "macos"))]
     {
-        true
+        check_permission(true, prompted, || {})
     }
 }
 
 fn scroll_down(cursor: &Cursor) -> bool {
     let _ = (cursor.x, cursor.y);
     if !pointer_in_selection(cursor) {
-        return true;
+        return false;
     }
     #[cfg(target_os = "macos")]
     {
@@ -1956,9 +1981,10 @@ fn linux_scroll(cursor: &Cursor) -> bool {
     use x11rb::connection::Connection;
     use x11rb::protocol::xtest::ConnectionExt as _;
     for kind in [4u8, 5u8] {
-        if connection
-            .xtest_fake_input(kind, 5, 0, root, 0, 0, 0)
-            .is_err()
+        let Ok(cookie) = connection.xtest_fake_input(kind, 5, 0, root, 0, 0, 0) else {
+            return false;
+        };
+        if cookie.check().is_err()
         {
             return false;
         }
@@ -1968,6 +1994,27 @@ fn linux_scroll(cursor: &Cursor) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn permission_rechecks_without_reprompt_and_failed_scroll_resets_bottom() {
+        let mut asked = false;
+        let mut calls = 0;
+        for granted in [false, false, true] {
+            assert_eq!(
+                super::check_permission(granted, &mut asked, || calls += 1),
+                granted
+            );
+        }
+        assert_eq!(calls, 1);
+        let mut stable = super::BOTTOM_STABLE - 1;
+        assert!(!super::bottom_reached(&mut stable, false));
+        for n in 1..=super::BOTTOM_STABLE {
+            assert_eq!(
+                super::bottom_reached(&mut stable, true),
+                n == super::BOTTOM_STABLE
+            );
+        }
+    }
+
     use super::{Cursor, Motion, Stitch, compose_frames, find_shift, fixed_edges, point_inside};
 
     fn rows(width: u32, height: u32, origin: u32) -> Vec<u8> {

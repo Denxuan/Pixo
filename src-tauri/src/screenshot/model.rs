@@ -16,10 +16,28 @@ pub struct ShotSettings {
     pub scroll_max_height: u32,
     #[serde(default)]
     pub scroll_auto: bool,
+    #[serde(default = "default_edge")]
+    pub record_edge: u32,
+    #[serde(default = "default_fps")]
+    pub record_fps: u32,
+    #[serde(default = "default_edge")]
+    pub gif_edge: u32,
+    #[serde(default = "default_fps")]
+    pub gif_fps: u32,
     #[serde(default)]
     pub capture_delay: u8,
     #[serde(default = "default_shot_enabled")]
     pub enabled: bool,
+}
+
+fn default_edge() -> u32 {
+    1080
+}
+fn default_fps() -> u32 {
+    60
+}
+fn default_gif_fps() -> u32 {
+    15
 }
 
 impl ShotSettings {
@@ -33,6 +51,10 @@ impl ShotSettings {
             hide_self: true,
             scroll_max_height: 30_000,
             scroll_auto: false,
+            record_edge: default_edge(),
+            record_fps: default_fps(),
+            gif_edge: default_edge(),
+            gif_fps: default_gif_fps(),
             capture_delay: 0,
             enabled: false,
         }
@@ -49,6 +71,10 @@ impl ShotSettings {
             || !matches!(self.format.as_str(), "png" | "jpeg")
             || !(60..=100).contains(&self.jpeg_quality)
             || !(2_000..=60_000).contains(&self.scroll_max_height)
+            || !matches!(self.record_edge, 1080 | 1280 | 1920 | 2560 | 3840)
+            || !matches!(self.gif_edge, 640 | 960 | 1080 | 1280)
+            || !matches!(self.record_fps, 15 | 24 | 30 | 60)
+            || !matches!(self.gif_fps, 10 | 15 | 24 | 30 | 60)
             || !matches!(self.capture_delay, 0 | 3 | 5)
         {
             return Err(ScreenshotError::new("invalid_input"));
@@ -174,6 +200,13 @@ pub enum Mark {
         #[serde(default)]
         form: TextForm,
     },
+    Number {
+        x: f64,
+        y: f64,
+        number: u16,
+        size: StrokeSize,
+        color: PaletteColor,
+    },
     Tag {
         anchor_x: f64,
         anchor_y: f64,
@@ -196,6 +229,7 @@ pub enum TextForm {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum HighlightForm {
+    Spotlight,
     Rect,
     Ellipse,
     Fill,
@@ -345,6 +379,11 @@ fn validate_mark(mark: &Mark, width: f64, height: f64) -> Result<(), ScreenshotE
                 || text.chars().count() > 4_000
                 || text.is_empty()
             {
+                return Err(ScreenshotError::new("invalid_input"));
+            }
+        }
+        Mark::Number { x, y, number, .. } => {
+            if !point_inside(*x, *y, width, height) || !(1..=300).contains(number) {
                 return Err(ScreenshotError::new("invalid_input"));
             }
         }
@@ -544,6 +583,55 @@ mod tests {
         assert!(settings.validate().is_ok());
         settings.record_shortcut = settings.shortcut.clone();
         assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn quality_defaults_and_validation_are_independent() {
+        let mut value = serde_json::to_value(ShotSettings::fresh("/tmp/Pixo".into())).unwrap();
+        for field in ["recordFps", "recordEdge", "gifFps", "gifEdge"] {
+            value.as_object_mut().unwrap().remove(field);
+        }
+        let mut old: ShotSettings = serde_json::from_value(value).unwrap();
+        assert_eq!((old.record_fps, old.gif_fps), (60, 60));
+        old.record_edge = 1920;
+        old.gif_edge = 640;
+        assert!(old.validate().is_ok());
+        old.gif_fps = 0;
+        assert!(old.validate().is_err());
+        old.gif_fps = 15;
+        old.record_edge = 9000;
+        assert!(old.validate().is_err());
+    }
+
+    #[test]
+    fn numbered_marks_round_trip_and_undo() {
+        let mut doc = document(Some(Rect {
+            x: 0.,
+            y: 0.,
+            w: 80.,
+            h: 80.,
+        }));
+        let mut editor = Editor::new();
+        editor.adopt(doc.clone(), &[80], &[80]).unwrap();
+        doc.marks.push(Mark::Number {
+            x: 30.,
+            y: 30.,
+            number: 1,
+            size: StrokeSize::Md,
+            color: PaletteColor::Red,
+        });
+        let serialized = serde_json::to_string(&doc).unwrap();
+        editor
+            .commit(0, serde_json::from_str(&serialized).unwrap(), &[80], &[80])
+            .unwrap();
+        editor.undo();
+        assert!(editor.document().marks.is_empty());
+        editor.redo();
+        assert_eq!(editor.document(), &doc);
+        if let Mark::Number { number, .. } = &mut doc.marks[0] {
+            *number = 0;
+        }
+        assert!(validate_document(&doc, &[80], &[80]).is_err());
     }
 
     #[test]

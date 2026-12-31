@@ -1,3 +1,5 @@
+import ImageStudio from "@/components/screenshot/ImageStudio";
+import RegionPicker from "@/components/screenshot/RegionPicker";
 import { TOOL_KEYS, exportGate, matchingText, pinOpacity, shotQueue, shotShortcut, type Recognition } from "@/utils/screenshotActions";
 import { isApplePlatform } from "@/utils/shortcut";
 import { listen } from "@tauri-apps/api/event";
@@ -95,7 +97,7 @@ type Gesture =
 const COLORS: PaletteColor[] = ["red", "yellow", "green", "blue", "black", "gray", "white"];
 const STROKE_DOT: Record<StrokeSize, number> = { sm: 6, md: 10, lg: 14 };
 const SIZES: StrokeSize[] = ["sm", "md", "lg"];
-const DRAW_TOOLS: ShotTool[] = ["rect", "ellipse", "arrow", "pen", "text", "tag", "mosaic", "highlight", "watermark"];
+const DRAW_TOOLS: ShotTool[] = ["rect", "ellipse", "arrow", "pen", "text", "tag", "number", "mosaic", "highlight", "spotlight", "watermark"];
 const EMPTY_WATERMARK: Watermark = { text: "", opacity: 0.4, color: "white" };
 
 function preferredDevice(selected: string | null, ids: string[]) {
@@ -159,6 +161,8 @@ function freshStyles(): Record<ShotTool, Style> {
     mosaic: { ...style },
     text: { ...style },
     tag: { ...style },
+    number: { ...style },
+    spotlight: { ...style },
     watermark: { color: "white", size: "md" },
   };
 }
@@ -223,6 +227,7 @@ export default function ScreenshotOverlay() {
   const [image, setImage] = useState<ImageData | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [regionOpen, setRegionOpen] = useState(false);
   const [tool, setTool] = useState<ShotTool>("adjust");
   const [shotMode, setShotMode] = useState<"capture" | "record" | "scroll">("capture");
   const [libraryEdit, setLibraryEdit] = useState(false);
@@ -467,6 +472,7 @@ export default function ScreenshotOverlay() {
   const scrollingRef = useRef(false);
   const copyingOcrRef = useRef(false);
   const ocrToken = useRef(0);
+  const [studio,setStudio]=useState<string[]>();
   const [reading, setReading] = useState(false);
   const [scrolling, setScrolling] = useState(false);
   const [ocrText, setOcrText] = useState<string | null>(null);
@@ -548,6 +554,7 @@ export default function ScreenshotOverlay() {
       ++ocrToken.current;
       readingRef.current = false;
       setReading(false);
+      setStudio(undefined);
       setOcrText(null);
       resetGesture();
       try {
@@ -568,6 +575,7 @@ export default function ScreenshotOverlay() {
         setHover(null);
         hideMagnifier();
         setClearMarks(false);
+        setRegionOpen(false);
         setTool("adjust");
         const editing = current.mode === "edit";
         const recognizing = current.mode === "ocr";
@@ -1056,6 +1064,16 @@ export default function ScreenshotOverlay() {
       return;
     }
     if (openDraftBox && !placingText && !placingTag) void commitDraft();
+    if (selection && active === "number" && contains(selection, point.x, point.y)) {
+      const { size, color } = stylesRef.current.number;
+      void edit(doc => {
+        if (doc.marks.length >= 300) return null;
+        const number = doc.marks.filter(mark => mark.kind === "number").length + 1;
+        const mark: Mark = { kind: "number", x: point.x, y: point.y, number, size, color };
+        return { ...doc, marks: [...doc.marks, mark] };
+      });
+      return;
+    }
     if (placingTag && selection) {
       openDraft({ id: 0, kind: "tag", x: point.x, y: point.y, text: "", side: "right" }, event);
       return;
@@ -1179,6 +1197,7 @@ export default function ScreenshotOverlay() {
         const selection = hit ? clampSelection(hit, currentImage.width, currentImage.height) : { x: 0, y: 0, w: currentImage.width, h: currentImage.height };
         if (selection) await edit((document) => ({ ...document, monitorIndex: index, selection }));
         setClearMarks(false);
+        setRegionOpen(false);
         setTool("adjust");
         if (hit && shotModeRef.current === "scroll") await scrollCapture();
         else if (ocrIntentRef.current) await followOcr();
@@ -1319,7 +1338,7 @@ export default function ScreenshotOverlay() {
     }
   }
 
-  async function readText() {
+  async function readText(openStudio=false) {
     if (readingRef.current || exports.busy()) return;
     const token = ocrToken.current;
     readingRef.current = true;
@@ -1331,6 +1350,11 @@ export default function ScreenshotOverlay() {
       if (token !== ocrToken.current) return;
       if (!currentImage || !base) {
         setNotice(t("zdx.text.screenshot.ocrNeedSelection"));
+        return;
+      }
+      if(openStudio){
+        const exported=await selectionPng(currentImage,base.document);
+        if(token===ocrToken.current&&base.id===readySession.current&&base.version===viewRef.current?.version)setStudio([exported.png]);
         return;
       }
       setNotice(t("zdx.text.screenshot.ocrReading"));
@@ -1595,6 +1619,7 @@ export default function ScreenshotOverlay() {
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if(studio)return;
     const target = event.target as HTMLElement;
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     const editing = Boolean(target.closest("textarea, input, select, [contenteditable=true]"));
@@ -1916,7 +1941,7 @@ export default function ScreenshotOverlay() {
       onLostPointerCapture={(event) => {
         if (event.target === event.currentTarget && gestureRef.current) resetGesture();
       }}
-      onPointerDownCapture={onPointerDown}
+      onPointerDownCapture={studio?undefined:onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => void onPointerUp(event)}
       onPointerLeave={(event) => {
@@ -1927,6 +1952,7 @@ export default function ScreenshotOverlay() {
       }}
     >
       <div ref={surfaceRef} className="relative" style={{ width: frameWidth, height: frameHeight, transform: fit < 1 ? `scale(${fit})` : undefined, transformOrigin: "top left" }}>
+      {studio&&<ImageStudio sources={studio} close={()=>{setStudio(undefined);rootRef.current?.focus()}}/>}
       <canvas
         ref={canvasRef}
         width={image?.width ?? monitor?.width ?? 1}
@@ -1945,7 +1971,18 @@ export default function ScreenshotOverlay() {
       {shown && !pinned && tool === "adjust" && handlePoints(shown).map((point) => (
         <span key={point.id} className="pointer-events-none absolute box-border border border-[#3B82F6] bg-white" style={{ left: point.x / scale - 4, top: point.y / scale - 4, width: 8, height: 8 }} />
       ))}
-      {!pinned && labelBox && <span className="pointer-events-none absolute rounded bg-black/70 px-1.5 py-0.5 text-xs text-white" style={{ left: labelBox.x, top: labelBox.y }}>{label}</span>}
+      {!pinned && labelBox && (shotMode === "capture" && !libraryEdit && !ocrIntent && !previewSelection
+        ? <button type="button" data-shot-ui="true" title={t("zdx.label.screenshot.regions")} aria-label={t("zdx.label.screenshot.regions")}
+            className="absolute flex cursor-pointer items-center gap-1 rounded border-0 bg-black/70 px-1.5 py-0.5 text-xs text-white hover:bg-blue-600"
+            style={{ left: labelBox.x, top: labelBox.y }} onClick={() => setRegionOpen(true)}>{label}<EditOutlined /></button>
+        : <span className="pointer-events-none absolute rounded bg-black/70 px-1.5 py-0.5 text-xs text-white" style={{ left: labelBox.x, top: labelBox.y }}>{label}</span>)}
+      {regionOpen && shown && monitor && <RegionPicker monitor={monitor} rect={shown}
+        onClose={() => { setRegionOpen(false); rootRef.current?.focus(); }}
+        onApply={selection => {
+          setRegionOpen(false);
+          void edit(doc => ({ ...doc, selection }));
+          rootRef.current?.focus();
+        }} />}
       <div ref={magnifierBoxRef} className="pointer-events-none absolute overflow-hidden rounded-lg bg-black" style={{ display: "none", width: 128 }}>
         <canvas ref={magnifierRef} width={32} height={32} className="block h-32 w-32" style={{ imageRendering: "pixelated" }} />
         <button
@@ -2155,7 +2192,7 @@ export default function ScreenshotOverlay() {
               />
             </div>
           )}
-          <div ref={toolbarRef} role="toolbar" aria-label={t("zdx.label.screenshot.tools")} className="flex items-center gap-0.5 px-1.5" style={{ height: 44, borderRadius: 12, background: "rgba(28, 24, 20, 0.96)", border: "1px solid rgba(237, 230, 218, 0.14)", boxShadow: "0 10px 28px rgba(20, 16, 12, 0.35)" }} onKeyDown={moveToolbarFocus}>
+          <div ref={toolbarRef} role="toolbar" aria-label={t("zdx.label.screenshot.tools")} className="flex max-w-[96vw] items-center gap-0.5 overflow-x-auto px-1.5" style={{ height: 44, borderRadius: 12, background: "rgba(28, 24, 20, 0.96)", border: "1px solid rgba(237, 230, 218, 0.14)", boxShadow: "0 10px 28px rgba(20, 16, 12, 0.35)" }} onKeyDown={moveToolbarFocus}>
             <button
               type="button"
               aria-label={t("zdx.label.screenshot.dragToolbar")}
@@ -2176,6 +2213,7 @@ export default function ScreenshotOverlay() {
             <ToolButton label={t("zdx.label.screenshot.undo")} disabled={!view?.canUndo} onClick={() => void stepHistory("undo")}><ShotGlyph name="undo" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.redo")} disabled={!view?.canRedo} onClick={() => void stepHistory("redo")}><ShotGlyph name="redo" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.scroll")} disabled={!shown || reading || scrolling || shotMode !== "capture" || libraryEdit} onClick={() => void scrollCapture()}><ShotGlyph name="scroll" /></ToolButton>
+            <ToolButton label={t("zdx.label.screenshot.studio")} disabled={reading} onClick={()=>void readText(true)}><AppstoreOutlined/></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.ocr")} disabled={reading} onClick={() => void readText()}><ShotGlyph name="ocr" /></ToolButton>
             <ToolButton label={t("zdx.label.screenshot.pin")} onClick={() => void exportImage("pin")}><ShotGlyph name="pin" /></ToolButton>
             <ToolbarDivider />
@@ -2287,6 +2325,7 @@ function shapeMark(tool: ShotTool, start: Point, end: Point, selection: Rect, st
   const rect = boxOf(start, end, selection, width, height);
   if (!rect || rect.w < 2 || rect.h < 2) return null;
   if (tool === "mosaic") return { kind: "mosaicRect", ...rect, size: style.size };
+  if (tool === "spotlight") return { kind: "highlightShape", shape: "spotlight", ...rect, size: style.size, color: style.color, opacity: clampOpacity(highlightOpacity) };
   if (tool === "highlight") return { kind: "highlightShape", shape: highlightMode, ...rect, size: style.size, color: style.color, opacity: clampOpacity(highlightOpacity) };
   if (tool === "rect" || tool === "ellipse") return { kind: tool, ...rect, size: style.size, color: style.color };
   return null;
@@ -2476,8 +2515,8 @@ function PropertyBar({
   onWatermarkCommit: (next: Watermark) => void;
 }) {
   const { t } = useTranslation();
-  const shape = tool === "rect" || tool === "ellipse" || tool === "arrow" || tool === "pen";
-  const showSize = tool !== "watermark" && tool !== "text" && tool !== "highlight";
+  const shape = tool === "number" || tool === "rect" || tool === "ellipse" || tool === "arrow" || tool === "pen";
+  const showSize = tool !== "watermark" && tool !== "text" && tool !== "highlight" && tool !== "spotlight";
   return (
     <>
       {tool === "mosaic" && (
@@ -2486,6 +2525,7 @@ function PropertyBar({
           <ToolButton label={t("zdx.label.screenshot.box")} pressed={mosaicMode === "box"} onClick={() => onMosaicMode("box")}><ShotGlyph name="rect" /></ToolButton>
         </>
       )}
+      {tool === "spotlight" && <input type="range" aria-label={t("zdx.label.screenshot.opacity")} min={0.1} max={1} step={0.05} value={highlightOpacity} onChange={event => onHighlightOpacity(Number(event.target.value))} />}
       {tool === "highlight" && (
         <HighlightChoices mode={highlightMode} opacity={highlightOpacity} onMode={onHighlightMode} onOpacity={onHighlightOpacity} />
       )}
@@ -2497,7 +2537,7 @@ function PropertyBar({
         </>
       )}
       {showSize && (
-        <SizeChoices tool={tool} label={t(tool === "tag" ? "zdx.label.screenshot.fontSize" : tool === "mosaic" ? "zdx.label.screenshot.block" : "zdx.label.screenshot.stroke")} value={style.size} onChange={(size) => onStyle({ size })} />
+        <SizeChoices tool={tool} label={t(tool === "tag" || tool === "number" ? "zdx.label.screenshot.fontSize" : tool === "mosaic" ? "zdx.label.screenshot.block" : "zdx.label.screenshot.stroke")} value={style.size} onChange={(size) => onStyle({ size })} />
       )}
       {showSize && (shape || tool === "tag") && <span className="mx-1 h-4 w-px shrink-0 bg-white/25" aria-hidden="true" />}
       {tool === "tag" && <ToolButton label={t("zdx.label.screenshot.flip")} onClick={onFlip}><ShotGlyph name="flip" /></ToolButton>}
@@ -2697,7 +2737,7 @@ function ColorCheck({ light }: { light: boolean }) {
 
 function measureSize(tool: ShotTool, size: StrokeSize) {
   if (tool === "mosaic") return mosaicBlock(size);
-  if (tool === "tag") return textSize(size);
+  if (tool === "tag" || tool === "number") return textSize(size);
   return strokeWidth(size);
 }
 
@@ -2718,6 +2758,8 @@ function ShotGlyph({ name }: { name: string }) {
       {name === "text" && <path d="M6 6 h12 M12 6 v12" />}
       {name === "textFill" && <><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M8 9 h8 M12 9 v7" /></>}
       {name === "textStroke" && <path d="M6 6 h12 M12 6 v12" strokeWidth="3.4" />}
+      {name === "number" && <><circle cx="12" cy="12" r="9" /><path d="M10 10l2-2v8m-2 0h4" /></>}
+      {name === "spotlight" && <><circle cx="12" cy="12" r="6" /><path d="M12 1v3m0 16v3M1 12h3m16 0h3" /></>}
       {name === "tag" && <path d="M6 8 h8 l4 4 l-6 6 l-4-4 V8 z M9 11 h.01" />}
       {name === "watermark" && <path d="M5 17 l7-10 l7 10 M8 17 h8" />}
       {name === "undo" && <path d="M8 8 H5 v3 M5 9 a7 7 0 1 1 -1 4" />}

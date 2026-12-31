@@ -98,7 +98,7 @@ export default function ScreenshotPage() {
     navigate("/screenshot", { replace: true, state: null });
   }, [location.pathname, location.state, navigate]);
 
-  async function start(mode: "capture" | "record" | "scroll" | "ocr") {
+  async function start(mode: "repeat" | "capture" | "record" | "scroll" | "ocr") {
     setBusyMode(mode);
     setNotice("");
     setRelaunch(false);
@@ -153,6 +153,7 @@ export default function ScreenshotPage() {
       extra={desktop && (
         <>
           {enabled === true && status && <StatusDot tone={status.canCapture ? "ok" : "warn"} label={status.canCapture ? t("zdx.text.screenshot.ready") : t("zdx.text.screenshot.unavailable")} />}
+          {enabled && <Button disabled={blocked || !status?.canCapture || busyMode !== null} onClick={() => void start("repeat")}>{t("zdx.label.screenshot.repeat")}</Button>}
           {enabled === false && <StatusDot tone="off" label={t("zdx.text.screenshot.disabled")} />}
           {enabled === false && <Button type="primary" onClick={turnOn}>{t("zdx.label.screenshot.enable")}</Button>}
           {enabled != null && (

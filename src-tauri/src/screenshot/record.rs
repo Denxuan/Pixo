@@ -18,7 +18,7 @@ use super::session::ScreenshotState;
 use super::windows;
 
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
-const MAX_EDGE: u32 = 1080;
+
 const HUD_WIDTH: f64 = 244.0;
 const HUD_HEIGHT: f64 = 44.0;
 const HUD_PAD: f64 = 20.0;
@@ -105,9 +105,7 @@ pub fn generation() -> u64 {
 }
 
 pub fn has_held() -> bool {
-    held_lock()
-        .as_ref()
-        .is_some_and(|held| held.path.is_file())
+    held_lock().as_ref().is_some_and(|held| held.path.is_file())
 }
 
 fn live_generation(expected: Option<u64>) -> bool {
@@ -140,6 +138,8 @@ pub fn set_paused_generation(paused: bool, expected: Option<u64>) -> Result<(), 
 }
 
 pub struct RecordPlan {
+    pub max_edge: u32,
+    pub fps: u32,
     pub session_id: u64,
     pub monitor_index: usize,
     pub x: u32,
@@ -234,6 +234,7 @@ pub fn start(app: AppHandle, plan: RecordPlan) -> Result<(), ScreenshotError> {
                 path,
                 format,
                 interrupted,
+                audio_failed,
             } => {
                 remember_held(&path, format, &plan.save_dir, preview_rect(&plan));
                 let frame = preview_rect(&plan);
@@ -246,7 +247,7 @@ pub fn start(app: AppHandle, plan: RecordPlan) -> Result<(), ScreenshotError> {
                         "phase": "saved",
                         "format": format.as_str(),
                         "generation": generation,
-                        "interrupted": interrupted,
+                        "interrupted": interrupted, "audioFailed": audio_failed,
                     }),
                 );
                 if let Some(state) = app.try_state::<ScreenshotState>() {
@@ -278,6 +279,7 @@ enum RecordOutcome {
         path: String,
         format: RecordFormat,
         interrupted: bool,
+        audio_failed: bool,
     },
     Failed {
         code: &'static str,
@@ -318,6 +320,27 @@ pub fn copy_into_directory(
     Ok(dest)
 }
 
+pub(super) fn trim_held(expected: u64, start: u32, end: u32) -> Result<PathBuf, ScreenshotError> {
+    let (path, dir) = {
+        let slot = held_lock();
+        let held = slot
+            .as_ref()
+            .filter(|h| h.format == RecordFormat::Mp4 && expected == generation())
+            .ok_or_else(|| ScreenshotError::new("cancelled"))?;
+        (held.path.clone(), held.save_dir.clone())
+    };
+    super::mp4::export(&path, &dir, start, end).map_err(|_| ScreenshotError::new("storage"))
+}
+
+pub(super) fn open_video(expected: u64) -> Option<File> {
+    let slot = held_lock();
+    let held = slot.as_ref()?;
+    if held.format != RecordFormat::Mp4 || expected != generation() {
+        return None;
+    }
+    File::open(&held.path).ok()
+}
+
 pub fn preview_bytes_generation(expected: Option<u64>) -> Result<Vec<u8>, ScreenshotError> {
     if !live_generation(expected) {
         return Err(ScreenshotError::new("cancelled"));
@@ -326,6 +349,9 @@ pub fn preview_bytes_generation(expected: Option<u64>) -> Result<Vec<u8>, Screen
     let held = slot
         .as_ref()
         .ok_or_else(|| ScreenshotError::new("not_found"))?;
+    if held.format != RecordFormat::Gif || !live_generation(expected) {
+        return Err(ScreenshotError::new("not_found"));
+    }
     fs::read(&held.path).map_err(|error| {
         eprintln!("record preview: {error}");
         ScreenshotError::new("not_found")
@@ -337,9 +363,7 @@ pub fn preview_meta() -> Result<(u64, String), ScreenshotError> {
     let held = slot
         .as_ref()
         .ok_or_else(|| ScreenshotError::new("not_found"))?;
-    let size = fs::metadata(&held.path)
-        .map(|meta| meta.len())
-        .unwrap_or(0);
+    let size = fs::metadata(&held.path).map(|meta| meta.len()).unwrap_or(0);
     Ok((size, held.format.as_str().to_string()))
 }
 
@@ -373,7 +397,10 @@ pub fn download_preview_generation(expected: Option<u64>) -> Result<String, Scre
     Ok(path)
 }
 
-pub fn copy_preview_generation(app: &AppHandle, expected: Option<u64>) -> Result<(), ScreenshotError> {
+pub fn copy_preview_generation(
+    app: &AppHandle,
+    expected: Option<u64>,
+) -> Result<(), ScreenshotError> {
     if !live_generation(expected) {
         return Err(ScreenshotError::new("cancelled"));
     }
@@ -503,7 +530,11 @@ fn sweep_dir(directory: &Path, keep: Option<&Path>) {
     }
 }
 
-fn reuse_or_share(app: &AppHandle, source: &Path, extension: &str) -> Result<PathBuf, ScreenshotError> {
+fn reuse_or_share(
+    app: &AppHandle,
+    source: &Path,
+    extension: &str,
+) -> Result<PathBuf, ScreenshotError> {
     let directory = share_dir(app)?;
     if let Some(existing) = held_lock().as_ref().and_then(|held| held.share.clone()) {
         if existing.is_file() {
@@ -544,18 +575,23 @@ fn same_file_bytes(left: &Path, right: &Path) -> bool {
     if left_meta.len() != right_meta.len() || left_meta.len() == 0 {
         return false;
     }
-    file_prefix(left) == file_prefix(right)
-}
-
-fn file_prefix(path: &Path) -> Option<[u8; 64]> {
     use std::io::Read;
-    let mut file = File::open(path).ok()?;
-    let mut buf = [0u8; 64];
-    let read = file.read(&mut buf).ok()?;
-    if read < 64 {
-        buf[read..].fill(0);
+    let (Ok(mut a), Ok(mut b)) = (File::open(left), File::open(right)) else {
+        return false;
+    };
+    let (mut x, mut y) = (vec![0; 65536], vec![0; 65536]);
+    let mut remaining = left_meta.len();
+    while remaining > 0 {
+        let n = remaining.min(x.len() as u64) as usize;
+        if a.read_exact(&mut x[..n]).is_err()
+            || b.read_exact(&mut y[..n]).is_err()
+            || x[..n] != y[..n]
+        {
+            return false;
+        }
+        remaining -= n as u64;
     }
-    Some(buf)
+    true
 }
 
 fn sweep_shares(app: &AppHandle) {
@@ -680,12 +716,13 @@ fn emit_outcome(app: &AppHandle, outcome: &RecordOutcome, generation: u64) {
             path: _,
             format,
             interrupted,
+            audio_failed,
         } => {
             serde_json::json!({
                 "phase": "saved",
                 "format": format.as_str(),
                 "generation": generation,
-                "interrupted": interrupted,
+                "interrupted": interrupted, "audioFailed": audio_failed,
             })
         }
         RecordOutcome::Failed { code, reason } => {
@@ -705,10 +742,17 @@ enum RecordStream {
 }
 
 impl RecordStream {
-    fn create(format: RecordFormat, directory: &Path, image: &RgbaImage) -> Result<Self, String> {
+    fn create(
+        format: RecordFormat,
+        directory: &Path,
+        image: &RgbaImage,
+        fps: u32,
+    ) -> Result<Self, String> {
         match format {
             RecordFormat::Gif => Ok(Self::Gif(GifStream::create_file(directory, image)?)),
-            RecordFormat::Mp4 => Ok(Self::Mp4(super::mp4::Mp4Stream::create(directory, image)?)),
+            RecordFormat::Mp4 => Ok(Self::Mp4(super::mp4::Mp4Stream::create(
+                directory, image, fps,
+            )?)),
         }
     }
 
@@ -728,14 +772,13 @@ impl RecordStream {
 
     fn finish(
         self,
-        directory: &Path,
         tail: Duration,
         audio: Option<&Path>,
         progress: impl FnMut(u8),
-    ) -> Result<String, String> {
+    ) -> Result<(String, bool), String> {
         match self {
-            Self::Gif(stream) => stream.finish_file(tail),
-            Self::Mp4(stream) => stream.finish_file(directory, tail, audio, progress),
+            Self::Gif(stream) => stream.finish_file(tail).map(|path| (path, false)),
+            Self::Mp4(stream) => stream.finish_recording(tail, audio, progress),
         }
     }
 }
@@ -809,6 +852,7 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
     let mut interrupted = false;
     let mut previous_tick = Instant::now();
     let mut stream: Option<RecordStream> = None;
+    let interval = Duration::from_nanos(1_000_000_000 / u64::from(plan.fps));
     let mut status_at = Instant::now();
     let generation = generation();
     while !STOP.load(Ordering::SeqCst) {
@@ -836,12 +880,15 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
                 if plan.cursor != CursorMark::Off {
                     paint_pointer(&mut image, plan, &mut probe, &mut pointer_fx);
                 }
-                let image = downscale(image);
+                let aspect_limit = (u64::from(image.width().max(image.height())) * 2160
+                    / u64::from(image.height().max(1)))
+                .min(3840) as u32;
+                let image = downscale_limited(image, plan.max_edge.min(aspect_limit));
                 let pushed = if let Some(stream) = stream.as_mut() {
                     let elapsed = started.saturating_duration_since(previous_tick);
                     stream.push(&image, elapsed)
                 } else {
-                    match RecordStream::create(plan.format, &directory, &image) {
+                    match RecordStream::create(plan.format, &directory, &image, plan.fps) {
                         Ok(created) => {
                             stream = Some(created);
                             Ok(())
@@ -861,8 +908,8 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
                     status_at = Instant::now();
                 }
                 let spent = started.elapsed();
-                if spent < FRAME {
-                    thread::sleep(FRAME - spent);
+                if spent < interval {
+                    thread::sleep(interval - spent);
                 }
             }
             Err(error) => {
@@ -893,9 +940,12 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
         "screenshot://record",
         serde_json::json!({ "phase": "exporting", "format": plan.format.as_str(), "generation": generation, "progress": 0 }),
     );
+    let tail = previous_tick.elapsed();
+    let mut audio_failed = false;
     let audio = match audio.map(super::audio::AudioCapture::finish) {
         Some(Ok(path)) => Some(path),
         Some(Err(error)) => {
+            audio_failed = true;
             eprintln!("screenshot record audio: {error}");
             None
         }
@@ -903,23 +953,19 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
     };
     let emit_app = app.clone();
     let format = plan.format;
-    match stream.finish(
-        &directory,
-        previous_tick.elapsed(),
-        audio.as_deref(),
-        move |progress| {
-            let _ = emit_app.emit(
-                "screenshot://record",
-                serde_json::json!({
-                    "phase": "exporting",
-                    "format": format.as_str(),
-                    "generation": generation,
-                    "progress": progress,
-                }),
-            );
-        },
-    ) {
-        Ok(path) => {
+    match stream.finish(tail, audio.as_deref(), move |progress| {
+        let _ = emit_app.emit(
+            "screenshot://record",
+            serde_json::json!({
+                "phase": "exporting",
+                "format": format.as_str(),
+                "generation": generation,
+                "progress": progress,
+            }),
+        );
+    }) {
+        Ok((path, mux_failed)) => {
+            audio_failed |= mux_failed;
             if let Some(audio) = audio {
                 let _ = fs::remove_file(audio);
             }
@@ -927,6 +973,7 @@ fn capture_and_save(app: &AppHandle, plan: &RecordPlan) -> RecordOutcome {
                 path,
                 format: plan.format,
                 interrupted,
+                audio_failed,
             }
         }
         Err(error) => stream_failure(plan.format, &error),
@@ -1040,10 +1087,6 @@ fn capture_region(
         .map_err(|error| error.to_string())
 }
 
-fn downscale(image: RgbaImage) -> RgbaImage {
-    downscale_limited(image, MAX_EDGE)
-}
-
 fn downscale_limited(image: RgbaImage, max_edge: u32) -> RgbaImage {
     let (target_w, target_h) = gif_size(image.width(), image.height(), max_edge);
     if target_w == image.width() && target_h == image.height() {
@@ -1053,8 +1096,9 @@ fn downscale_limited(image: RgbaImage, max_edge: u32) -> RgbaImage {
     // resize of a retina frame is slow enough to miss the 60fps budget.
     let step = image
         .width()
-        .div_ceil(target_w)
-        .max(image.height().div_ceil(target_h))
+        .checked_div(target_w)
+        .unwrap_or(1)
+        .min(image.height().checked_div(target_h).unwrap_or(1))
         .max(1);
     if step <= 1 {
         return image::imageops::resize(
@@ -2417,6 +2461,18 @@ mod tests {
     }
 
     #[test]
+    fn fractional_reduction_does_not_halve_the_frame() {
+        assert_eq!(
+            downscale_limited(RgbaImage::new(192, 108), 128).dimensions(),
+            (128, 72)
+        );
+        assert_eq!(
+            downscale_limited(RgbaImage::new(192, 108), 256).dimensions(),
+            (192, 108)
+        );
+    }
+
+    #[test]
     fn downscale_samples_a_retina_frame_down_to_the_long_edge() {
         let image = RgbaImage::from_pixel(8, 4, image::Rgba([9, 8, 7, 255]));
         let scaled = downscale_limited(image, 4);
@@ -2636,7 +2692,7 @@ mod tests {
     }
 
     #[test]
-    fn share_reuse_matches_size_and_prefix() {
+    fn share_reuse_checks_entire_recording() {
         let root = std::env::temp_dir().join(format!("pixo-record-share-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
@@ -2645,6 +2701,11 @@ mod tests {
         fs::write(&source, b"same-bytes-for-share").unwrap();
         fs::write(&copy, b"same-bytes-for-share").unwrap();
         assert!(same_file_bytes(&source, &copy));
+        let mut bytes = vec![1; 65537];
+        fs::write(&source, &bytes).unwrap();
+        bytes[65536] = 2;
+        fs::write(&copy, &bytes).unwrap();
+        assert!(!same_file_bytes(&source, &copy));
         fs::write(&copy, b"other-bytes-for-share").unwrap();
         assert!(!same_file_bytes(&source, &copy));
         let _ = fs::remove_dir_all(&root);

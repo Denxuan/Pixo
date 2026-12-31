@@ -55,6 +55,7 @@ export interface ClipListPage {
 export interface ClipboardSettings {
   enabled: boolean;
   paused: boolean;
+  pauseUntil?: number | null;
   recordText: boolean;
   recordImage: boolean;
   recordFiles: boolean;
@@ -100,6 +101,7 @@ export interface ClipboardStatus {
   canGlobalShortcut: boolean;
   enabled: boolean;
   paused: boolean;
+  pauseUntil?: number | null;
   skippedSensitive: number;
   skippedTooLarge: number;
   skippedExcluded: number;

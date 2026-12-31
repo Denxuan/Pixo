@@ -192,6 +192,18 @@ export default function ScreenshotSettingsPage() {
                   ]}
                 />
               </SettingRow>
+              {(["record", "gif"] as const).map(kind => {
+                const edge = kind === "gif" ? "gifEdge" : "recordEdge";
+                const fps = kind === "gif" ? "gifFps" : "recordFps";
+                return <SettingRow key={kind} label={t(kind === "gif" ? "zdx.label.screenshot.gifQuality" : "zdx.label.screenshot.mp4Quality")} description={t("zdx.text.screenshot.qualityHint")}>
+                  <div className="flex flex-wrap gap-2">
+                    <Select aria-label={t("zdx.label.screenshot.edge")} value={draft[edge]} onChange={value => setDraft({ ...draft, [edge]: value })}
+                      options={(kind === "gif" ? [640,960,1080,1280] : [1080,1280,1920,2560,3840]).map(value => ({value,label:t("zdx.label.screenshot.edgePx",{value})}))} />
+                    <Select aria-label={t("zdx.label.screenshot.fps")} value={draft[fps]} onChange={value => setDraft({ ...draft, [fps]: value })}
+                      options={(kind === "gif" ? [10,15,24,30,60] : [15,24,30,60]).map(value => ({value,label:t("zdx.label.screenshot.frameRate",{value})}))} />
+                  </div>
+                </SettingRow>;
+              })}
               <SettingRow label={t("zdx.label.screenshot.scrollAuto")} description={t("zdx.text.screenshot.scrollAuto")}>
                 <Switch aria-label={t("zdx.label.screenshot.scrollAuto")} checked={draft.scrollAuto} onChange={(scrollAuto) => setDraft({ ...draft, scrollAuto })} />
               </SettingRow>

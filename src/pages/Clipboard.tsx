@@ -1,3 +1,7 @@
+import ClipPreview from "@/components/clipboard/ClipPreview";
+import ClipWorkspace from "@/components/clipboard/ClipWorkspace";
+import SearchOptions from "@/components/clipboard/SearchOptions";
+import PasteQueue from "@/components/clipboard/PasteQueue";
 import { ClipboardRequestError, clipboardSaveText, clipboardSetEnabled } from "@/api/clipboard";
 import { confirmClipboardClear, ClipboardUseHints } from "@/components/clipboard/HistoryActions";
 import HistoryList from "@/components/clipboard/HistoryList";
@@ -10,17 +14,29 @@ import { useClipItemActions } from "@/hooks/useClipItemActions";
 import { useClipboardHistory } from "@/hooks/useClipboard";
 import { CLIP_FILTERS, isClipFilter } from "@/types/clipboard";
 import { clipCopyProblem, clipboardErrorText, clipboardReasonText, clipboardRevealLabel, clipboardStatusText } from "@/utils/clipboardMessage";
-import { isTextEditingTarget, pageClipGesture, pageFieldAllowsShortcut, type ClipGesture } from "@/utils/clipboardGesture";
+import { historyStep, isTextEditingTarget, pageClipGesture, pageFieldAllowsShortcut, type ClipGesture } from "@/utils/clipboardGesture";
 import { isDesktop } from "@/utils/desktop";
 import { DEFAULT_DELETE_SHORTCUT, DEFAULT_PIN_SHORTCUT, eventMatchesShortcut } from "@/utils/shortcut";
 import { confirmToolChange } from "@/utils/toolToggle";
 
 export default function ClipboardPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { token } = antdTheme.useToken();
   const navigate = useNavigate();
   const location = useLocation();
   const history = useClipboardHistory();
+  const surface = useRef<HTMLDivElement>(null);
+  const [wide,setWide] = useState(false);
+  const [preview,setPreview] = useState(true);
+  useLayoutEffect(()=>{
+    const node=surface.current;
+    if(!node)return;
+    const observer=new ResizeObserver(([entry])=>setWide(entry.contentRect.width>=700));
+    observer.observe(node);
+    return ()=>observer.disconnect();
+  },[]);
+  const [organizing,setOrganizing]=useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState<"success" | "warning">("success");
@@ -34,6 +50,7 @@ export default function ClipboardPage() {
   const [saving, setSaving] = useState(false);
   const desktop = isDesktop();
   const active = history.items.find((item) => item.id === activeId) ?? null;
+  const split = wide && preview && !!active;
   const actions = useClipItemActions((tone, text) => {
     setNoticeTone(tone);
     setNotice(text);
@@ -101,8 +118,24 @@ export default function ClipboardPage() {
   const pinShortcut = history.settings?.pinShortcut || DEFAULT_PIN_SHORTCUT;
   const deleteShortcut = history.settings?.deleteShortcut || DEFAULT_DELETE_SHORTCUT;
   function onKeyDown(event: React.KeyboardEvent) {
+    if (queueOpen || organizing) return;
     if (event.nativeEvent.isComposing) return;
-    if (isTextEditingTarget(event.target)) {
+    const target = event.target instanceof Element ? event.target : null;
+    if(target?.closest("aside"))return;
+    const search = target?.matches("input[data-clip-query]");
+    const row = target?.matches('[id^="clip-"]');
+    if ((search || row) && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      && (event.key==="ArrowDown" || event.key==="ArrowUp")) {
+      const id=historyStep(history.items.map(item=>item.id),activeId,event.key);
+      if(id===null)return;
+      event.preventDefault();
+      setActiveId(id);
+      const next=surface.current?.querySelector<HTMLElement>("#clip-"+id);
+      if(row)next?.focus({preventScroll:true});
+      next?.scrollIntoView({block:"nearest"});
+      return;
+    }
+    if (isTextEditingTarget(event.target) && !(search && event.key==="Enter")) {
       const pinTitle = Boolean(event.target instanceof Element && event.target.closest("#clipboard-pin-title"));
       if (!pageFieldAllowsShortcut({
         pinTitle,
@@ -176,12 +209,20 @@ export default function ClipboardPage() {
       <Page
         fill
         title={t("zdx.label.clipboard.title")}
-        description={t("zdx.text.clipboard.description")}
         extra={desktop && status && (status.enabled || history.items.length > 0 || history.query) && (
           <>
-            <StatusDot tone={statusTone} label={clipboardStatusText(t, status.state)} />
+            <StatusDot tone={statusTone} label={status.paused && status.pauseUntil != null
+              ? status.pauseUntil === 0 ? t("zdx.label.clipboard.untilRestart") : t("zdx.text.clipboard.resumeAt", { time: new Date(status.pauseUntil).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" }) })
+              : clipboardStatusText(t, status.state)} />
             {turnedOff && <Button type="primary" onClick={() => confirmToolChange(t, "clipboard", true, async () => { await clipboardSetEnabled(true); })}>{t("zdx.label.clipboard.enable")}</Button>}
-            {status.enabled && !status.paused && <Button icon={<PauseOutlined />} onClick={() => void history.setPaused(true)}>{t("zdx.label.clipboard.pause")}</Button>}
+            {status.enabled && !status.paused && <Dropdown trigger={["click"]} menu={{
+              items: [
+                ...[5,15,30,60].map(minutes => ({ key: String(minutes), label: t("zdx.label.clipboard.pauseMinutes", { minutes }) })),
+                { key: "0", label: t("zdx.label.clipboard.untilRestart") },
+                { key: "manual", label: t("zdx.label.clipboard.untilResume") },
+              ],
+              onClick: ({ key }) => void history.setPaused(true, key === "manual" ? undefined : Number(key)),
+            }}><Button icon={<PauseOutlined />}>{t("zdx.label.clipboard.pause")}</Button></Dropdown>}
             {status.enabled && status.paused && <Button icon={<PlayCircleOutlined />} onClick={() => void history.setPaused(false)}>{t("zdx.label.clipboard.resume")}</Button>}
             {status.enabled && (
               <Dropdown
@@ -214,43 +255,50 @@ export default function ClipboardPage() {
           </>
         )}
       >
-        <Flex vertical gap={12} className="mx-auto min-h-0 w-full max-w-[960px] flex-1 overflow-hidden" onKeyDown={onKeyDown}>
+        <Flex ref={surface} vertical gap={10} className="mx-auto min-h-0 w-full max-w-[1200px] flex-1 overflow-hidden" onKeyDown={onKeyDown}>
           {!desktop && <Alert type="info" showIcon message={t("zdx.text.clipboard.error.desktop_only")} />}
           {desktop && problem && <Alert type="warning" showIcon message={problem} />}
           {desktop && skipped.length > 0 && <Typography.Text type="secondary" className="text-xs">{skipped.join(" ")}</Typography.Text>}
           {desktop && (
             <>
-              <Flex gap={12} wrap align="center" justify="space-between">
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl" style={{
+                background:token.colorBgContainer,border:"1px solid "+token.colorBorderSecondary,boxShadow:"0 3px 14px rgba(0,0,0,.04)"}}>
+              <Flex gap={10} align="center" className="shrink-0 px-3 pt-3">
                 <Input
                   allowClear
+                  data-clip-query="true" suffix={<SearchOptions query={history.query} change={history.setQuery} />}
                   prefix={<SearchOutlined />}
                   value={history.query}
                   onChange={(event) => history.setQuery(event.target.value)}
                   placeholder={t("zdx.placeholder.clipboard.search")}
                   aria-label={t("zdx.label.clipboard.search")}
-                  className="min-w-[160px] flex-[1_1_200px]"
-                  style={{ maxWidth: 360 }}
+                  variant="filled"
+                  className="min-w-0 flex-1"
+                  style={{height:38,borderRadius:10}}
                 />
-                <Segmented
+                {queueOpen && <PasteQueue items={history.items} close={()=>setQueueOpen(false)} />}
+                {wide ? <Segmented
                   value={history.filter}
                   options={CLIP_FILTERS.map((item) => ({ label: t(item.label), value: item.id }))}
                   onChange={(value) => {
                     if (isClipFilter(value)) history.setFilter(value);
                   }}
-                />
+                /> : <Select aria-label={t("zdx.label.clipboard.filterKind")} value={history.filter}
+                  popupMatchSelectWidth={false} options={CLIP_FILTERS.map(item=>({label:t(item.label),value:item.id}))}
+                  onChange={history.setFilter}/>}
+                {wide && <Tooltip title={t(preview?"zdx.label.clipboard.hideDetails":"zdx.label.clipboard.showDetails")}>
+                  <Button aria-label={t(preview?"zdx.label.clipboard.hideDetails":"zdx.label.clipboard.showDetails")}
+                    aria-pressed={preview} type="text" style={{color:preview?token.colorPrimary:token.colorTextSecondary}}
+                    icon={<EyeOutlined/>} onClick={()=>setPreview(!preview)}/>
+                </Tooltip>}
                 {status?.enabled && (
-                  <Button icon={<PlusOutlined />} onClick={() => setSaveOpen(true)}>{t("zdx.label.clipboard.saveText")}</Button>
+                  <Tooltip title={t("zdx.label.clipboard.saveText")}><Button type={split?"default":"primary"} icon={<PlusOutlined />} aria-label={t("zdx.label.clipboard.saveText")} onClick={() => setSaveOpen(true)}>{wide?t("zdx.label.clipboard.saveText"):null}</Button></Tooltip>
                 )}
               </Flex>
-              <div
-                className="relative min-h-0 flex-1 overflow-hidden"
-                style={{
-                  background: token.colorBgContainer,
-                  border: `1px solid ${token.colorBorderSecondary}`,
-                  borderRadius: token.borderRadiusLG,
-                }}
-              >
-                <div className="h-full overflow-auto px-2 py-2">
+              <ClipWorkspace queueDisabled={history.items.filter(item=>item.kind==="text").length<2}
+                openQueue={()=>setQueueOpen(true)} active={active} query={history.query} change={history.setQuery} dialog={setOrganizing}/>
+              <div className="relative flex min-h-0 flex-1 overflow-hidden" style={{borderTop:"1px solid "+token.colorBorderSecondary}}>
+                <div className="min-w-0 flex-1 overflow-auto p-2">
                   {history.loading && history.items.length === 0 && (
                     <Flex align="center" gap={8}>
                       <Spin size="small" />
@@ -267,7 +315,7 @@ export default function ClipboardPage() {
                   )}
                   {history.items.length > 0 && (
                     <>
-                      <HistoryList
+                      <HistoryList split={split}
                         items={history.items}
                         activeId={activeId}
                         onActive={choose}
@@ -275,6 +323,7 @@ export default function ClipboardPage() {
                         onCopy={(id) => { setActiveId(id); void applyClip(id, "copy"); }}
                         onPlain={(id) => { setActiveId(id); void applyClip(id, "plain"); }}
                         onPin={(id, pinned) => void history.pinItem(id, pinned)}
+                        onEditImage={id => void actions.editImage(id)}
                         onStick={(id) => { setNotice(""); void actions.stick(id); }}
                         stickingId={actions.stickingId}
                         onReveal={(id) => { setActiveId(id); setNotice(""); void actions.reveal(id); }}
@@ -298,6 +347,8 @@ export default function ClipboardPage() {
                     </>
                   )}
                 </div>
+                {split && active && <ClipPreview item={active} key={active.id+"-"+active.createdAt}
+                  copy={()=>void applyClip(active.id,"copy")} pin={()=>void history.pinItem(active.id,!active.pinned)}/>}
                 {toast && (
                   <NoticeBar
                     message={toast}
@@ -308,13 +359,16 @@ export default function ClipboardPage() {
                   />
                 )}
               </div>
+              <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2" style={{borderTop:"1px solid "+token.colorBorderSecondary}}>
+                <ClipboardUseHints pasteAutomatically={false} paste={false}/>
+                <Tooltip title={t("zdx.text.clipboard.privacy")}>
+                  <Button type="text" size="small" icon={<InfoCircleOutlined/>} aria-label={t("zdx.label.clipboard.privacyInfo")}/>
+                </Tooltip>
+              </div>
+              </div>
             </>
           )}
-          <div className="mt-auto flex shrink-0 flex-col gap-3">
-            {desktop && <ClipboardUseHints pasteAutomatically={false} paste={false} />}
-            {desktop && history.error && history.error.code !== "desktop_only" && <Alert type="error" showIcon message={clipboardErrorText(t, history.error)} />}
-            <Typography.Text type="secondary" className="text-xs">{t("zdx.text.clipboard.privacy")}</Typography.Text>
-          </div>
+          {desktop && history.error && history.error.code !== "desktop_only" && <Alert type="error" showIcon message={clipboardErrorText(t, history.error)} />}
         </Flex>
       </Page>
       <Modal

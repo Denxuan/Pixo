@@ -29,6 +29,7 @@ struct SelfWrite {
 }
 
 struct Inner {
+    settings_change: Mutex<()>,
     store: Mutex<Store>,
     settings: Mutex<Settings>,
     counters: Mutex<super::model::Counters>,
@@ -53,7 +54,8 @@ pub fn initialize(app: AppHandle) -> Result<ClipboardState, ClipboardError> {
     })?;
     let (database, images_dir) = store::prepare_layout(&root)?;
     let mut store = Store::open(&database)?;
-    let settings = store.load_settings()?;
+    let mut settings = store.load_settings()?;
+    expire_pause(&mut settings, now_millis(), true);
     store.save_settings(&settings)?;
     let (sender, receiver) = mpsc::channel();
     let platform = monitor::start(sender, Arc::new(std::sync::atomic::AtomicBool::new(false)))?;
@@ -76,6 +78,7 @@ pub fn initialize(app: AppHandle) -> Result<ClipboardState, ClipboardError> {
         .to_string_lossy()
         .into_owned();
     let inner = Arc::new(Inner {
+        settings_change: Mutex::new(()),
         store: Mutex::new(store),
         settings: Mutex::new(settings),
         counters: Mutex::new(super::model::Counters::default()),
@@ -102,8 +105,48 @@ pub fn initialize(app: AppHandle) -> Result<ClipboardState, ClipboardError> {
     Ok(ClipboardState { inner })
 }
 
+fn expire_pause(settings: &mut Settings, now: i64, startup: bool) -> bool {
+    if settings.paused
+        && settings
+            .pause_until
+            .is_some_and(|end| if end == 0 { startup } else { end <= now })
+    {
+        settings.paused = false;
+        settings.pause_until = None;
+        return true;
+    }
+    false
+}
+
+fn resume_if_due(inner: &Inner) -> Result<(), ClipboardError> {
+    let now = now_millis();
+    if !lock(&inner.settings)
+        .pause_until
+        .is_some_and(|end| end > 0 && end <= now)
+    {
+        return Ok(());
+    }
+    let _change = lock(&inner.settings_change);
+    let mut next = lock(&inner.settings).clone();
+    if expire_pause(&mut next, now, false) {
+        lock(&inner.store).save_settings(&next)?;
+        *lock(&inner.settings) = next.clone();
+        inner.apply_recording(&next);
+        inner.emit_status();
+    }
+    Ok(())
+}
+
 fn ingest_loop(inner: Arc<Inner>, receiver: Receiver<MonitorEvent>) {
-    while let Ok(event) = receiver.recv() {
+    loop {
+        if let Err(error) = resume_if_due(&inner) {
+            log_clipboard(error.code, "resume", 0);
+        }
+        let event = match receiver.recv_timeout(Duration::from_secs(1)) {
+            Ok(event) => event,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         match event {
             MonitorEvent::Error(code) => {
                 *lock(&inner.last_error) = Some(code);
@@ -207,9 +250,7 @@ impl ClipboardState {
     }
 
     pub fn history_file_paths(&self) -> Vec<String> {
-        lock(&self.inner.store)
-            .file_paths()
-            .unwrap_or_default()
+        lock(&self.inner.store).file_paths().unwrap_or_default()
     }
 
     pub fn copy_file_path(&self, path: &str) -> Result<(), ClipboardError> {
@@ -272,6 +313,20 @@ impl ClipboardState {
         )?;
         self.inner.emit_change(summary.id, "added");
         Ok(summary)
+    }
+
+    pub fn groups(
+        &self,
+        change: Option<super::store::groups::Change>,
+    ) -> Result<Vec<super::store::groups::Group>, ClipboardError> {
+        let mut store = lock(&self.inner.store);
+        if let Some(change) = change {
+            store.change_group(change)?;
+            drop(store);
+            self.inner.emit_change(0, "updated");
+            return lock(&self.inner.store).groups();
+        }
+        store.groups()
     }
 
     pub fn note_text(&self, text: &str, source: &str) -> Result<Option<i64>, ClipboardError> {
@@ -357,18 +412,32 @@ impl ClipboardState {
     }
 
     pub fn set_paused(&self, paused: bool) -> Result<Status, ClipboardError> {
-        let settings = {
-            let mut settings = lock(&self.inner.settings);
-            settings.paused = paused;
-            lock(&self.inner.store).save_settings(&settings)?;
-            settings.clone()
+        self.pause_for(paused, None)
+    }
+
+    pub fn pause_for(&self, paused: bool, minutes: Option<u32>) -> Result<Status, ClipboardError> {
+        let _change = lock(&self.inner.settings_change);
+        let deadline = match minutes {
+            None => None,
+            Some(0) if paused => Some(0),
+            Some(m @ (5 | 15 | 30 | 60)) if paused => Some(now_millis() + i64::from(m) * 60000),
+            _ => return Err(ClipboardError::new("invalid_input")),
         };
-        self.inner.apply_recording(&settings);
+        {
+            let mut settings = lock(&self.inner.settings);
+            let mut next = settings.clone();
+            next.paused = paused;
+            next.pause_until = deadline;
+            lock(&self.inner.store).save_settings(&next)?;
+            *settings = next;
+            self.inner.apply_recording(&settings);
+        }
         self.inner.emit_status();
         Ok(self.inner.status())
     }
 
     pub fn set_enabled(&self, enabled: bool) -> Result<Status, ClipboardError> {
+        let _change = lock(&self.inner.settings_change);
         let current = lock(&self.inner.settings).clone();
         if current.enabled == enabled {
             return Ok(self.inner.status());
@@ -399,6 +468,9 @@ impl ClipboardState {
         }
         *lock(&self.inner.settings) = proposed.clone();
         self.inner.apply_recording(&proposed);
+        if !proposed.enabled {
+            super::queue::configure(&self.inner.app, self, Some(vec![]))?;
+        }
         self.inner.emit_status();
         Ok(self.inner.status())
     }
@@ -408,9 +480,11 @@ impl ClipboardState {
     }
 
     pub fn update_settings(&self, update: SettingsUpdate) -> Result<Settings, ClipboardError> {
+        let _change = lock(&self.inner.settings_change);
         let confirm = update.confirm;
         let current = lock(&self.inner.settings).clone();
-        let proposed = update.into_settings(current.paused)?;
+        let mut proposed = update.into_settings(current.paused)?;
+        proposed.pause_until = current.pause_until;
         crate::shortcut::parse_shortcut(&proposed.shortcut)?;
         crate::shortcut::parse_shortcut(&proposed.pin_shortcut)?;
         crate::shortcut::parse_shortcut(&proposed.delete_shortcut)?;
@@ -870,6 +944,7 @@ impl Inner {
             can_global_shortcut: caps.can_global_shortcut,
             enabled: settings.enabled,
             paused: settings.paused,
+            pause_until: settings.pause_until,
             skipped_sensitive: counters.sensitive,
             skipped_too_large: counters.too_large,
             skipped_excluded: counters.excluded,
@@ -1100,6 +1175,23 @@ pub fn status_state(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pause_deadline_does_not_override_manual_or_restart_pause() {
+        let mut settings = super::Settings {
+            paused: true,
+            pause_until: Some(55),
+            ..Default::default()
+        };
+        assert!(!super::expire_pause(&mut settings, 54, true));
+        assert!(super::expire_pause(&mut settings, 55, false));
+        assert!(!settings.paused);
+        settings.paused = true;
+        assert!(!super::expire_pause(&mut settings, 60, true));
+        settings.pause_until = Some(0);
+        assert!(!super::expire_pause(&mut settings, 60, false));
+        assert!(super::expire_pause(&mut settings, 60, true));
+    }
+
     use super::*;
 
     #[test]

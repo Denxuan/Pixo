@@ -11,6 +11,9 @@ pub fn bind(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
 #[cfg(target_os = "macos")]
 fn macos_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        crate::clipboard::commands::clipboard_groups,
+        crate::clipboard::commands::clipboard_queue,
+        crate::clipboard::commands::clipboard_copy_processed,
         crate::clipboard::commands::clipboard_list,
         crate::clipboard::commands::clipboard_get,
         crate::clipboard::commands::clipboard_image,
@@ -67,9 +70,15 @@ fn macos_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 
         crate::screenshot::commands::screenshot_copy,
         crate::screenshot::commands::screenshot_recognize_text,
         crate::screenshot::commands::screenshot_copy_text,
+        crate::screenshot::commands::screenshot_library_favorite,
+        crate::screenshot::commands::screenshot_studio_image,
+        crate::screenshot::commands::screenshot_studio_save,
+        crate::screenshot::commands::screenshot_split,
+        crate::screenshot::commands::screenshot_record_trim,
         crate::screenshot::commands::screenshot_library_list,
         crate::screenshot::commands::screenshot_library_delete,
         crate::screenshot::commands::screenshot_library_copy,
+        crate::screenshot::commands::screenshot_edit_clipboard,
         crate::screenshot::commands::screenshot_library_edit,
         crate::screenshot::commands::screenshot_library_path,
         crate::screenshot::commands::screenshot_library_thumb,
@@ -129,6 +138,9 @@ fn macos_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 
 #[cfg(not(target_os = "macos"))]
 fn shared_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        crate::clipboard::commands::clipboard_groups,
+        crate::clipboard::commands::clipboard_queue,
+        crate::clipboard::commands::clipboard_copy_processed,
         crate::clipboard::commands::clipboard_list,
         crate::clipboard::commands::clipboard_get,
         crate::clipboard::commands::clipboard_image,
@@ -185,9 +197,15 @@ fn shared_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync +
         crate::screenshot::commands::screenshot_copy,
         crate::screenshot::commands::screenshot_recognize_text,
         crate::screenshot::commands::screenshot_copy_text,
+        crate::screenshot::commands::screenshot_library_favorite,
+        crate::screenshot::commands::screenshot_studio_image,
+        crate::screenshot::commands::screenshot_studio_save,
+        crate::screenshot::commands::screenshot_split,
+        crate::screenshot::commands::screenshot_record_trim,
         crate::screenshot::commands::screenshot_library_list,
         crate::screenshot::commands::screenshot_library_delete,
         crate::screenshot::commands::screenshot_library_copy,
+        crate::screenshot::commands::screenshot_edit_clipboard,
         crate::screenshot::commands::screenshot_library_edit,
         crate::screenshot::commands::screenshot_library_path,
         crate::screenshot::commands::screenshot_library_thumb,

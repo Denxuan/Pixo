@@ -212,8 +212,7 @@ export default function HomePage({ onDismiss, presence }: { onDismiss?: () => vo
           </div>
         )}
         {!palette && !searching && (
-          <section aria-label={t("zdx.label.nav.tools")} className="mx-auto mt-1 flex w-full flex-wrap justify-center gap-y-2"
-            style={{ maxWidth: cards.length === 5 || cards.length === 6 ? 456 : undefined }}>
+          <section aria-label={t("zdx.label.nav.tools")} className="mt-1 grid w-full grid-cols-4 gap-y-2">
             {cards.map(card => <LauncherItem key={card.id} card={card} onOpen={() => navigate(card.route)} />)}
           </section>
         )}
@@ -302,7 +301,7 @@ function LauncherItem({ card, onOpen }: { card: WorkspaceTool; onOpen: () => voi
   const status = card.notReady ? t("zdx.label.home.notReady") : card.off ? t("zdx.label.home.off") : card.update ? t("zdx.label.home.update") : "";
   return (
     <Tooltip title={card.description} mouseEnterDelay={0.65}>
-      <button type="button" className="pixo-launch-item box-border flex w-[152px] max-w-full flex-col items-center gap-2 rounded-2xl px-2 py-3"
+      <button type="button" className="pixo-launch-item box-border flex min-w-0 w-full flex-col items-center gap-2 rounded-2xl px-2 py-3"
         onClick={onOpen} style={{ color: token.colorText }}>
         <span className="relative inline-flex" style={{ opacity: card.off || card.notReady ? 0.55 : 1 }}>
           <ToolGlyph id={card.id} icon={card.icon} size={52} />

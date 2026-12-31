@@ -1,3 +1,4 @@
+import { splitImage } from "@/api/screenshot";
 import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -22,6 +23,7 @@ export default function ScreenshotScrollHud() {
   const [notice, setNotice] = useState("");
   const [auto, setAuto] = useState(false);
   const [driving, setDriving] = useState(false);
+  const [inputFailed, setInputFailed] = useState(false);
   const [permission, setPermission] = useState(false);
   const [pointerOut, setPointerOut] = useState(false);
   const [matchLost, setMatchLost] = useState(false);
@@ -93,11 +95,12 @@ export default function ScreenshotScrollHud() {
       if (alive) stopResult = unlisten;
       else unlisten();
     });
-    void listen<{ sessionId: number; generation: number; auto: boolean; driving: boolean; permission: boolean; pointerOut: boolean; matchLost: boolean; speed: number }>("screenshot://scroll-status", (event) => {
+    void listen<{ sessionId: number; generation: number; auto: boolean; driving: boolean; permission: boolean; inputFailed: boolean; pointerOut: boolean; matchLost: boolean; speed: number }>("screenshot://scroll-status", (event) => {
       if (!alive || !accept(event.payload.generation) || finished.current) return;
       setAuto(Boolean(event.payload.auto));
       setDriving(Boolean(event.payload.driving));
       setPermission(Boolean(event.payload.permission));
+      setInputFailed(Boolean(event.payload.inputFailed));
       setPointerOut(Boolean(event.payload.pointerOut));
       setMatchLost(Boolean(event.payload.matchLost));
       setSpeed(clampScrollSpeed(event.payload.speed));
@@ -149,11 +152,16 @@ export default function ScreenshotScrollHud() {
     }
   }
 
-  async function downloadResult() {
+  async function downloadResult(part?:number) {
     const id = session.current;
     if (busy.current || id == null) return;
     busy.current = true;
     try {
+      if(part){
+        const total=await splitImage(part,undefined,id);
+        if(session.current===id)setNotice(t("zdx.text.screenshot.partsSaved",{total}));
+        return;
+      }
       const saved = await screenshotScrollSave(id);
       if (session.current !== id) return;
       setNotice(t("zdx.text.screenshot.saved", { path: saved.path }));
@@ -290,6 +298,10 @@ export default function ScreenshotScrollHud() {
           </PreviewViewport>
           <div className="absolute top-2 right-2 flex cursor-default gap-1 rounded-lg p-1" style={{ background: "rgba(28, 28, 28, 0.92)" }}>
             <ZoomButtons zoom={zoom} />
+            <Popover trigger="click" title={t("zdx.label.screenshot.split")} content={<Flex vertical gap={6}>
+            {[1080,1920,4096,8192,16384].filter(n=>Math.ceil(result.height/n)<=100&&n<result.height).map(n=><Button key={n} onClick={()=>void downloadResult(n)}>{t("zdx.label.screenshot.partPreset",{height:n,total:Math.ceil(result.height/n)})}</Button>)}
+            {result.height<=1080&&<Button onClick={()=>void downloadResult(Math.max(128,Math.ceil(result.height/2)))}>{t("zdx.label.screenshot.split")}</Button>}
+            </Flex>}><button className="h-8 w-8 cursor-pointer rounded-lg border-none bg-transparent text-white hover:bg-white/15" aria-label={t("zdx.label.screenshot.split")}><ScissorOutlined/></button></Popover>
             <IconButton label={t("zdx.label.screenshot.download")} onClick={() => void downloadResult()}>
               <ScrollGlyph name="download" />
             </IconButton>
@@ -378,7 +390,8 @@ export default function ScreenshotScrollHud() {
   );
 
   function scrollHint() {
-    if (permission) return t("zdx.text.screenshot.scrollNeedsAccess");
+    if (auto && inputFailed) return t("zdx.text.screenshot.scrollInputFailed");
+    if (auto && permission) return t("zdx.text.screenshot.scrollNeedsAccess");
     if (matchLost) return t("zdx.text.screenshot.scrollMatchLost");
     if (pointerOut) return t("zdx.text.screenshot.scrollPointerOut");
     if (driving) return t("zdx.text.screenshot.scrollAutoOn");

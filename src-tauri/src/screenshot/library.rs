@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS shot_meta (
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryItem {
+    pub favorite: bool,
+    pub scrolling: bool,
     pub can_delete_file: bool,
     pub id: i64,
     pub kind: String,
@@ -48,12 +50,50 @@ impl Library {
         conn.busy_timeout(std::time::Duration::from_millis(2_000))
             .map_err(storage)?;
         conn.execute_batch(SCHEMA).map_err(storage)?;
+        for column in ["scrolling", "favorite"] {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('shot_files') WHERE name=?1)",
+                    [column],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if !exists {
+                conn.execute_batch(&format!(
+                    "ALTER TABLE shot_files ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+                ))
+                .map_err(storage)?;
+            }
+        }
         let library = Self { conn };
         library.adopt_save_dir(save_dir)?;
         Ok(library)
     }
 
     pub fn remember(&self, path: &Path, text: Option<&str>) -> Result<(), ScreenshotError> {
+        self.remember_capture(path, text, false)
+    }
+
+    pub fn set_favorite(&self, id: i64, path: &str, favorite: bool) -> Result<(), ScreenshotError> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE shot_files SET favorite=?1 WHERE id=?2 AND path=?3",
+                params![favorite, id, path],
+            )
+            .map_err(storage)?;
+        if changed == 0 {
+            return Err(ScreenshotError::new("not_found"));
+        }
+        Ok(())
+    }
+
+    pub fn remember_capture(
+        &self,
+        path: &Path,
+        text: Option<&str>,
+        scrolling: bool,
+    ) -> Result<(), ScreenshotError> {
         let kind = kind_of(path).ok_or_else(|| ScreenshotError::new("invalid_input"))?;
         let meta = fs::metadata(path).map_err(|_| ScreenshotError::new("storage"))?;
         if !meta.is_file() {
@@ -62,10 +102,10 @@ impl Library {
         let stored = clip_text(text);
         self.conn
             .execute(
-                "INSERT INTO shot_files (kind, path, bytes, created_at, text)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
+                "INSERT INTO shot_files (kind, path, bytes, created_at, text, scrolling)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(path) DO UPDATE SET
-                   kind = excluded.kind,
+                   kind = excluded.kind, scrolling = excluded.scrolling,
                    bytes = excluded.bytes,
                    created_at = excluded.created_at,
                    text = COALESCE(excluded.text, shot_files.text)",
@@ -75,6 +115,7 @@ impl Library {
                     i64::try_from(meta.len()).unwrap_or(i64::MAX),
                     now_millis(),
                     stored,
+                    scrolling,
                 ],
             )
             .map_err(storage)?;
@@ -86,11 +127,19 @@ impl Library {
         query: Option<&str>,
         limit: u32,
     ) -> Result<Vec<LibraryItem>, ScreenshotError> {
+        self.list_filtered(query, limit, None)
+    }
+    pub fn list_filtered(
+        &self,
+        query: Option<&str>,
+        limit: u32,
+        category: Option<&str>,
+    ) -> Result<Vec<LibraryItem>, ScreenshotError> {
         let limit = limit.clamp(1, 200) as usize;
         let mut statement = self
             .conn
             .prepare(
-                "SELECT id, kind, path, bytes, created_at, text FROM shot_files
+                "SELECT id, kind, path, bytes, created_at, text, scrolling, favorite FROM shot_files
                  ORDER BY created_at DESC, id DESC",
             )
             .map_err(storage)?;
@@ -99,7 +148,16 @@ impl Library {
         let mut gone = Vec::new();
         for row in rows {
             let item = row.map_err(storage)?;
-            if !matches_shot(&item.path, item.text.as_deref(), query) {
+            let matches = match category {
+                Some("scroll") => item.scrolling,
+                Some("favorite") => item.favorite,
+                Some("image") => item.kind == "image",
+                Some("gif") => item.path.to_ascii_lowercase().ends_with(".gif"),
+                Some("mp4") => item.path.to_ascii_lowercase().ends_with(".mp4"),
+                Some("ocr") => item.text.is_some(),
+                _ => true,
+            };
+            if !matches || !matches_shot(&item.path, item.text.as_deref(), query) {
                 continue;
             }
             let path = Path::new(&item.path);
@@ -126,7 +184,7 @@ impl Library {
     pub fn get(&self, id: i64) -> Result<LibraryItem, ScreenshotError> {
         self.conn
             .query_row(
-                "SELECT id, kind, path, bytes, created_at, text FROM shot_files WHERE id = ?1",
+                "SELECT id, kind, path, bytes, created_at, text, scrolling, favorite FROM shot_files WHERE id = ?1",
                 params![id],
                 map_item,
             )
@@ -249,6 +307,8 @@ fn map_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<LibraryItem> {
         .unwrap_or_else(|| path.clone());
     let text: Option<String> = row.get(5)?;
     Ok(LibraryItem {
+        scrolling: row.get(6)?,
+        favorite: row.get(7)?,
         can_delete_file: false,
         id: row.get(0)?,
         kind: row.get(1)?,
@@ -372,11 +432,50 @@ mod tests {
         fs::create_dir_all(&save).unwrap();
         let picture = save.join("shot.png");
         fs::write(&picture, b"png").unwrap();
+        let previous = Connection::open(root.join("library.db")).unwrap();
+        previous.execute_batch(SCHEMA).unwrap();
+        drop(previous);
         let library = Library::open(&root.join("library.db"), &save).unwrap();
         let adopted = library.list(None, 20).unwrap();
         assert_eq!(adopted.len(), 1);
         assert_eq!(adopted[0].name, "shot.png");
         library.remember(&picture, Some("hello")).unwrap();
+        library.remember_capture(&picture, None, true).unwrap();
+        let item = &adopted[0];
+        assert!(library.set_favorite(item.id, "wrong", true).is_err());
+        library.set_favorite(item.id, &item.path, true).unwrap();
+        assert_eq!(
+            library
+                .list_filtered(None, 1, Some("scroll"))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            library
+                .list_filtered(Some("hello"), 1, Some("favorite"))
+                .unwrap()
+                .len(),
+            1
+        );
+        let clip = save.join("record.GIF");
+        fs::write(&clip, b"test").unwrap();
+        library.remember(&clip, None).unwrap();
+        assert_eq!(
+            library.list_filtered(None, 1, Some("ocr")).unwrap()[0].name,
+            "shot.png"
+        );
+        assert_eq!(
+            library.list_filtered(None, 1, Some("gif")).unwrap()[0].name,
+            "record.GIF"
+        );
+        assert!(
+            library
+                .list_filtered(Some("hello"), 1, Some("gif"))
+                .unwrap()
+                .is_empty()
+        );
+        fs::remove_file(clip).unwrap();
         let found = library.list(Some("hello"), 20).unwrap();
         assert_eq!(found.len(), 1);
         library

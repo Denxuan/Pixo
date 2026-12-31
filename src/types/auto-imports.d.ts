@@ -84,6 +84,7 @@ declare global {
   const Progress: typeof import('antd').Progress
   const PushpinFilled: typeof import('@ant-design/icons').PushpinFilled
   const PushpinOutlined: typeof import('@ant-design/icons').PushpinOutlined
+  const QRCode: typeof import('antd').QRCode
   const Radio: typeof import('antd').Radio
   const RedoOutlined: typeof import('@ant-design/icons').RedoOutlined
   const ReloadOutlined: typeof import('@ant-design/icons').ReloadOutlined
@@ -97,6 +98,7 @@ declare global {
   const Select: typeof import('antd').Select
   const SendOutlined: typeof import('@ant-design/icons').SendOutlined
   const SettingOutlined: typeof import('@ant-design/icons').SettingOutlined
+  const Slider: typeof import('antd').Slider
   const Space: typeof import('antd').Space
   const Spin: typeof import('antd').Spin
   const Steps: typeof import('antd').Steps

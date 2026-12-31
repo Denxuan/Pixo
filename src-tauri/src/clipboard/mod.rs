@@ -8,6 +8,7 @@ pub(crate) mod macos_panel;
 mod model;
 mod monitor;
 pub(crate) mod paste;
+mod queue;
 mod rich;
 mod service;
 mod store;

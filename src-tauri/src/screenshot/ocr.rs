@@ -14,6 +14,13 @@ const LONGEST_EDGE: u32 = 1600;
 #[serde(rename_all = "camelCase")]
 pub struct OcrText {
     pub text: String,
+    pub lines: Vec<OcrLine>,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct OcrLine {
+    pub text: String,
+    pub top: f64,
+    pub bottom: f64,
 }
 
 struct Flight {
@@ -132,11 +139,11 @@ pub fn recognize_png(bytes: &[u8]) -> Result<OcrText, ScreenshotError> {
     if job.stopped() {
         return Err(ScreenshotError::new("cancelled"));
     }
-    let text = read_text(&job, &fitted)?;
+    let mut result = read_text(&job, &fitted)?;
     if job.stopped() {
         return Err(ScreenshotError::new("cancelled"));
     }
-    let text = text.trim();
+    let text = result.text.trim();
     if text.is_empty() {
         return Err(ScreenshotError::with_params(
             "not_found",
@@ -146,9 +153,8 @@ pub fn recognize_png(bytes: &[u8]) -> Result<OcrText, ScreenshotError> {
     if job.stopped() {
         return Err(ScreenshotError::new("cancelled"));
     }
-    Ok(OcrText {
-        text: text.to_string(),
-    })
+    result.text = text.to_owned();
+    Ok(result)
 }
 
 fn fit_png(bytes: &[u8]) -> Result<Cow<'_, [u8]>, ScreenshotError> {
@@ -189,17 +195,17 @@ fn unsupported_ocr() -> ScreenshotError {
 }
 
 #[cfg(target_os = "windows")]
-fn read_text(job: &Job, bytes: &[u8]) -> Result<String, ScreenshotError> {
+fn read_text(job: &Job, bytes: &[u8]) -> Result<OcrText, ScreenshotError> {
     windows_read_text(job, bytes)
 }
 
 #[cfg(target_os = "linux")]
-fn read_text(job: &Job, bytes: &[u8]) -> Result<String, ScreenshotError> {
+fn read_text(job: &Job, bytes: &[u8]) -> Result<OcrText, ScreenshotError> {
     linux_read_text(job, bytes)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-fn read_text(job: &Job, _bytes: &[u8]) -> Result<String, ScreenshotError> {
+fn read_text(job: &Job, _bytes: &[u8]) -> Result<OcrText, ScreenshotError> {
     if job.stopped() {
         return Err(ScreenshotError::new("cancelled"));
     }
@@ -221,7 +227,7 @@ fn windows_engine() -> Result<windows::Media::Ocr::OcrEngine, ScreenshotError> {
 }
 
 #[cfg(target_os = "windows")]
-fn windows_read_text(job: &Job, bytes: &[u8]) -> Result<String, ScreenshotError> {
+fn windows_read_text(job: &Job, bytes: &[u8]) -> Result<OcrText, ScreenshotError> {
     use windows::Graphics::Imaging::{
         BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, SoftwareBitmap,
     };
@@ -338,7 +344,7 @@ fn tesseract_installed() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn linux_read_text(job: &Job, bytes: &[u8]) -> Result<String, ScreenshotError> {
+fn linux_read_text(job: &Job, bytes: &[u8]) -> Result<OcrText, ScreenshotError> {
     if job.stopped() {
         return Err(ScreenshotError::new("cancelled"));
     }
@@ -352,14 +358,17 @@ fn linux_read_text(job: &Job, bytes: &[u8]) -> Result<String, ScreenshotError> {
         return Err(ScreenshotError::new("cancelled"));
     }
     let arranged = words_from_tsv(&table, width, height);
-    if !arranged.trim().is_empty() {
+    if !arranged.text.trim().is_empty() {
         return Ok(arranged);
     }
     let plain = run_tesseract(bytes, &languages, false)?;
     if job.stopped() {
         return Err(ScreenshotError::new("cancelled"));
     }
-    Ok(plain)
+    Ok(OcrText {
+        text: plain,
+        lines: vec![],
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -455,9 +464,9 @@ fn run_tesseract(bytes: &[u8], languages: &str, table: bool) -> Result<String, S
 }
 
 #[cfg(any(test, target_os = "linux"))]
-fn words_from_tsv(tsv: &str, width: u32, height: u32) -> String {
+fn words_from_tsv(tsv: &str, width: u32, height: u32) -> OcrText {
     if width == 0 || height == 0 {
-        return String::new();
+        return arrange_text(vec![]);
     }
     let width = f64::from(width);
     let height = f64::from(height);
@@ -540,7 +549,7 @@ fn cancel_vision_request() {
 }
 
 #[cfg(target_os = "macos")]
-fn read_text(job: &Job, bytes: &[u8]) -> Result<String, ScreenshotError> {
+fn read_text(job: &Job, bytes: &[u8]) -> Result<OcrText, ScreenshotError> {
     use objc2::{AnyThread, ClassType};
     use objc2_foundation::{NSArray, NSData, NSDictionary};
     use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequest};
@@ -575,7 +584,7 @@ fn read_text(job: &Job, bytes: &[u8]) -> Result<String, ScreenshotError> {
         return Err(ScreenshotError::new("capture_failed"));
     }
     let Some(results) = request.results() else {
-        return Ok(String::new());
+        return Ok(arrange_text(vec![]));
     };
     let mut pieces = Vec::new();
     for observation in results.iter() {
@@ -766,7 +775,7 @@ struct Piece {
     height: f64,
 }
 
-fn arrange_text(mut pieces: Vec<Piece>) -> String {
+fn arrange_text(mut pieces: Vec<Piece>) -> OcrText {
     pieces.sort_by(|left, right| {
         left.mid
             .partial_cmp(&right.mid)
@@ -792,18 +801,30 @@ fn arrange_text(mut pieces: Vec<Piece>) -> String {
             rows.push(vec![piece]);
         }
     }
-    rows.into_iter()
+    let lines = rows
+        .into_iter()
         .map(|mut row| {
             row.sort_by(|left, right| {
                 left.x
                     .partial_cmp(&right.x)
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
-            join_line(row.iter().map(|piece| piece.text.as_str()))
+            OcrLine {
+                text: join_line(row.iter().map(|piece| piece.text.as_str())),
+                top: row.iter().map(|p| p.mid - p.height / 2.).fold(1., f64::min),
+                bottom: row.iter().map(|p| p.mid + p.height / 2.).fold(0., f64::max),
+            }
         })
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+        .filter(|line| !line.text.is_empty())
+        .collect::<Vec<_>>();
+    OcrText {
+        text: lines
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        lines,
+    }
 }
 
 fn join_line<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
@@ -864,7 +885,9 @@ mod tests {
                 height: 0.05,
             },
         ]);
-        assert_eq!(text, "你好世界\nHello world");
+        assert_eq!(text.lines.len(), 2);
+        assert!(text.lines[0].bottom < text.lines[1].top);
+        assert_eq!(text.text, "你好世界\nHello world");
     }
 
     #[test]
@@ -877,7 +900,7 @@ mod tests {
     #[test]
     fn tsv_words_keep_their_rows() {
         let tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n5\t1\t1\t1\t1\t1\t10\t20\t40\t16\t90\t你好\n5\t1\t1\t1\t1\t2\t60\t20\t40\t16\t90\t世界\n5\t1\t1\t1\t2\t1\t10\t80\t40\t16\t90\tHello\n";
-        assert_eq!(words_from_tsv(tsv, 200, 200), "你好世界\nHello");
+        assert_eq!(words_from_tsv(tsv, 200, 200).text, "你好世界\nHello");
     }
 
     #[cfg(target_os = "macos")]
@@ -894,7 +917,13 @@ mod tests {
         let _guard = ocr_test_lock();
         super::clear_pending_cancel();
         let job = super::Job::begin().unwrap();
-        assert!(super::read_text(&job, &bytes).unwrap().trim().is_empty());
+        assert!(
+            super::read_text(&job, &bytes)
+                .unwrap()
+                .text
+                .trim()
+                .is_empty()
+        );
     }
 
     #[test]

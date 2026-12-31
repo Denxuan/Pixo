@@ -172,6 +172,8 @@ pub struct ListPage {
 pub struct Settings {
     pub enabled: bool,
     pub paused: bool,
+    #[serde(default)]
+    pub pause_until: Option<i64>,
     pub record_text: bool,
     pub record_image: bool,
     pub record_files: bool,
@@ -199,6 +201,7 @@ impl Default for Settings {
         Self {
             enabled: false,
             paused: false,
+            pause_until: None,
             record_text: true,
             record_image: true,
             record_files: true,
@@ -251,6 +254,7 @@ impl SettingsUpdate {
         let settings = Settings {
             enabled: self.enabled,
             paused,
+            pause_until: None,
             record_text: self.record_text,
             record_image: self.record_image,
             record_files: self.record_files,
@@ -345,6 +349,8 @@ pub struct Status {
     pub can_global_shortcut: bool,
     pub enabled: bool,
     pub paused: bool,
+    #[serde(default)]
+    pub pause_until: Option<i64>,
     pub skipped_sensitive: u64,
     pub skipped_too_large: u64,
     pub skipped_excluded: u64,

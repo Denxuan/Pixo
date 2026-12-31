@@ -1,3 +1,6 @@
+import ClipWorkspace from "@/components/clipboard/ClipWorkspace";
+import SearchOptions from "@/components/clipboard/SearchOptions";
+import PasteQueue from "@/components/clipboard/PasteQueue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { ClipboardRequestError, dismissClipboardPanel } from "@/api/clipboard";
@@ -27,6 +30,8 @@ export default function ClipboardPanel() {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const history = useClipboardHistory();
+  const [organizing,setOrganizing]=useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"success" | "warning">("success");
@@ -65,7 +70,7 @@ export default function ClipboardPanel() {
   const onDelete = useCallback((id: number) => deleteRowRef.current(id), []);
   indexRef.current = index;
   itemsRef.current = history.items;
-  clearOpenRef.current = clearOpen;
+  clearOpenRef.current = clearOpen || queueOpen || organizing;
   const copyOnSelect = history.settings?.copyOnSelect !== false;
   copyOnSelectRef.current = copyOnSelect;
   const pasteAutomatically = history.settings?.pasteAutomatically !== false;
@@ -118,6 +123,7 @@ export default function ClipboardPanel() {
   useEffect(() => {
     let focusTimer = 0;
     const onShown = () => {
+      setQueueOpen(false);
       panelSession.current += 1;
       copySeq.current += 1;
       window.clearTimeout(copyTimer.current);
@@ -388,6 +394,7 @@ export default function ClipboardPanel() {
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
+    if (queueOpen || organizing) return;
     if (clearOpen || event.nativeEvent.isComposing || event.getModifierState("AltGraph")) return;
     if (isTextEditingTarget(event.target)) {
       const pinTitle = Boolean(event.target instanceof Element && event.target.closest("#clipboard-pin-title"));
@@ -473,21 +480,24 @@ export default function ClipboardPanel() {
       style={{
         color: token.colorText,
         border: `1px solid ${token.colorBorder}`,
-        borderRadius: 12,
+        borderRadius: 16,
         boxShadow: "0 10px 28px rgba(0, 0, 0, 0.18)",
       }}
     >
-      <div data-tauri-drag-region className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-3" style={{ borderBottom: `1px solid ${token.colorBorder}` }}>
+      <div data-tauri-drag-region className="flex shrink-0 items-center gap-2 px-3 pt-3">
         <Input
           id="clipboard-panel-search"
+          variant="filled" style={{height:38,borderRadius:10}}
           allowClear
-          prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+          data-clip-query="true" suffix={<SearchOptions query={history.query} change={history.setQuery} />}
+                  prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
           value={history.query}
           onChange={(event) => history.setQuery(event.target.value)}
           placeholder={t("zdx.placeholder.clipboard.search")}
           aria-label={t("zdx.label.clipboard.search")}
           className="min-w-0 flex-1"
         />
+        {queueOpen && <PasteQueue panel items={history.items} close={()=>setQueueOpen(false)} />}
         <Select
           value={history.filter}
           aria-label={t("zdx.label.clipboard.filterKind")}
@@ -498,8 +508,9 @@ export default function ClipboardPanel() {
           options={CLIP_FILTERS.map((item) => ({ value: item.id, label: t(item.label) }))}
         />
       </div>
-      <div className="relative min-h-0 flex-1">
-        <div ref={listScroll} className="absolute inset-0 overflow-auto px-3 py-3">
+      <ClipWorkspace queueDisabled={history.items.filter(item=>item.kind==="text").length<2} openQueue={()=>{window.clearTimeout(copyTimer.current);setQueueOpen(true)}} active={active} query={history.query} change={history.setQuery} dialog={v=>{window.clearTimeout(copyTimer.current);setOrganizing(v)}} />
+      <div className="relative min-h-0 flex-1" style={{borderTop:"1px solid "+token.colorBorderSecondary}}>
+        <div ref={listScroll} className="absolute inset-0 overflow-auto p-2">
           {history.items.length === 0 && <Empty className="py-10" image={Empty.PRESENTED_IMAGE_SIMPLE} description={history.query ? t("zdx.text.clipboard.noResults") : t("zdx.text.clipboard.empty")} />}
           {history.items.length > 0 && (
             <HistoryList
@@ -510,6 +521,7 @@ export default function ClipboardPanel() {
               onCopy={onCopy}
               onPlain={onPlain}
               onPin={onPin}
+              onEditImage={id => { window.clearTimeout(copyTimer.current); void actions.editImage(id).then(ok => { if (ok) dismissClipboardPanel(); }); }}
               onStick={onStick}
               stickingId={actions.stickingId}
               onReveal={onReveal}
@@ -554,7 +566,7 @@ export default function ClipboardPanel() {
           />
         )}
       </div>
-      <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-2 pl-3 pr-1.5" style={{ borderTop: `1px solid ${token.colorBorder}`, background: token.colorFillQuaternary }}>
+      <div data-tauri-drag-region className="flex h-10 shrink-0 items-center gap-2 pl-3 pr-1.5" style={{ borderTop: `1px solid ${token.colorBorder}`, background: token.colorFillQuaternary }}>
         <div className="min-w-0 flex-1 overflow-hidden">
           <ClipboardUseHints pasteAutomatically={pasteAutomatically} />
         </div>

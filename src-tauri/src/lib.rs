@@ -19,6 +19,15 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
     let builder = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("pixorecord", |context, request, responder| {
+            if context.webview_label() != "screenshot-recorder" {
+                responder.respond(tauri::http::Response::builder().status(403).body(Vec::<u8>::new()).unwrap());
+                return;
+            }
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(screenshot::preview::serve(request));
+            });
+        })
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg == "--clipboard-panel") {
                 shortcut::show_panel(app);

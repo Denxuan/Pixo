@@ -1,3 +1,4 @@
+import { trimRecording } from "@/api/screenshot";
 import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -21,15 +22,11 @@ type RecordPayload = {
   mic?: number;
   progress?: number;
   interrupted?: boolean;
+  audioFailed?: boolean;
 };
 
 function isFormat(value: unknown): value is RecordFormat {
   return value === "gif" || value === "mp4";
-}
-
-function sniffFormat(bytes: Uint8Array): RecordFormat {
-  if (bytes.length >= 3 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return "gif";
-  return "mp4";
 }
 
 function formatLabel(format: RecordFormat) {
@@ -49,7 +46,6 @@ export default function ScreenshotRecorder() {
   tRef.current = t;
   const rootRef = useRef<HTMLDivElement>(null);
   const mediaRef = useRef("");
-  const formatRef = useRef<RecordFormat>("gif");
   const videoRef = useRef<HTMLVideoElement>(null);
   const [phase, setPhase] = useState<RecordPhase>("recording");
   const [format, setFormat] = useState<RecordFormat>("gif");
@@ -65,6 +61,18 @@ export default function ScreenshotRecorder() {
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
   const [current, setCurrent] = useState(0);
+  const [range,setRange]=useState<[number,number]>();
+  const [trimming,setTrimming]=useState(false);
+  async function exportRange(){
+    const generation=generationRef.current;
+    if(!range||generation==null||trimming)return;
+    setTrimming(true);setNotice("");
+    try{
+      const path=await trimRecording(generation,Math.round(range[0]*1000),Math.round(range[1]*1000));
+      setNotice(t("zdx.text.screenshot.saved",{path}));setRange(undefined);
+    }catch(e){setNotice(screenshotErrorText(t,toScreenshotError(e)));setRange(undefined)}
+    finally{setTrimming(false)}
+  }
   const [duration, setDuration] = useState(0);
   const phaseRef = useRef<RecordPhase>("recording");
   const elapsedBaseRef = useRef(0);
@@ -87,34 +95,29 @@ export default function ScreenshotRecorder() {
       setMediaUrl("");
       zoom.reset();
     };
-    const showMedia = (token: number, bytes: Uint8Array, kind: RecordFormat) => {
-      if (!alive || token !== generation) return;
-      const url = URL.createObjectURL(new Blob([bytes.slice()], { type: kind === "mp4" ? "video/mp4" : "image/gif" }));
-      if (mediaRef.current) URL.revokeObjectURL(mediaRef.current);
-      mediaRef.current = url;
-      formatRef.current = kind;
-      setFormat(kind);
-      setMediaUrl(url);
-      setPhase("saved");
-      setNotice("");
-      zoom.reset();
-    };
-    const loadMedia = (token: number, kind: RecordFormat | undefined, reportError: boolean) => {
-      void screenshotRecordPreview(generationRef.current).then((next) => {
-        showMedia(token, next, kind ?? sniffFormat(next));
+    const loadMedia = (token: number, reportError: boolean) => {
+      void screenshotRecordMeta().then(async (meta) => {
+        if (!alive || token !== generation || !isFormat(meta.format)) return;
+        if (generationRef.current != null && generationRef.current !== meta.generation) return;
+        generationRef.current = meta.generation;
+        setBytes(meta.bytes);
+        const url = await screenshotRecordPreview(meta.generation, meta.format);
+        if (!alive || token !== generation) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        dropMedia();
+        mediaRef.current = url;
+        setFormat(meta.format);
+        setMediaUrl(url);
+        setPhase("saved");
       }).catch((error) => {
         if (!alive || token !== generation || !reportError) return;
         setNotice(screenshotErrorText(tRef.current, toScreenshotError(error)));
       });
-      void screenshotRecordMeta().then((meta) => {
-        if (!alive || token !== generation) return;
-        setBytes(meta.bytes);
-        generationRef.current = meta.generation;
-      }).catch(() => undefined);
     };
     const rememberFormat = (value: unknown) => {
       if (!isFormat(value)) return;
-      formatRef.current = value;
       setFormat(value);
     };
     const acceptGeneration = (value: unknown) => {
@@ -139,6 +142,8 @@ export default function ScreenshotRecorder() {
         return;
       }
       if (payload.phase === "recording") {
+        // Periodic telemetry must not restart the clock or clear the microphone level.
+        if (payload.bytes != null) return;
         rememberFormat(payload.format);
         if (phaseRef.current === "paused") {
           runStartedRef.current = Date.now();
@@ -168,8 +173,11 @@ export default function ScreenshotRecorder() {
         const token = generation;
         rememberFormat(payload.format);
         setPhase("saved");
-        setNotice(payload.interrupted ? tRef.current("zdx.text.screenshot.recordInterrupted") : "");
-        loadMedia(token, isFormat(payload.format) ? payload.format : formatRef.current, true);
+        setNotice([
+          payload.interrupted && tRef.current("zdx.text.screenshot.recordInterrupted"),
+          payload.audioFailed && tRef.current("zdx.text.screenshot.recordAudioFailed"),
+        ].filter(Boolean).join(" "));
+        loadMedia(token, true);
         return;
       }
       if (payload.phase === "error") {
@@ -180,7 +188,7 @@ export default function ScreenshotRecorder() {
       if (alive) stop = unlisten;
       else unlisten();
     });
-    loadMedia(generation, undefined, false);
+    loadMedia(generation, false);
     return () => {
       alive = false;
       stop?.();
@@ -229,6 +237,7 @@ export default function ScreenshotRecorder() {
   }
 
   function askLeave() {
+    if(range)return;
     setLeaveAsk("close");
   }
 
@@ -260,6 +269,7 @@ export default function ScreenshotRecorder() {
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if(range)return;
     if (zoom.onKeyDown(event)) return;
     if (leaveAsk) {
       if (event.key === "Escape" && !ignoreRecordRepeat(event)) {
@@ -379,6 +389,7 @@ export default function ScreenshotRecorder() {
   }
 
   async function copyFile() {
+    if(range)return;
     try {
       await screenshotRecordCopy(generationRef.current);
       await screenshotRecordClose(generationRef.current);
@@ -414,7 +425,7 @@ export default function ScreenshotRecorder() {
       >
         {mediaUrl && format === "mp4" ? (
           <PreviewViewport zoom={zoom}>
-            <video ref={videoRef} src={mediaUrl} aria-label={t("zdx.label.screenshot.recordPreview")} className="pointer-events-none h-full w-full object-contain" playsInline />
+            <video ref={videoRef} src={mediaUrl} onError={() => setNotice((current) => current || t("zdx.text.screenshot.recordPreviewFailed"))} aria-label={t("zdx.label.screenshot.recordPreview")} className="pointer-events-none h-full w-full object-contain" playsInline />
           </PreviewViewport>
         ) : mediaUrl ? (
           <PreviewViewport zoom={zoom}>
@@ -424,6 +435,19 @@ export default function ScreenshotRecorder() {
           <div className="h-full w-full" aria-busy="true" />
         )}
         <div className="absolute top-2 right-2 flex cursor-default gap-1 rounded-lg p-1" style={{ background: "rgba(28, 28, 28, 0.92)" }} onPointerDown={(event) => event.stopPropagation()}>
+          {range&&<Modal open centered title={t("zdx.label.screenshot.trim")} mask={false}
+            style={{top:"auto",bottom:44,position:"absolute",left:"50%",transform:"translateX(-50%)"}} width="min(480px,94vw)"
+            onCancel={()=>!trimming&&setRange(undefined)} confirmLoading={trimming} okButtonProps={{disabled:range[1]-range[0]<0.05}}
+            okText={t("zdx.label.screenshot.exportClip")} onOk={()=>void exportRange()}>
+            <div className="flex justify-between tabular-nums"><span>{t("zdx.label.screenshot.clipTime",{seconds:range[0].toFixed(2)})}</span><span>{t("zdx.label.screenshot.clipTime",{seconds:range[1].toFixed(2)})}</span></div>
+            <Slider range min={0} max={duration} step={0.01} disabled={trimming} value={range} onChange={v=>{
+              const [start,end]=v;
+              if(videoRef.current)videoRef.current.currentTime=range[0]!==start?start:end;
+              setRange([start,end]);
+            }}/>
+            {t("zdx.text.screenshot.trimHint")}
+          </Modal>}
+          {format==="mp4"&&duration>0&&<PreviewButton label={t("zdx.label.screenshot.trim")} onClick={()=>{videoRef.current?.pause();setRange([0,duration])}}><ScissorOutlined/></PreviewButton>}
           <ZoomButtons zoom={zoom} />
           <PreviewButton label={t("zdx.label.screenshot.download")} onClick={() => void downloadFile()}>
             <PreviewGlyph name="download" />
