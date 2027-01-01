@@ -23,11 +23,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((inputs.stress || startsWith(github.ref, 'refs/heads/ci/plugin-stress-')) && '["windows-latest","ubuntu-24.04"]' || '["macos-latest","windows-latest","ubuntu-24.04"]') }}
+        os: ${{ fromJSON((inputs.stress || startsWith(github.ref, 'refs/heads/ci/plugin-stress-')) && '["windows-2022","ubuntu-24.04"]' || '["macos-latest","windows-latest","ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
       PIXO_STRESS_ROUNDS: ${{ (inputs.stress || startsWith(github.ref, 'refs/heads/ci/plugin-stress-')) && '100' || '8' }}
+      CARGO_BUILD_JOBS: '2'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
       NO_COLOR: '1'
@@ -51,5 +52,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libwayland-dev libxkbcommon-dev libssl-dev libfuse2 libpipewire-0.3-dev libasound2-dev libgbm-dev libdrm-dev libegl1-mesa-dev
       - run: pnpm install --frozen-lockfile
-      - name: Test hot reload and process cleanup
-        run: pnpm test:hot-reload
+      - name: Compile integration host
+        id: build
+        timeout-minutes: 35
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml --example hot_reload_host --features hot-reload-test
+      - name: Stress process cleanup (${{ env.PIXO_STRESS_ROUNDS }} rounds)
+        run: pnpm test:hot-reload:stress
+      - name: Run remaining hot reload scenarios
+        if: success() || (failure() && steps.build.outcome == 'success')
+        run: pnpm test:hot-reload -t '^(?!.*stress repeated)'
