@@ -45,6 +45,7 @@ test("cask includes the actual archive checksum and release URL", () => {
     const script = resolve(".github/scripts/generate-cask.mjs");
     execFileSync(process.execPath, [script, "1.2.3", "owner/Pixo", arm, intel], { cwd: dir });
     const cask = readFileSync(join(dir, "Casks/pixo.rb"), "utf8");
+    assert.ok(cask.includes('app "Pixo.app"'));
     assert.ok(cask.includes(createHash("sha256").update("arm archive").digest("hex")));
     assert.ok(cask.includes(createHash("sha256").update("intel archive").digest("hex")));
     assert.equal(macosCaskFilename("arm64"), releaseFilename("macos", "arm64", "1.2.3", "dmg").replace("1.2.3", "#{version}"));
@@ -60,7 +61,7 @@ test("cask includes the actual archive checksum and release URL", () => {
 test("release assets are named by system, architecture, and version", () => {
   const script = resolve(".github/scripts/release-assets.mjs");
   const cases = [
-    ["pixo_0.1.36_aarch64.dmg", "macos", "arm64", "dmg", "pixo-macos-arm64-0.1.36.dmg"],
+    ["Pixo_0.1.36_aarch64.dmg", "macos", "arm64", "dmg", "pixo-macos-arm64-0.1.36.dmg"],
     ["pixo_0.1.36_x64.dmg", "macos", "x64", "dmg", "pixo-macos-x64-0.1.36.dmg"],
     ["pixo_0.1.36_amd64.deb", "linux", "amd64", "deb", "pixo-linux-amd64-0.1.36.deb"],
     ["pixo_0.1.36_amd64.AppImage", "linux", "amd64", "AppImage", "pixo-linux-amd64-0.1.36.AppImage"],

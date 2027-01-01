@@ -23,7 +23,7 @@ const cask = `cask "pixo" do
   desc "Desktop clipboard and productivity toolbox"
   homepage "https://github.com/${repository}"
 
-  app "pixo.app"
+  app "Pixo.app"
 end
 `;
 mkdirSync("Casks", { recursive: true });

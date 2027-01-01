@@ -102,7 +102,7 @@ jobs:
           cleanup() { hdiutil detach "$mount_point" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount_point"
-          app="$mount_point/pixo.app"
+          app="$mount_point/Pixo.app"
           resources="$app/Contents/Resources"
           test -s "$resources/Assets.car"
           icon_name="$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")"

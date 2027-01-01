@@ -1,4 +1,5 @@
 {
+  "productName": "Pixo",
   "bundle": {
     "macOS": {
       "infoPlist": "Info.plist",
