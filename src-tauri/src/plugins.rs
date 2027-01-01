@@ -60,10 +60,6 @@ pub fn tray_tooltips(
         .collect()
 }
 
-pub fn tray_events(app: &AppHandle) -> Vec<String> {
-    crate::plugin_host::tray_events(app)
-}
-
 pub fn handle_tray(
     app: &AppHandle,
     id: &str,

@@ -14,6 +14,14 @@ edition = "2024"
 name = "pixo_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+hot-reload-test = ["tauri/test"]
+
+[[example]]
+name = "hot_reload_host"
+path = "src/hot_reload_host.rs"
+required-features = ["hot-reload-test"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -24,6 +32,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = "1"
 ureq = "2"
 arboard = "3"
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -64,6 +73,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Memory",
   "Win32_System_Registry",
   "Win32_System_Threading",
+  "Win32_Security",
+  "Win32_System_JobObjects",
   "Win32_System_Pipes",
   "Win32_System_SystemInformation",
   "Win32_UI_Input_KeyboardAndMouse",

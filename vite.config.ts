@@ -157,8 +157,8 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // The native development host rebuilds workspace plugins independently.
+      ignored: ["**/src-tauri/**", `${process.cwd().replaceAll("\\", "/")}/plugins/**`],
     },
   },
 }));

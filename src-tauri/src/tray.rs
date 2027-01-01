@@ -1,7 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 
 #[cfg(target_os = "macos")]
 use dispatch2::DispatchQueue;
@@ -76,7 +76,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let _ = app.listen("screenshot://library", move |_| refresh(&handle));
     let handle = app.clone();
     let _ = app.listen("plugin://changed", move |_| refresh(&handle));
-    watch_plugin_menus(app);
+    app.manage(crate::plugin_host::TrayRefresh(refresh));
     let handle = app.clone();
     let _ = app.listen("screenshot://record", move |_| refresh(&handle));
     Ok(())
@@ -405,22 +405,6 @@ impl RefreshCycle {
 }
 
 static REFRESH_CYCLE: RefreshCycle = RefreshCycle::new();
-static PLUGIN_MENU_EVENTS: LazyLock<Mutex<HashSet<String>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
-
-fn watch_plugin_menus(app: &AppHandle) {
-    let mut known = PLUGIN_MENU_EVENTS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    for name in crate::plugins::tray_events(app) {
-        if !known.insert(name.clone()) {
-            continue;
-        }
-        let handle = app.clone();
-        let _ = app.listen(name, move |_| refresh(&handle));
-    }
-}
-
 fn refresh(app: &AppHandle) {
     // AppKit can deliver another tray update before tray-icon releases the
     // icon's RefCell. Calling set_icon on that stack panics and then aborts,
@@ -450,7 +434,6 @@ fn apply_refresh(app: AppHandle) {
 }
 
 fn refresh_now(app: &AppHandle) {
-    watch_plugin_menus(app);
     let Some(host) = app.try_state::<TrayHost>() else {
         return;
     };
@@ -1367,19 +1350,19 @@ mod tests {
             super::MenuAction::Other
         ));
         assert!(matches!(
-            super::menu_action("tray-plugin/ssh/tray/4"),
+            super::menu_action("tray-plugin/widget/tray/4"),
             super::MenuAction::Other
         ));
         assert!(matches!(
-            super::menu_action("tray-docker-open"),
+            super::menu_action("tray-sample-open"),
             super::MenuAction::Other
         ));
         assert!(matches!(
-            super::menu_action("tray-brew"),
+            super::menu_action("tray-demo"),
             super::MenuAction::Other
         ));
         assert!(matches!(
-            super::menu_action("tray-brew-upgrade"),
+            super::menu_action("tray-demo-upgrade"),
             super::MenuAction::Other
         ));
         assert!(matches!(
@@ -1526,9 +1509,9 @@ mod tests {
                 false,
                 false,
                 true,
-                &["SSH 2".into(), "Docker 1".into()]
+                &["Widget 2".into(), "Sample 1".into()]
             ),
-            "正在录屏 · SSH 2 · Docker 1 · 剪贴板记录未开启"
+            "正在录屏 · Widget 2 · Sample 1 · 剪贴板记录未开启"
         );
         assert_eq!(
             super::tooltip_for(
@@ -1536,9 +1519,9 @@ mod tests {
                 false,
                 false,
                 true,
-                &["SSH 2".into(), "Docker 1".into(), "Homebrew 3".into()]
+                &["Widget 2".into(), "Sample 1".into(), "Demo 3".into()]
             ),
-            "正在录屏 · SSH 2 · Docker 1 · Homebrew 3 · 剪贴板记录未开启"
+            "正在录屏 · Widget 2 · Sample 1 · Demo 3 · 剪贴板记录未开启"
         );
     }
 }

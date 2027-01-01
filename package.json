@@ -5,14 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:desktop": "node scripts/build-plugins.mjs --native && vite",
+    "dev:desktop": "vite",
     "build": "tsc && vite build",
-    "build:plugins": "node scripts/build-plugins.mjs",
+    "build:plugins": "tsc -p plugins/tsconfig.json && node scripts/build-plugins.mjs",
     "preview": "vite preview",
     "website:dev": "pnpm --dir website dev",
     "website:build": "pnpm --dir website build",
     "website:preview": "pnpm --dir website preview",
     "test": "vitest run",
+    "test:hot-reload:stress": "pnpm test:hot-reload -t stress",
+    "test:hot-reload": "vitest run --config tests/integration/vitest.config.mjs --reporter=verbose",
     "tauri": "tauri"
   },
   "dependencies": {

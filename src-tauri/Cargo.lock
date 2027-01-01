@@ -3465,6 +3465,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "toml",
  "ureq",
  "windows 0.62.2",
  "wl-clipboard-rs",

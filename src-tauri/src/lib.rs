@@ -6,6 +6,7 @@ mod diagnostics;
 mod panel_anchor;
 mod permissions;
 mod plugin_host;
+mod plugin_runtime;
 mod plugins;
 mod screenshot;
 mod semver;
@@ -19,6 +20,7 @@ use tauri::window::Color;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
+    plugin_host::run_worker();
     let builder = tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol("pixorecord", |context, request, responder| {
             if context.webview_label() != "screenshot-recorder" {
@@ -83,8 +85,11 @@ pub fn run() {
     let builder = plugins::bind(builder);
 
     builder
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) { plugin_host::shutdown(app); }
+        });
 }
 
 pub(crate) fn ensure_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {

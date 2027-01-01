@@ -38,6 +38,10 @@ export type InstalledPlugin = {
   icon: string;
   uiPath: string;
   workspace?: boolean;
+  statusCommand?: string;
+  toggleCommand?: string;
+  enabledEvent?: string;
+  workspaceRevision?: number;
   ready: boolean;
   searchCommand?: string;
 };
@@ -46,7 +50,16 @@ export type PluginUiModule = {
   register?: (host: PluginUiHost) => unknown;
 };
 
+export type PluginLifecycle = {
+  activate?: () => void | Promise<void>;
+  deactivate?: () => void | Promise<void>;
+  dispose?: () => void | Promise<void>;
+};
+
 export type PluginUiHost = {
+  onCommit: (apply: () => void) => void;
+  addStyle: (css: string) => void;
+  onDispose: (cleanup: () => void | Promise<void>) => void;
   React: typeof import("react");
   call: <T = unknown>(command: string, payload?: unknown) => Promise<T>;
   listen: (event: string, handler: (payload: unknown) => void) => Promise<() => void>;

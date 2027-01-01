@@ -131,6 +131,7 @@ fn macos_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 
         crate::plugin_host::plugin_updates,
         crate::plugin_host::plugin_call,
         crate::plugin_host::plugin_ui,
+        crate::plugin_host::plugin_development,
         crate::plugin_host::plugin_open_stream,
         crate::plugin_host::plugin_open_json,
     ]
@@ -259,6 +260,7 @@ fn shared_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync +
         crate::plugin_host::plugin_updates,
         crate::plugin_host::plugin_call,
         crate::plugin_host::plugin_ui,
+        crate::plugin_host::plugin_development,
         crate::plugin_host::plugin_open_stream,
         crate::plugin_host::plugin_open_json,
     ]
