@@ -184,7 +184,7 @@ fn stage_and_launch(
         .ok_or(io::ErrorKind::InvalidInput)?
         .join(format!("isolated-{:?}", GUID::new()?));
     fs::create_dir(&dir)?;
-    let dir = std::path::absolute(dir)?;
+    let dir = dir.canonicalize()?;
     let exe = dir.join("worker.exe");
     let dll = dir.join("plugin.dll");
     io::copy(
@@ -231,10 +231,12 @@ fn launch(dir: &Path, exe: &Path, dll: &Path, argument: &str) -> io::Result<(Pro
     for key in ["APPDATA", "LOCALAPPDATA"] {
         directory(&mut env, key);
     }
-    env.extend("PIXO_RESTRICTED=1\0SystemRoot=".encode_utf16());
+    env.extend("PIXO_RESTRICTED=1\0".encode_utf16());
+    directory(&mut env, "SystemDrive");
+    env.extend("SystemRoot=".encode_utf16());
     env.extend_from_slice(&root[..len]);
     env.push(0);
-    for key in ["TEMP", "TMP", "USERPROFILE"] {
+    for key in ["TEMP", "TMP", "USERPROFILE", "windir"] {
         directory(&mut env, key);
     }
     env.push(0);
@@ -319,7 +321,7 @@ fn launch(dir: &Path, exe: &Path, dll: &Path, argument: &str) -> io::Result<(Pro
             None,
             None,
             true,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+            EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT,
             Some(env.as_ptr().cast()),
             &dir,
             &startup.StartupInfo,
