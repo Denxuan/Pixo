@@ -313,17 +313,28 @@ mod tests {
     }
 
     #[test]
-    fn unix_context_keeps_its_socket_and_tcp_context_is_skipped() {
-        let unix = serde_json::json!({
-            "Name": "desktop",
-            "Endpoints": { "docker": { "Host": "unix:///Users/dev/.docker/run/docker.sock" } }
-        });
-        let parsed = parse_meta(&unix, &[]).unwrap();
-        assert_eq!(
-            parsed.draft.socket_path.as_deref(),
-            Some("/Users/dev/.docker/run/docker.sock")
-        );
-        assert!(parsed.importable);
+    fn local_contexts_preserve_paths_and_only_import_supported_transports() {
+        for (host, path, supported) in [
+            (
+                "unix:///Users/dev/.docker/run/docker.sock",
+                "/Users/dev/.docker/run/docker.sock",
+                cfg!(unix),
+            ),
+            (
+                "npipe:////./pipe/docker_engine",
+                r"\\.\pipe\docker_engine",
+                cfg!(windows),
+            ),
+        ] {
+            let context = serde_json::json!({
+                "Name": "desktop",
+                "Endpoints": { "docker": { "Host": host } }
+            });
+            let parsed = parse_meta(&context, &[]).unwrap();
+            assert_eq!(parsed.draft.socket_path.as_deref(), Some(path));
+            assert_eq!(parsed.importable, supported);
+            assert_eq!(parsed.warning.as_deref(), (!supported).then_some("unsupported"));
+        }
 
         let tcp = serde_json::json!({
             "Name": "lab",

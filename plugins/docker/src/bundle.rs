@@ -234,14 +234,17 @@ mod tests {
 
     #[test]
     fn a_missing_host_is_skipped_and_a_duplicate_socket_is_not_created_again() {
-        let body = r#"[{"name":"gone","kind":"ssh","sshHostId":99},{"name":"again","kind":"local","socketPath":"/var/run/docker.sock"}]"#;
-        let existing = vec![endpoint(
-            1,
-            EndpointKind::Local,
-            Some("/var/run/docker.sock"),
-            None,
-        )];
-        let plan = plan_endpoints(body, &host_list(), &existing).unwrap();
+        let socket = if cfg!(windows) {
+            r"\\.\pipe\docker_engine"
+        } else {
+            "/var/run/docker.sock"
+        };
+        let body = serde_json::json!([
+            {"name":"gone","kind":"ssh","sshHostId":99},
+            {"name":"again","kind":"local","socketPath":socket}
+        ]);
+        let existing = vec![endpoint(1, EndpointKind::Local, Some(socket), None)];
+        let plan = plan_endpoints(&body.to_string(), &host_list(), &existing).unwrap();
         assert_eq!(plan.unmatched, 1);
         assert_eq!(plan.skipped, 1);
         assert!(plan.create.is_empty());
