@@ -184,7 +184,7 @@ fn stage_and_launch(
         .ok_or(io::ErrorKind::InvalidInput)?
         .join(format!("isolated-{:?}", GUID::new()?));
     fs::create_dir(&dir)?;
-    let dir = dir.canonicalize()?;
+    let dir = std::path::absolute(dir)?;
     let exe = dir.join("worker.exe");
     let dll = dir.join("plugin.dll");
     io::copy(
@@ -394,12 +394,18 @@ mod tests {
         drop(input);
         let status = unsafe { WaitForSingleObject(raw(&child.handle), 30000) };
         child.reap();
+        let mut exit_code = 0;
+        unsafe { GetExitCodeProcess(raw(&child.handle), &mut exit_code).unwrap() };
         drop(child);
         let mut log = String::new();
         output.read_to_string(&mut log).unwrap();
         assert_eq!(fs::read(private).unwrap(), b"existing data");
         fs::remove_dir_all(root).unwrap();
         assert_eq!(status, WAIT_OBJECT_0);
-        assert!(log.contains("sandbox-probe-complete"), "{log}");
+        assert_eq!(exit_code, 0, "AppContainer exit {exit_code:#x}: {log}");
+        assert!(
+            log.contains("sandbox-probe-complete"),
+            "Missing worker reply: {log}"
+        );
     }
 }

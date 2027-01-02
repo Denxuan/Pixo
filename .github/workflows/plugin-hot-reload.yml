@@ -56,18 +56,25 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libwayland-dev libxkbcommon-dev libssl-dev libfuse2 libpipewire-0.3-dev libasound2-dev libgbm-dev libdrm-dev libegl1-mesa-dev
-      - name: Load Ubuntu's Bubblewrap user namespace profile
+      - name: Verify user namespaces for the system Bubblewrap executable
         if: runner.os == 'Linux'
         run: |
-          if [ -f /etc/apparmor.d/bwrap ]; then
-            sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          probe() {
+            /usr/bin/bwrap --unshare-all --die-with-parent --cap-drop ALL \
+              --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 -- /usr/bin/true
+          }
+          if ! probe; then
+            # Scope the runner's user namespace permission to the distro binary.
+            # Leave host-wide sysctls and the worker's network isolation intact.
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            probe
           fi
-          /usr/bin/bwrap --unshare-all --die-with-parent --cap-drop ALL --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 -- /usr/bin/true
       - run: pnpm install --frozen-lockfile
-      - name: Compile integration host
-        id: build
-        timeout-minutes: 35
-        run: cargo build --locked --manifest-path src-tauri/Cargo.toml --example hot_reload_host --features hot-reload-test
       - name: Test host, storage recovery and native isolation
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib plugin_host
       - name: Verify Linux worker mounts and network namespace
@@ -75,6 +82,10 @@ jobs:
         env:
           PIXO_HOST_SECRET: test-only
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib restricted_linux_worker -- --ignored
+      - name: Compile integration host
+        id: build
+        timeout-minutes: 35
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml --example hot_reload_host --features hot-reload-test
       - name: Test all supported native plugins
         run: node scripts/test-native-plugins.mjs
       - name: Verify plugin UI and release tooling
