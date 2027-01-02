@@ -1,3 +1,4 @@
+import VariableInput from "@plugins/api/ui/components/VariableInput";
 import { blankField } from "@plugins/api/ui/model";
 import type { Field } from "@plugins/api/ui/types";
 import { FIELD_TYPES } from "@plugins/api/ui/types";
@@ -25,7 +26,7 @@ export default function FieldList({
         <div className="flex items-center gap-2" key={index}>
           <Checkbox checked={row.enabled} aria-label={t("zdx.label.api.rowEnabled")} onChange={(event) => update(index, { enabled: event.target.checked })} />
           <Input aria-label={nameLabel} placeholder={nameLabel} value={row.name} onChange={(event) => update(index, { name: event.target.value })} />
-          <Input aria-label={valueLabel} placeholder={valueLabel} value={row.value} onChange={(event) => update(index, { value: event.target.value })} />
+          <VariableInput aria-label={valueLabel} placeholder={valueLabel} value={row.value} onValue={value => update(index, { value })} />
           <Tooltip title={t("zdx.label.api.delete")}>
             <Button aria-label={t("zdx.label.api.delete")} icon={<DeleteOutlined />} onClick={() => onChange(rows.filter((_, rowIndex) => rowIndex !== index))} />
           </Tooltip>
@@ -41,6 +42,7 @@ export default function FieldList({
 const paramColumns = "32px minmax(166px, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)";
 
 export function ParamTable({
+  compact,
   title,
   rows,
   lockNames,
@@ -48,6 +50,7 @@ export function ParamTable({
   onChange,
   onAdd,
 }: {
+  compact?: boolean;
   title: string;
   rows: Field[];
   lockNames?: boolean;
@@ -67,13 +70,13 @@ export function ParamTable({
 
   return (
     <div className="flex flex-col items-stretch gap-2">
-      <button type="button" className="flex items-center gap-1 self-start" aria-expanded={open} style={{ background: "transparent", border: 0, padding: 0, cursor: "pointer" }} onClick={() => setOpen((value) => !value)}>
+      {!compact && <button type="button" className="flex items-center gap-1 self-start" aria-expanded={open} style={{ background: "transparent", border: 0, padding: 0, cursor: "pointer" }} onClick={() => setOpen((value) => !value)}>
         <span style={{ display: "inline-block", width: 12, color: token.colorTextSecondary, transform: open ? "rotate(90deg)" : "none" }}>{">"}</span>
         <Typography.Text type="secondary">{title}</Typography.Text>
-      </button>
+      </button>}
       {open && (
         <div style={{ border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadius }}>
-          <div className="grid items-center" style={{ gridTemplateColumns: paramColumns, background: token.colorFillQuaternary, borderBottom: `1px solid ${token.colorBorderSecondary}`, minHeight: 36 }}>
+          <div className="grid items-center" style={{ gridTemplateColumns: paramColumns, background: token.colorFillQuaternary, borderBottom: `1px solid ${token.colorBorderSecondary}`, minHeight: 32 }}>
             <span className="flex justify-center">
               <Checkbox
                 aria-label={t("zdx.label.api.rowEnabled")}
@@ -88,7 +91,7 @@ export function ParamTable({
             <Typography.Text type="secondary">{t("zdx.label.api.paramDescription")}</Typography.Text>
           </div>
           {rows.map((row, index) => (
-            <div key={index} className="group relative grid items-center" style={{ gridTemplateColumns: paramColumns, borderBottom: `1px solid ${token.colorBorderSecondary}`, minHeight: 36 }}>
+            <div key={index} className="group relative grid items-center" style={{ gridTemplateColumns: paramColumns, borderBottom: `1px solid ${token.colorBorderSecondary}`, minHeight: 32 }}>
               <span className="flex justify-center">
                 <Checkbox checked={row.enabled} aria-label={t("zdx.label.api.rowEnabled")} onChange={(event) => update(index, { enabled: event.target.checked })} />
               </span>
@@ -110,7 +113,7 @@ export function ParamTable({
                     })),
                   }}
                 >
-                  <button type="button" className="shrink-0" aria-label={t("zdx.label.api.fieldType")} style={{ color: token.colorWarning, background: "transparent", border: 0, padding: 0, cursor: "pointer" }}>
+                  <button type="button" className="shrink-0" aria-label={t("zdx.label.api.fieldType")} style={{ color: token.colorTextSecondary, fontSize:11, background: token.colorFillQuaternary, border: 0, padding: 0, cursor: "pointer" }}>
                     {row.type || "string"}
                   </button>
                 </Dropdown>
@@ -133,12 +136,12 @@ export function ParamTable({
                   *
                 </button>
               </Flex>
-              <Input
+              <VariableInput
                 aria-label={t("zdx.label.api.paramValue")}
                 variant="borderless"
                 value={row.value}
                 placeholder={t("zdx.label.api.paramValue")}
-                onChange={(event) => update(index, { value: event.target.value })}
+                onValue={value => update(index, { value })}
               />
               <Input
                 aria-label={t("zdx.label.api.paramDescription")}

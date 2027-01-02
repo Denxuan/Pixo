@@ -24,13 +24,18 @@ export type Body =
   | { kind: "multipart"; fields: Part[] }
   | { kind: "file"; path: string; contentType: string };
 
+export type Extraction = { path: string; name: string; scope: "environment" | "collection" };
+export type ScopeAuth = { auth: Auth; variable: string };
 export type Auth =
+  | { kind: "inherit" }
+  | { kind: "disabled" }
   | { kind: "none" }
   | { kind: "basic"; username: string }
   | { kind: "bearer" }
   | { kind: "apikey"; in: "header" | "query"; name: string };
 
 export type HttpRequest = {
+  extractions?: Extraction[];
   method: string;
   url: string;
   query: Field[];
@@ -92,6 +97,7 @@ export type FolderNode = { id: number; parentId: number | null; name: string; so
 export type RequestNode = { id: number; folderId: number | null; name: string; protocol: string; method: string; sort: number };
 
 export type Collection = {
+  scopeAuth?: Record<number, ScopeAuth>;
   id: number;
   name: string;
   sort: number;
@@ -130,6 +136,7 @@ export type ProtoMethod = { service: string; method: string; kind: string };
 export type ApiStatus = { enabled: boolean; keychain: boolean };
 
 export type ApiSettings = {
+  globalVariableNames?: string[];
   timeoutSeconds: number;
   followRedirects: boolean;
   hasCa: boolean;

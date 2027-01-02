@@ -361,6 +361,43 @@ impl App {
         Ok(serde_json::json!({}))
     }
 
+    pub fn scope_auth(&self, collection: i64, folder: Option<i64>, value: &serde_json::Value) -> Result<serde_json::Value, ApiError> {
+        self.ensure()?;
+        self.store().save_scope_auth(collection, folder, value)?;
+        Ok(serde_json::Value::Null)
+    }
+
+    pub fn spec_read(&self, url: &str, title: &str) -> Result<serde_json::Value, ApiError> {
+        self.ensure()?;
+        if url.is_empty() {
+            let Some(path) = host::pick_file(title)? else { return Ok(serde_json::Value::Null) };
+            return super::spec::read_file(Path::new(&path));
+        }
+        self.inner.runtime.block_on(super::spec::download(url))
+    }
+
+    pub fn spec_import(&self, value: &serde_json::Value) -> Result<serde_json::Value, ApiError> {
+        self.ensure()?;
+        self.store().import_spec(value)
+    }
+
+    pub fn history_body(&self, id: i64) -> Result<serde_json::Value, ApiError> {
+        use std::io::Read;
+        self.ensure()?;
+        let store = self.store();
+        let path = match store.body_file(id) {
+            Ok(path) => path,
+            Err(error) if error.code == "not_found" => return Ok(serde_json::Value::Null),
+            Err(error) => return Err(error),
+        };
+        let mut data = Vec::new();
+        std::fs::File::open(path).and_then(|f| f.take(super::model::MAX_PREVIEW as u64 + 1).read_to_end(&mut data))
+            .map_err(|_| ApiError::new("storage"))?;
+        let truncated = data.len() > super::model::MAX_PREVIEW;
+        data.truncate(super::model::MAX_PREVIEW);
+        Ok(serde_json::json!({"text": String::from_utf8_lossy(&data), "truncated": truncated}))
+    }
+
     pub fn history(&self) -> Result<serde_json::Value, ApiError> {
         self.ensure()?;
         Ok(serde_json::Value::Array(self.store().history()?))
@@ -460,6 +497,7 @@ impl App {
         Ok(serde_json::json!({
             "timeoutSeconds": store.timeout_seconds()?,
             "followRedirects": store.follow_redirects()?,
+            "globalVariableNames": store.variables("global", 0)?.into_iter().map(|v| v.name).collect::<Vec<_>>(),
             "hasCa": self.inner.root.join("ca.pem").is_file(),
             "dbPath": store.db_path(),
         }))
@@ -558,6 +596,7 @@ impl App {
             }
             "grpc" => {
                 let grpc = payload.document.grpc.clone().ok_or_else(ApiError::invalid)?;
+                let auth_secret = super::vars::auth_value(auth_secret, &vars)?;
                 let (prepared, redacted_grpc) = prepare::prepare_grpc(&grpc, &vars, &auth_secret)?;
                 let pool = self.pool_for(prepared.proto_set_id)?;
                 let method = proto::find_method(&pool, &prepared.service, &prepared.method).map_err(|_| ApiError::invalid())?;
@@ -592,10 +631,23 @@ impl App {
                     "contentType": outcome.content_type,
                     "headers": http_call::history_headers(&outcome.headers),
                 });
-                let history_id = self.store().insert_history(&redacted.protocol, title, &serde_json::to_string(&redacted).unwrap_or_else(|_| "{}".to_string()), &summary.to_string(), None, Some(&outcome.body))?;
+                let extracting = redacted.http.as_ref().is_some_and(|http| !http.extractions.is_empty());
+                let mut history_request = redacted.clone();
+                let mut history_summary = summary.clone();
+                if let Some(http) = &mut history_request.http {
+                    history_summary["finalUrl"] = serde_json::json!(http.url);
+                    if extracting {
+                        http.body = super::model::Body::None;
+                        http.example = None;
+                        history_summary["headers"] = serde_json::json!([]);
+                    }
+                }
+                let history_id = self.store().insert_history(&redacted.protocol, title,
+                    &serde_json::to_string(&history_request).map_err(|_| ApiError::invalid())?,
+                    &history_summary.to_string(), None, (!extracting).then_some(outcome.body.as_slice()))?;
                 host::event(events, &serde_json::json!({ "kind": "done", "timeMs": outcome.time_ms, "size": outcome.size, "truncated": outcome.truncated, "bodyKind": outcome.body_kind }));
                 let mut value = summary;
-                value["historyId"] = serde_json::json!(history_id);
+                if !extracting { value["historyId"] = serde_json::json!(history_id); }
                 value["protocol"] = serde_json::json!(redacted.protocol);
                 value["headers"] = serde_json::json!(outcome.headers);
                 value["bodyPreview"] = serde_json::json!(http_call::preview(&outcome.body, &outcome.body_kind));
@@ -648,17 +700,30 @@ impl App {
     }
 
     fn record_failure(&self, protocol: &str, title: &str, redacted: &Document, error: &ApiError) {
-        let request = serde_json::to_string(redacted).unwrap_or_else(|_| "{}".to_string());
+        let mut redacted = redacted.clone();
+        if let Some(http) = redacted.http.as_mut().filter(|h| !h.extractions.is_empty()) {
+            http.body = super::model::Body::None;
+            http.example = None;
+        }
+        let request = serde_json::to_string(&redacted).unwrap_or_else(|_| "{}".to_string());
         let summary = serde_json::json!({ "code": error.code, "params": error.params }).to_string();
         let _ = self.store().insert_history(protocol, title, &request, &summary, Some(error.code), None);
     }
 
     fn apply_globals(&self, http: &mut HttpRequest, vars: &BTreeMap<String, Binding>, base_url: &str, request_secret: &str) -> Result<String, ApiError> {
-        let globals = self.store().globals()?;
-        let global_secret = self.secrets().get(&secret::global_auth())?.unwrap_or_default();
+        let mut globals = self.store().globals()?;
+        if matches!(http.auth, Auth::Disabled) {
+            globals.headers.retain(|field| !field.name.eq_ignore_ascii_case("authorization"));
+        }
+        let global_secret = if matches!(http.auth, Auth::None) && globals.auth.needs_secret() {
+            self.secrets().get(&secret::global_auth())?.unwrap_or_default()
+        } else {
+            String::new()
+        };
         let raw = super::vars::apply(&http.url, vars, false)?;
         let absolute = prepare::join_base(base_url, &raw).unwrap_or(raw);
-        Ok(prepare::merge_globals(http, &globals, request_secret, &global_secret, &absolute))
+        let secret = prepare::merge_globals(http, &globals, request_secret, &global_secret, &absolute);
+        if http.auth.needs_secret() { super::vars::auth_value(secret, vars) } else { Ok(String::new()) }
     }
 
     fn bindings(&self, collection_id: Option<i64>, secrets: &SecretInput) -> Result<BTreeMap<String, Binding>, ApiError> {
@@ -938,6 +1003,7 @@ mod tests {
             document: Document {
                 protocol: "http".to_string(),
                 http: Some(HttpRequest {
+                    extractions: Vec::new(),
                     method: "GET".to_string(),
                     url: url.to_string(),
                     query: Vec::new(),
@@ -960,6 +1026,35 @@ mod tests {
             secrets: SecretInput::default(),
             title: "probe".to_string(),
         }
+    }
+
+    #[test]
+    fn bearer_references_use_secret_variables_and_do_not_enter_the_history() {
+        let (dir, app) = scratch_app();
+        let id = app.store().save_collection(None,"Local").unwrap();
+        app.variable_save("collection",id,"token","local-value",true).unwrap();
+        let mut payload = http_payload("https://example.org/session");
+        payload.collection_id = Some(id);
+        payload.secrets.auth = Some("{{token}}".into());
+        let request = payload.document.http.as_mut().unwrap();
+        request.auth = Auth::Bearer;
+        request.body = Body::Json { text: "private-login".into() };
+        request.extractions.push(super::super::model::Extraction {
+            path: "$.token".into(), name: "token".into(), scope: "collection".into()
+        });
+        let Plan::Http {prepared,redacted,..} = app.plan(&payload).unwrap() else { panic!() };
+        assert!(prepared.headers.iter().any(|(_,v)| v == "Bearer local-value"));
+        let result = HttpOutcome {
+            status:200,reason:"OK".into(),headers:vec![],final_url:prepared.url,redirects:0,
+            time_ms:2,size:12,truncated:false,body:b"new-secret".to_vec(),body_kind:"text".into(),content_type:"text/plain".into()
+        };
+        app.finish_http(Ok(result),redacted,"Login",0).unwrap();
+        let rows = app.history().unwrap();
+        assert!(!rows.to_string().contains("private-login"));
+        assert!(!rows.to_string().contains("local-value"));
+        assert!(app.history_body(rows[0]["id"].as_i64().unwrap()).unwrap().is_null());
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

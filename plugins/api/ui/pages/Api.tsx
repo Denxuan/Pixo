@@ -1,5 +1,11 @@
+import ScopeAuthDialog from "@plugins/api/ui/components/ScopeAuthDialog";
+import SpecDialog from "@plugins/api/ui/components/SpecDialog";
+import HistoryDialog from "@plugins/api/ui/components/HistoryDialog";
+import { VariableContext } from "@plugins/api/ui/components/VariableInput";
+import { extractValues, resolveDraft, validVariable, validPath, variableNames } from "@plugins/api/ui/workflow";
+import { historyRequest } from "@plugins/api/ui/history";
 import { listen } from "@tauri-apps/api/event";
-import { CloseOutlined, DeleteOutlined, EnvironmentOutlined, ExportOutlined, ImportOutlined, PlayCircleOutlined, PoweroffOutlined, ReloadOutlined, SaveOutlined, UndoOutlined } from "@ant-design/icons";
+import { CheckOutlined, CloseOutlined, DeleteOutlined, EnvironmentOutlined, ExportOutlined, ImportOutlined, PlayCircleOutlined, PoweroffOutlined, ReloadOutlined, SaveOutlined, UndoOutlined } from "@ant-design/icons";
 import { Splitter } from "antd";
 import { eventMatchesShortcut } from "@pixo/plugin-sdk";
 
@@ -31,6 +37,7 @@ import {
   apiStatus,
   toApiError,
   apiCollections,
+  apiVariableSave,
 } from "@plugins/api/ui/api";
 import CollectionPane, {protocolItems} from "@plugins/api/ui/components/CollectionPane";
 import { NameDialog, SettingsDialog, VariableDialog } from "@plugins/api/ui/components/Dialogs";
@@ -70,6 +77,9 @@ export default function ApiPage() {
   const [settings, setSettings] = useState<ApiSettings | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [environments, setEnvironments] = useState<Environments>({ activeId: null, environments: [] });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [specOpen, setSpecOpen] = useState(false);
+  const [scope, setScope] = useState<{collection: Collection; folderId: number | null} | null>(null);
   const [protoSets, setProtoSets] = useState<ProtoSet[]>([]);
   const [methods, setMethods] = useState<ProtoMethod[]>([]);
   const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
@@ -108,7 +118,7 @@ export default function ApiPage() {
       try { return Math.min(85, Math.max(15, Number(localStorage.getItem(id)) || fallback)); }
       catch { return fallback; }
     }
-    return { beside: read("pixo-api-beside", 54), below: read("pixo-api-below", 46) };
+    return { beside: read("pixo-api-beside", 54), below: read("pixo-api-below", 52) };
   });
   const direction = horizontal ? "beside" : "below";
   const share = ratios[direction];
@@ -116,9 +126,9 @@ export default function ApiPage() {
   const [initialWidth] = useState(() => {
     try {
       const saved = localStorage.getItem("pixo-api-sidebar");
-      return saved === "0" ? 0 : Math.max(196, Math.min(420, Number(saved) || 208));
+      return saved === "0" ? 0 : Math.max(196, Math.min(420, Number(saved) || 240));
     }
-    catch { return 208; }
+    catch { return 240; }
   });
   const [filter, setFilter] = useState("");
   const [curlOpen, setCurlOpen] = useState(false);
@@ -153,6 +163,11 @@ export default function ApiPage() {
   const view = current?.view ?? emptyView;
   const dirty = current != null && tabDirty(current);
   const sending = sendingKey != null && sendingKey === activeTab;
+  const suggestions = useMemo(() => variableNames(
+    (settings?.globalVariableNames ?? []).map(name => ({name})),
+    collections.find(c => c.id === draft?.collectionId)?.variables ?? [],
+    environments.environments.find(e => e.id === environments.activeId)?.variables ?? [],
+  ), [settings,collections,draft?.collectionId,environments]);
   const defaults = settings ?? { timeoutSeconds: 30, followRedirects: true, hasCa: false, dbPath: "" };
 
   const report = useCallback((caught: unknown) => {
@@ -338,7 +353,8 @@ export default function ApiPage() {
       return;
     }
     const baseUrl = environments.environments.find((item) => item.id === environments.activeId)?.baseUrl ?? "";
-    const curl = toCurl(draft.document.http, draft.authSecret, baseUrl, draft.document.protocol === "sse");
+    const resolved = resolveDraft(draft, collections);
+    const curl = toCurl(resolved.document.http ?? draft.document.http, resolved.authSecret, baseUrl, draft.document.protocol === "sse");
     if (!curl) {
       setError(t("zdx.text.api.curlMissing"));
       return;
@@ -355,6 +371,10 @@ export default function ApiPage() {
       : protocol === "sse" || protocol === "websocket" || protocol === "socketio"
         ? streamDocument(protocol, defaults)
         : httpDocument(defaults);
+    if (collectionId && !curl) {
+      const target = protocol === "grpc" ? base.grpc : base.http;
+      if (target) target.auth = {kind:"inherit"};
+    }
     const http = base.http && curl
       ? { ...base.http, method: curl.method, url: curl.url, query: curl.query, headers: curl.headers, body: curl.body, auth: curl.auth }
       : base.http;
@@ -458,7 +478,14 @@ export default function ApiPage() {
       setError(t("zdx.text.api.error.busy"));
       return;
     }
-    const snapshot = item.draft;
+    const snapshot = resolveDraft(item.draft, collections);
+    const rules = snapshot.document.protocol === "http" ? snapshot.document.http?.extractions ?? [] : [];
+    const owner = (scope: string) => scope === "environment" ? environments.activeId : snapshot.collectionId;
+    if (rules.length && (!status?.keychain || rules.some(rule => !owner(rule.scope) || !validVariable.test(rule.name) || !validPath.test(rule.path))
+        || new Set(rules.map(rule => rule.scope + ":" + rule.name)).size !== rules.length)) {
+      setError(t("zdx.text.api.invalidRules"));
+      return;
+    }
     markSending(key);
     setError("");
     patchView(key, () => ({ ...emptyView, sent: snapshot.document }));
@@ -516,6 +543,18 @@ export default function ApiPage() {
         error: "",
         liveStatus: "",
       }));
+      if (rules.length && result.status && result.status >= 200 && result.status < 300) {
+        try {
+          const values = extractValues(result.truncated ? "" : body || result.bodyPreview || "", rules);
+          for (const value of values) {
+            const id = owner(value.scope);
+            if (id) await apiVariableSave(value.scope, id, value.name, value.value, true);
+          }
+          setNotice(t("zdx.text.api.extracted", {count:values.length}));
+        } catch (error) {
+          setError(error instanceof ApiRequestError ? apiErrorText(t,error) : t("zdx.text.api.extractFailed"));
+        }
+      }
       await refresh();
     } catch (caught) {
       const request = toApiError(caught);
@@ -581,7 +620,7 @@ export default function ApiPage() {
   }
 
   onSaveShortcutRef.current = () => {
-    if (namer != null || settingsOpen || envOpen || variables != null || curlOpen) return;
+    if (historyOpen || scope || specOpen || namer != null || settingsOpen || envOpen || variables != null || curlOpen) return;
     if (closing && closing.intent !== "closeMany") {
       void saveClosing(closing);
       return;
@@ -669,7 +708,11 @@ export default function ApiPage() {
       }
     >
       {error && <Alert type="error" showIcon message={error} />}
-      {notice && <Alert type="success" showIcon message={notice.text} />}
+      {notice && <div role="status" className="pointer-events-none fixed inset-x-0 top-14 z-50 flex justify-center">
+        <span className="inline-flex items-center gap-2 rounded-lg px-4 py-2" style={{background:token.colorBgElevated,boxShadow:token.boxShadowSecondary}}>
+          <CheckOutlined style={{color:token.colorSuccess}}/>{notice.text}
+        </span>
+      </div>}
       {!status.keychain && <Alert type="warning" showIcon message={t("zdx.text.api.keychain")} />}
       <Splitter className="min-h-0 min-w-0 flex-1" onResizeEnd={sizes => {
         if (!Number.isFinite(sizes[0])) return;
@@ -677,6 +720,9 @@ export default function ApiPage() {
       }}>
         <Splitter.Panel min={196} max="45%" defaultSize={initialWidth} collapsible={{ start: true, end: true, showCollapsibleIcon: true }}>
         <CollectionPane
+          onHistory={() => setHistoryOpen(true)}
+          onSpec={() => setSpecOpen(true)}
+          onScopeAuth={(collection,folderId) => setScope({collection,folderId})}
           collections={collections}
           activeId={draft?.id ?? null}
           liveMethods={liveMethods}
@@ -806,7 +852,11 @@ export default function ApiPage() {
           {openTabs.length > 0 && (
             <Tabs
               className="shrink-0"
+              tabBarStyle={{marginBottom:12}}
               tabBarExtraContent={<Space size={4}>
+                <Dropdown trigger={["click"]} menu={{items:protocolItems(t,protocol=>openRequest(draft?.collectionId ?? null,draft?.folderId ?? null,protocol))}}>
+                  <Button type="text" size="small" aria-label={t("zdx.label.api.newRequest")} icon={<PlusOutlined/>}/>
+                </Dropdown>
                 <Button size="small" type="text" aria-pressed={maxResponse} onClick={() => setMaxResponse(value => !value)}>
                   {t(maxResponse ? "zdx.label.api.restoreEditor" : "zdx.label.api.expandResponse")}
                 </Button>
@@ -852,9 +902,9 @@ export default function ApiPage() {
                       }}
                     >
                       <span className="inline-flex items-center gap-1" onContextMenu={(event) => event.preventDefault()}>
-                        <span style={{ color: mark.colored ? methodColor(method) : token.colorTextSecondary }}>{method}</span>
+                        <span style={{ color: mark.colored ? methodColor(method,token.colorText) : token.colorTextSecondary }}>{method}</span>
                         <span className="max-w-40 truncate" title={name}>{name}</span>
-                        {unsaved ? <span style={{ color: token.colorWarning }}>{t("zdx.label.api.unsaved")}</span> : null}
+                        {unsaved ? <span aria-label={t("zdx.label.api.unsaved")} title={t("zdx.label.api.unsaved")} style={{color:token.colorWarning}}>●</span> : null}
                       </span>
                     </Dropdown>
                   ),
@@ -877,8 +927,9 @@ export default function ApiPage() {
             try { localStorage.setItem("pixo-api-" + direction, String(value)); } catch { /* Session only */ }
           }}>
           <Splitter.Panel size={maxResponse ? 0 : (horizontal ? Math.max(42000 / editorWidth, Math.min(100 - 32000 / editorWidth, share)) : share) + "%"}
-            style={horizontal ? { paddingInlineEnd: 8, boxSizing: "border-box" } : { paddingBottom: 8, boxSizing: "border-box" }}
-            resizable={!maxResponse} min={maxResponse ? 0 : horizontal ? 420 : 180}>
+            style={horizontal ? { paddingInlineEnd: 14, boxSizing: "border-box" } : { paddingBottom: 8, boxSizing: "border-box" }}
+            resizable={!maxResponse} min={maxResponse ? 0 : horizontal ? 420 : 210}>
+              <VariableContext.Provider value={suggestions}>
               <RequestEditor
                 key={activeTab}
                 draft={draft}
@@ -923,6 +974,7 @@ export default function ApiPage() {
                   await refresh();
                 }))}
               />
+              </VariableContext.Provider>
           </Splitter.Panel>
           <Splitter.Panel min={horizontal ? 320 : 120} style={{ paddingTop: horizontal || maxResponse ? 0 : 8, boxSizing: "border-box" }}>
             <ResponsePane
@@ -969,8 +1021,8 @@ export default function ApiPage() {
           </Splitter.Panel>
         </Splitter>
         ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-center">
-            <div className="flex w-full max-w-[480px] flex-col gap-4 p-5">
+          <div className="flex min-h-0 flex-1 overflow-auto">
+            <div className="m-auto flex w-full max-w-[520px] flex-col gap-4 p-5">
               <Typography.Title level={4} style={{margin:0}}>{t("zdx.label.api.newRequest")}</Typography.Title>
               <div className="grid grid-cols-2 gap-2">
                 {protocolItems(t,protocol => openRequest(null,null,protocol)).map(choice =>
@@ -980,13 +1032,35 @@ export default function ApiPage() {
                   {t("zdx.label.api.importCurl")}
                 </Button>
               </div>
-              <Typography.Text type="secondary">{t("zdx.text.api.pickRequest")}</Typography.Text>
+              <Flex gap={8} wrap>
+                <Button icon={<ImportOutlined/>} onClick={()=>setSpecOpen(true)}>{t("zdx.label.api.spec")}</Button>
+                <Button icon={<HistoryOutlined/>} onClick={()=>setHistoryOpen(true)}>{t("zdx.label.api.history")}</Button>
+              </Flex>
             </div>
           </div>
         )}
         </div>
         </Splitter.Panel>
       </Splitter>
+      {scope && <ScopeAuthDialog {...scope} onClose={() => setScope(null)} onSaved={() => {
+        setScope(null);
+        setNotice(t("zdx.text.api.saved"));
+        void refresh().catch(report);
+      }}/>}
+      {specOpen && <SpecDialog defaults={defaults} collections={collections}
+        editing={new Set(openTabs.flatMap(tab => tab.draft.id && tab.draft.collectionId ? [tab.draft.collectionId] : []))}
+        onClose={() => setSpecOpen(false)} onImported={(message) => {
+          setSpecOpen(false);
+          setNotice(message);
+          void refresh().catch(report);
+        }}/>}
+      {historyOpen && <HistoryDialog onClose={() => setHistoryOpen(false)} onRestore={item => {
+        const document = historyRequest(item);
+        if (!document) return;
+        const draft: Draft = {id:null,name:item.title,collectionId:null,folderId:null,document,authSecret:""};
+        openTab({key:scratchTabKey(tabSeed.current++),draft,baseline:draftKey(draft),view:emptyView});
+        setHistoryOpen(false);
+      }}/>}
       <Modal
         open={closing != null}
         title={t(closing?.intent === "delete" ? "zdx.text.api.deleteDirtyTitle" : closing?.intent === "closeMany" ? "zdx.text.api.closeManyTitle" : "zdx.text.api.closeDirtyTitle")}

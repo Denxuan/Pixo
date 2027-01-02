@@ -13,6 +13,8 @@ export default function CollectionPane({
   onOpenRequest,
   onNewCollection,
   onImport,
+  onHistory,
+  onSpec,
   onImportCurl,
   onNewFolder,
   onNewRequest,
@@ -27,6 +29,7 @@ export default function CollectionPane({
   onCopyCurl,
   onDeleteRequest,
   onMoveCollection,
+  onScopeAuth,
   onMoveFolder,
   onMoveRequest,
 }: {
@@ -38,6 +41,8 @@ export default function CollectionPane({
   onOpenRequest: (id: number) => void;
   onNewCollection: () => void;
   onImport: () => void;
+  onHistory: () => void;
+  onSpec: () => void;
   onImportCurl: () => void;
   onNewFolder: (collectionId: number, parentId: number | null) => void;
   onNewRequest: (collectionId: number | null, folderId: number | null, protocol: RequestProtocol) => void;
@@ -52,16 +57,31 @@ export default function CollectionPane({
   onCopyCurl: (request: RequestNode) => void;
   onDeleteRequest: (id: number) => void;
   onMoveCollection: (id: number, direction: -1 | 1) => void;
+  onScopeAuth: (collection: Collection, folderId: number | null) => void;
   onMoveFolder: (collection: Collection, folder: FolderNode, direction: -1 | 1) => void;
   onMoveRequest: (collection: Collection, request: RequestNode, direction: -1 | 1) => void;
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const needle = filter.trim().toLowerCase();
+  const visible = needle ? collections.flatMap(collection => {
+    if (collection.name.toLowerCase().includes(needle)) return [collection];
+    const requests = collection.requests.filter(request =>
+      [request.name, request.method, request.protocol, liveMethods[request.id]].join(" ").toLowerCase().includes(needle));
+    if (!requests.length) return [];
+    const ids = new Set(requests.map(request=>request.folderId));
+    for (const id of ids) {
+      if (id) ids.add(collection.folders.find(folder=>folder.id===id)?.parentId ?? null);
+    }
+    return [{...collection, requests, folders:collection.folders.filter(folder=>ids.has(folder.id))}];
+  }) : collections;
   return (
     <div className="flex h-full min-w-0 flex-col gap-3 overflow-hidden p-3" style={{ boxSizing:"border-box",background:token.colorFillQuaternary,borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
-      <Flex gap={8}>
-        <Input className="min-w-0 flex-1" allowClear aria-label={t("zdx.label.api.filter")} placeholder={t("zdx.placeholder.api.filter")} value={filter} onChange={(event) => onFilter(event.target.value)} />
+      <Flex gap={4} align="center">
+        <Typography.Text strong className="flex-1">{t("zdx.label.api.collections")}</Typography.Text>
+        <Tooltip title={t("zdx.label.api.history")}>
+          <Button size="small" type="text" aria-label={t("zdx.label.api.history")} icon={<HistoryOutlined />} onClick={onHistory}/>
+        </Tooltip>
         <Dropdown
           trigger={["click"]}
           menu={{
@@ -71,21 +91,30 @@ export default function CollectionPane({
                 label: t("zdx.label.api.newRequest"),
                 children: protocolItems(t, (protocol) => onNewRequest(null, null, protocol)),
               },
+              { key: "spec", label: t("zdx.label.api.spec"), onClick: onSpec },
               { key: "curl", label: t("zdx.label.api.importCurl"), onClick: onImportCurl },
               { type: "divider" },
               { key: "collection", label: t("zdx.label.api.newCollection"), onClick: onNewCollection },
             ],
           }}
         >
-          <Button className="shrink-0" aria-label={t("zdx.label.api.new")} icon={<PlusOutlined />} />
+          <Button size="small" type="text" aria-label={t("zdx.label.api.new")} icon={<PlusOutlined />} />
         </Dropdown>
-        <Tooltip title={t("zdx.label.api.import")}>
-          <Button className="shrink-0" aria-label={t("zdx.label.api.import")} icon={<ImportOutlined />} onClick={onImport} />
-        </Tooltip>
+        <Dropdown trigger={["click"]} menu={{items:[
+          {key:"collection", label:t("zdx.label.api.importPixo"), onClick:onImport},
+          {key:"spec", label:t("zdx.label.api.spec"), onClick:onSpec},
+          {key:"curl", label:t("zdx.label.api.importCurl"), onClick:onImportCurl},
+        ]}}>
+          <Button size="small" type="text" aria-label={t("zdx.label.api.import")} icon={<ImportOutlined />} />
+        </Dropdown>
       </Flex>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
-        {collections.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("zdx.text.api.noCollections")} />}
-        {collections.map((collection) => (
+      <Input variant="filled" prefix={<SearchOutlined style={{color:token.colorTextQuaternary}}/>} allowClear
+        aria-label={t("zdx.label.api.filter")} placeholder={t("zdx.placeholder.api.filter")} value={filter} onChange={event=>onFilter(event.target.value)}/>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
+        {!visible.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(needle ? "zdx.text.api.noMatches" : "zdx.text.api.noCollections")}>
+          {!needle && <Button size="small" icon={<PlusOutlined/>} onClick={onNewCollection}>{t("zdx.label.api.newCollection")}</Button>}
+        </Empty>}
+        {visible.map((collection) => (
           <CollectionBlock
             key={collection.id}
             collection={collection}
@@ -106,6 +135,7 @@ export default function CollectionPane({
             onCopyCurl={onCopyCurl}
             onDeleteRequest={onDeleteRequest}
             onMoveCollection={onMoveCollection}
+            onScopeAuth={onScopeAuth}
             onMoveFolder={onMoveFolder}
             onMoveRequest={onMoveRequest}
           />
@@ -134,6 +164,7 @@ function CollectionBlock({
   onCopyCurl,
   onDeleteRequest,
   onMoveCollection,
+  onScopeAuth,
   onMoveFolder,
   onMoveRequest,
 }: {
@@ -155,6 +186,7 @@ function CollectionBlock({
   onCopyCurl: (request: RequestNode) => void;
   onDeleteRequest: (id: number) => void;
   onMoveCollection: (id: number, direction: -1 | 1) => void;
+  onScopeAuth: (collection: Collection, folderId: number | null) => void;
   onMoveFolder: (collection: Collection, folder: FolderNode, direction: -1 | 1) => void;
   onMoveRequest: (collection: Collection, request: RequestNode, direction: -1 | 1) => void;
 }) {
@@ -163,6 +195,7 @@ function CollectionBlock({
   const items = [
     { key: "new", label: t("zdx.label.api.new"), children: protocolItems(t, (protocol) => onNewRequest(collection.id, null, protocol)) },
     { key: "folder", label: t("zdx.label.api.newFolder"), onClick: () => onNewFolder(collection.id, null) },
+    { key: "auth", label: t("zdx.label.api.scopeAuth"), onClick: () => onScopeAuth(collection, null) },
     { key: "vars", label: t("zdx.label.api.variables"), onClick: () => onVariables(collection) },
     { key: "rename", label: t("zdx.label.api.rename"), onClick: () => onRenameCollection(collection) },
     { key: "export", label: t("zdx.label.api.export"), onClick: () => onExportCollection(collection) },
@@ -172,7 +205,7 @@ function CollectionBlock({
   ];
   return (
     <div className="flex flex-col gap-1">
-      <RequestGroup name={collection.name} items={items} needle={needle} root>
+      <RequestGroup name={collection.name} shared={!!collection.scopeAuth?.[0]} items={items} needle={needle} root>
         <FolderBranch
           collection={collection}
           parentId={null}
@@ -180,7 +213,7 @@ function CollectionBlock({
           needle={needle}
           activeId={activeId}
           liveMethods={liveMethods}
-          tokenColor={token.colorFillQuaternary}
+          tokenColor={token.colorPrimaryBg}
           onOpenRequest={onOpenRequest}
           onNewFolder={onNewFolder}
           onNewRequest={onNewRequest}
@@ -190,6 +223,7 @@ function CollectionBlock({
           onDuplicateRequest={onDuplicateRequest}
           onCopyCurl={onCopyCurl}
           onDeleteRequest={onDeleteRequest}
+          onScopeAuth={onScopeAuth}
           onMoveFolder={onMoveFolder}
           onMoveRequest={onMoveRequest}
         />
@@ -198,7 +232,8 @@ function CollectionBlock({
   );
 }
 
-function RequestGroup({ name, items, needle, root, children }: {
+function RequestGroup({ name, items, needle, root, children, shared }: {
+  shared: boolean;
   name: string;
   items: MenuProps["items"];
   needle: string;
@@ -223,8 +258,9 @@ function RequestGroup({ name, items, needle, root, children }: {
             {expanded ? <FolderOpenOutlined /> : <FolderOutlined />}
             <Typography.Text strong={root} className="min-w-0 flex-1" ellipsis>{name}</Typography.Text>
           </button>
+          {shared && <Tooltip title={t("zdx.label.api.scopeAuth")}><KeyOutlined style={{fontSize:12,opacity:0.7}}/></Tooltip>}
           <Dropdown menu={{ items }} trigger={["click"]}>
-            <Button aria-label={t("zdx.label.api.more")} className="shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" type="text" size="small" icon={<EllipsisOutlined />} />
+            <Button aria-label={t("zdx.label.api.more")} className="shrink-0 opacity-60 group-hover:opacity-100 group-focus-within:opacity-100" type="text" size="small" icon={<EllipsisOutlined />} />
           </Dropdown>
         </Flex>
       </Dropdown>
@@ -250,6 +286,7 @@ function FolderBranch({
   onDuplicateRequest,
   onCopyCurl,
   onDeleteRequest,
+  onScopeAuth,
   onMoveFolder,
   onMoveRequest,
 }: {
@@ -269,6 +306,7 @@ function FolderBranch({
   onDuplicateRequest: (request: RequestNode) => void;
   onCopyCurl: (request: RequestNode) => void;
   onDeleteRequest: (id: number) => void;
+  onScopeAuth: (collection: Collection, folderId: number | null) => void;
   onMoveFolder: (collection: Collection, folder: FolderNode, direction: -1 | 1) => void;
   onMoveRequest: (collection: Collection, request: RequestNode, direction: -1 | 1) => void;
 }) {
@@ -283,14 +321,15 @@ function FolderBranch({
         const items = [
           { key: "new", label: t("zdx.label.api.new"), children: protocolItems(t, (protocol) => onNewRequest(collection.id, folder.id, protocol)) },
           { key: "folder", label: t("zdx.label.api.newFolder"), onClick: () => onNewFolder(collection.id, folder.id) },
+          { key: "auth", label: t("zdx.label.api.scopeAuth"), onClick: () => onScopeAuth(collection, folder.id) },
           { key: "rename", label: t("zdx.label.api.rename"), onClick: () => onRenameFolder(collection.id, folder) },
-          { key: "up", label: t("zdx.label.api.moveUp"), disabled: folderIds[0] === folder.id, onClick: () => onMoveFolder(collection, folder, -1) },
-          { key: "down", label: t("zdx.label.api.moveDown"), disabled: folderIds[folderIds.length - 1] === folder.id, onClick: () => onMoveFolder(collection, folder, 1) },
+          { key: "up", label: t("zdx.label.api.moveUp"), disabled: !!needle || folderIds[0] === folder.id, onClick: () => onMoveFolder(collection, folder, -1) },
+          { key: "down", label: t("zdx.label.api.moveDown"), disabled: !!needle || folderIds[folderIds.length - 1] === folder.id, onClick: () => onMoveFolder(collection, folder, 1) },
           { key: "delete", danger: true, label: t("zdx.label.api.delete"), onClick: () => onDeleteFolder(folder.id) },
         ];
         return (
         <div key={folder.id} style={{ paddingLeft: depth < 4 ? 10 : 0 }}>
-          <RequestGroup name={folder.name} items={items} needle={needle}>
+          <RequestGroup name={folder.name} shared={!!collection.scopeAuth?.[folder.id]} items={items} needle={needle}>
             <FolderBranch
               collection={collection}
               parentId={folder.id}
@@ -308,6 +347,7 @@ function FolderBranch({
               onDuplicateRequest={onDuplicateRequest}
               onCopyCurl={onCopyCurl}
               onDeleteRequest={onDeleteRequest}
+              onScopeAuth={onScopeAuth}
               onMoveFolder={onMoveFolder}
               onMoveRequest={onMoveRequest}
             />
@@ -315,19 +355,19 @@ function FolderBranch({
         </div>
         );
       })}
-      {requests.filter((request) => !needle || request.name.toLowerCase().includes(needle)).map((request) => {
+      {requests.map((request) => {
         const items = [
           { key: "rename", label: t("zdx.label.api.rename"), onClick: () => onRenameRequest(request) },
           { key: "curl", label: t("zdx.label.api.copyCurl"), disabled: request.protocol === "grpc" || request.protocol === "websocket" || request.protocol === "socketio", onClick: () => onCopyCurl(request) },
           { key: "copy", label: t("zdx.label.api.duplicate"), onClick: () => onDuplicateRequest(request) },
-          { key: "up", label: t("zdx.label.api.moveUp"), disabled: requestIds[0] === request.id, onClick: () => onMoveRequest(collection, request, -1) },
-          { key: "down", label: t("zdx.label.api.moveDown"), disabled: requestIds[requestIds.length - 1] === request.id, onClick: () => onMoveRequest(collection, request, 1) },
+          { key: "up", label: t("zdx.label.api.moveUp"), disabled: !!needle || requestIds[0] === request.id, onClick: () => onMoveRequest(collection, request, -1) },
+          { key: "down", label: t("zdx.label.api.moveDown"), disabled: !!needle || requestIds[requestIds.length - 1] === request.id, onClick: () => onMoveRequest(collection, request, 1) },
           { key: "delete", danger: true, label: t("zdx.label.api.delete"), onClick: () => onDeleteRequest(request.id) },
         ];
         return (
         <Dropdown key={request.id} menu={{ items }} trigger={["contextMenu"]}>
           <Flex align="center" gap={4} className="group rounded-md" style={{ marginLeft: 10, background: request.id === activeId ? tokenColor : undefined }} onContextMenu={(event) => event.preventDefault()}>
-            <Button type="text" size="small" block className="min-w-0 flex-1" style={{ justifyContent: "flex-start" }} onClick={() => onOpenRequest(request.id)}>
+            <Button type="text" size="small" block className="min-w-0 flex-1" title={request.name} style={{ justifyContent: "flex-start", height: 30 }} onClick={() => onOpenRequest(request.id)}>
               <span className="flex w-full min-w-0 items-center gap-2">
                 <RequestMethod request={request} live={liveMethods[request.id]} />
                 <span className="min-w-0 flex-1 truncate text-left">{request.name}</span>
@@ -340,99 +380,26 @@ function FolderBranch({
         </Dropdown>
         );
       })}
-      <CreateMenu collectionId={collection.id} folderId={parentId} onNewFolder={onNewFolder} onNewRequest={onNewRequest} />
+      {!needle && !folders.length && !requests.length && <Button size="small" type="text" icon={<PlusOutlined />}
+        onClick={()=>onNewRequest(collection.id,parentId,"http")}>{t("zdx.label.api.newRequest")}</Button>}
     </>
   );
 }
 
 export function protocolItems(t: (key: string) => string, onCreate: (protocol: RequestProtocol) => void) {
   return [
-    { key: "http", label: <ProtocolChoice color="#eb2f96" mark="HTTP" label={t("zdx.label.api.protocolHttp")} />, onClick: () => onCreate("http") },
+    { key: "http", label: <ProtocolChoice color="#21966d" mark="HTTP" label={t("zdx.label.api.protocolHttp")} />, onClick: () => onCreate("http") },
     { key: "sse", label: <ProtocolChoice color="#1677ff" mark="SSE" label={t("zdx.label.api.protocolSse")} />, onClick: () => onCreate("sse") },
-    { key: "websocket", label: <ProtocolChoice color="#faad14" mark="WS" label={t("zdx.label.api.protocolWebSocket")} />, onClick: () => onCreate("websocket") },
-    { key: "socketio", label: <ProtocolChoice color="#52c41a" mark="IO" label={t("zdx.label.api.protocolSocketIo")} />, onClick: () => onCreate("socketio") },
-    { key: "grpc", label: <ProtocolChoice color="#fa8c16" mark="gRPC" label={t("zdx.label.api.protocolGrpc")} />, onClick: () => onCreate("grpc") },
+    { key: "websocket", label: <ProtocolChoice color="#c78622" mark="WS" label={t("zdx.label.api.protocolWebSocket")} />, onClick: () => onCreate("websocket") },
+    { key: "socketio", label: <ProtocolChoice color="#8964cc" mark="IO" label={t("zdx.label.api.protocolSocketIo")} />, onClick: () => onCreate("socketio") },
+    { key: "grpc", label: <ProtocolChoice color="#c56337" mark="gRPC" label={t("zdx.label.api.protocolGrpc")} />, onClick: () => onCreate("grpc") },
   ];
-}
-
-function CreateMenu({
-  collectionId,
-  folderId,
-  onNewFolder,
-  onNewRequest,
-}: {
-  collectionId: number;
-  folderId: number | null;
-  onNewFolder: (collectionId: number, parentId: number | null) => void;
-  onNewRequest: (collectionId: number, folderId: number | null, protocol: RequestProtocol) => void;
-}) {
-  const { t } = useTranslation();
-  const { token } = antdTheme.useToken();
-  const [open, setOpen] = useState(false);
-  const choices = [
-    { protocol: "http" as const, color: "#eb2f96", mark: "HTTP", label: t("zdx.label.api.protocolHttp") },
-    { protocol: "sse" as const, color: "#1677ff", mark: "SSE", label: t("zdx.label.api.protocolSse") },
-    { protocol: "websocket" as const, color: "#faad14", mark: "WS", label: t("zdx.label.api.protocolWebSocket") },
-    { protocol: "socketio" as const, color: "#52c41a", mark: "IO", label: t("zdx.label.api.protocolSocketIo") },
-    { protocol: "grpc" as const, color: "#fa8c16", mark: "gRPC", label: t("zdx.label.api.protocolGrpc") },
-  ];
-  return (
-    <Popover
-      open={open}
-      trigger="click"
-      placement="rightTop"
-      arrow={false}
-      onOpenChange={setOpen}
-      content={
-        <div className="flex flex-col gap-2" style={{ width: 360 }}>
-          <Typography.Text type="secondary">{t("zdx.label.api.new")}</Typography.Text>
-          <div className="grid grid-cols-2 gap-2">
-            {choices.map((choice) => (
-              <button
-                key={choice.protocol}
-                type="button"
-                className="flex items-center gap-2 rounded-md px-3 py-2 text-left"
-                style={{ border: `1px solid ${token.colorBorder}`, background: token.colorBgContainer }}
-                onClick={() => {
-                  setOpen(false);
-                  onNewRequest(collectionId, folderId, choice.protocol);
-                }}
-              >
-                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded font-medium" style={{ background: choice.color, color: "#fff", fontSize: 10 }}>
-                  {choice.mark}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{choice.label}</span>
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="flex items-center gap-2 rounded-md px-3 py-2 text-left"
-            style={{ border: `1px solid ${token.colorBorder}`, background: token.colorBgContainer }}
-            onClick={() => {
-              setOpen(false);
-              onNewFolder(collectionId, folderId);
-            }}
-          >
-            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded" style={{ background: "#722ed1", color: "#fff" }}>
-              <FolderOutlined />
-            </span>
-            <span>{t("zdx.label.api.directory")}</span>
-          </button>
-        </div>
-      }
-    >
-      <div style={{ marginLeft: 10 }}>
-        <Button block type="dashed" icon={<PlusOutlined />}>{t("zdx.label.api.new")}</Button>
-      </div>
-    </Popover>
-  );
 }
 
 function ProtocolChoice({ color, mark, label }: { color: string; mark: string; label: string }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <span className="inline-flex h-5 items-center justify-center rounded px-1 font-medium" style={{ background: color, color: "#fff", fontSize: 10, lineHeight: "20px" }}>
+      <span className="inline-flex h-5 items-center justify-center rounded px-1 font-medium" style={{ background: color+"18", color, minWidth:42, fontSize: 11, fontFamily:"ui-monospace, monospace" }}>
         {mark}
       </span>
       <span>{label}</span>
@@ -446,7 +413,7 @@ function RequestMethod({ request, live }: { request: RequestNode; live: string |
   const mark = requestMark(request.protocol, request.method, live);
   const text = mark.text || t("zdx.label.api.protocolGrpc");
   return (
-    <span className="inline-block shrink-0 truncate text-left" style={{ width: "4.5em", fontSize: 12, fontWeight: 600, color: mark.colored ? methodColor(mark.text) : token.colorTextSecondary }} title={text}>
+    <span className="inline-block shrink-0 truncate text-left" style={{ width: "4.1em", fontFamily: "ui-monospace, monospace", fontSize: 11, fontWeight: 600, color: mark.colored ? methodColor(mark.text,token.colorText) : token.colorTextSecondary }} title={text}>
       {text}
     </span>
   );

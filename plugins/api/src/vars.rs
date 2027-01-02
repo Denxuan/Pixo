@@ -9,6 +9,16 @@ pub struct Binding {
     pub secret: bool,
 }
 
+// Resolve only a complete reference. Literal credentials may contain braces.
+pub fn auth_value(value: String, vars: &BTreeMap<String, Binding>) -> Result<String, ApiError> {
+    let name = value.strip_prefix("{{").and_then(|rest| rest.strip_suffix("}}"));
+    if name.is_some_and(valid_var_name) {
+        apply(&value, vars, false)
+    } else {
+        Ok(value)
+    }
+}
+
 pub fn apply(input: &str, vars: &BTreeMap<String, Binding>, redact: bool) -> Result<String, ApiError> {
     let chars: Vec<char> = input.chars().collect();
     let mut out = String::new();

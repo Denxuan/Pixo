@@ -87,7 +87,7 @@ pub enum Body {
         text: String,
     },
     Text {
-        #[serde(default)]
+        #[serde(default, rename = "contentType", alias = "content_type")]
         content_type: String,
         #[serde(default)]
         text: String,
@@ -103,7 +103,7 @@ pub enum Body {
     File {
         #[serde(default)]
         path: String,
-        #[serde(default)]
+        #[serde(default, rename = "contentType", alias = "content_type")]
         content_type: String,
     },
 }
@@ -117,6 +117,8 @@ impl Default for Body {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Auth {
+    Inherit,
+    Disabled,
     None,
     Basic {
         #[serde(default)]
@@ -143,7 +145,7 @@ impl Default for Auth {
 
 impl Auth {
     pub fn needs_secret(&self) -> bool {
-        !matches!(self, Self::None)
+        !matches!(self, Self::None | Self::Disabled | Self::Inherit)
     }
 }
 
@@ -185,7 +187,17 @@ pub struct JarCookie {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct Extraction {
+    pub path: String,
+    pub name: String,
+    pub scope: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct HttpRequest {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extractions: Vec<Extraction>,
     #[serde(default = "get_method")]
     pub method: String,
     #[serde(default)]

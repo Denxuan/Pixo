@@ -181,6 +181,7 @@ fn import_items(store: &Store, collection_id: i64, parent: Option<i64>, items: &
             Some("request") => {
                 let name = item.get("name").and_then(|name| name.as_str()).unwrap_or("");
                 let mut document: Document = serde_json::from_value(item.get("document").cloned().unwrap_or(serde_json::Value::Null)).map_err(|_| ApiError::new("import_invalid"))?;
+                if let Some(http) = document.http.as_mut() { http.extractions.clear(); }
                 if let Some(grpc) = document.grpc.as_mut() {
                     if let Some(new_id) = proto_map.get(&grpc.proto_set_id) {
                         grpc.proto_set_id = *new_id;

@@ -181,6 +181,36 @@ impl Store {
         Ok(serde_json::json!({ "items": items }))
     }
 
+    fn scope_auth(&self, collection: i64) -> Result<serde_json::Value, ApiError> {
+        let raw = self.setting(&format!("auth:{collection}"))?.unwrap_or_else(|| "{}".into());
+        serde_json::from_str(&raw).map_err(storage)
+    }
+
+    pub fn save_scope_auth(&self, collection: i64, folder: Option<i64>, value: &serde_json::Value) -> Result<(), ApiError> {
+        use super::model::{Auth, valid_var_name};
+        self.must_collection(collection)?;
+        if let Some(id) = folder { self.folder_in_collection(id, collection)?; }
+        let auth: Auth = serde_json::from_value(value["auth"].clone()).map_err(|_| ApiError::invalid())?;
+        match &auth {
+            Auth::Basic { username } if username.len() > super::model::MAX_NAME => return Err(ApiError::invalid()),
+            Auth::Apikey { location, name } if !matches!(location.as_str(), "header" | "query")
+                || name.trim().is_empty() || name.len() > super::model::MAX_HEADER_NAME => return Err(ApiError::invalid()),
+            _ => {}
+        }
+        let variable = value["variable"].as_str().unwrap_or("");
+        if (auth.needs_secret() && !valid_var_name(variable)) || value.to_string().len() > 1024 {
+            return Err(ApiError::invalid());
+        }
+        let mut scopes = self.scope_auth(collection)?;
+        let key = folder.unwrap_or(0).to_string();
+        if matches!(auth, Auth::Inherit | Auth::None) {
+            scopes.as_object_mut().ok_or_else(ApiError::invalid)?.remove(&key);
+        } else {
+            scopes[key] = serde_json::json!({"auth":auth,"variable":variable});
+        }
+        self.put_setting(&format!("auth:{collection}"), &scopes.to_string())
+    }
+
     pub fn collections(&self) -> Result<Vec<serde_json::Value>, ApiError> {
         let mut stmt = self
             .conn
@@ -199,6 +229,7 @@ impl Store {
                 "id": id,
                 "name": name,
                 "sort": sort,
+                "scopeAuth": self.scope_auth(id)?,
                 "variables": variable_json(&variables, true),
                 "folders": folders,
                 "requests": requests,
@@ -240,6 +271,7 @@ impl Store {
         self.conn.execute("DELETE FROM requests WHERE collection_id = ?1", params![id]).map_err(storage)?;
         self.conn.execute("DELETE FROM folders WHERE collection_id = ?1", params![id]).map_err(storage)?;
         self.conn.execute("DELETE FROM variables WHERE scope = 'collection' AND owner_id = ?1", params![id]).map_err(storage)?;
+        self.conn.execute("DELETE FROM settings WHERE key = ?1", [format!("auth:{id}")]).map_err(storage)?;
         self.conn.execute("DELETE FROM collections WHERE id = ?1", params![id]).map_err(storage)?;
         Ok(())
     }
@@ -286,14 +318,69 @@ impl Store {
         let mut doomed = Vec::new();
         self.collect_folders(id, &mut doomed)?;
         let mut requests = Vec::new();
+        let mut scopes = self.scope_auth(collection)?;
+        for folder in &doomed {
+            scopes.as_object_mut().ok_or_else(ApiError::invalid)?.remove(&folder.to_string());
+        }
+        self.put_setting(&format!("auth:{collection}"), &scopes.to_string())?;
         for folder in &doomed {
             let mut more = self.ids("SELECT id FROM requests WHERE folder_id = ?1", [*folder])?;
             requests.append(&mut more);
             self.conn.execute("DELETE FROM requests WHERE folder_id = ?1", params![folder]).map_err(storage)?;
             self.conn.execute("DELETE FROM folders WHERE id = ?1", params![folder]).map_err(storage)?;
         }
-        let _ = collection;
         Ok(requests)
+    }
+
+    pub fn import_spec(&self, value: &serde_json::Value) -> Result<serde_json::Value, ApiError> {
+        use std::collections::HashMap;
+        let input = super::spec::parse(value)?;
+        let transaction = self.conn.unchecked_transaction().map_err(storage)?;
+        let collection = match input.collection_id {
+            Some(id) => { self.must_collection(id)?; id }
+            None => self.save_collection(None, &input.name)?,
+        };
+        let mut folders = HashMap::new();
+        for folder in self.folders(collection)? {
+            if folder["parentId"].is_null() {
+                folders.insert(folder["name"].as_str().unwrap_or_default().to_owned(), folder["id"].as_i64().ok_or_else(ApiError::invalid)?);
+            }
+        }
+        let mut existing = HashMap::new();
+        for id in self.collection_request_ids(collection)? {
+            let row = self.request(id)?;
+            if row.document.protocol == "http" {
+                if let Some(http) = row.document.http {
+                    existing.entry((http.method, http.url)).and_modify(|entry| *entry = None).or_insert(Some(id));
+                }
+            }
+        }
+        let mut added = 0;
+        let mut updated = 0;
+        for item in input.items {
+            let http = item.document.http.as_ref().ok_or_else(ApiError::invalid)?;
+            let key = (http.method.clone(), http.url.clone());
+            if let Some(id) = existing.get(&key) {
+                let id = id.ok_or_else(|| ApiError::new("spec_ambiguous"))?;
+                let mut old = self.request(id)?;
+                super::spec::merge(old.document.http.as_mut().ok_or_else(ApiError::invalid)?, item.document.http.ok_or_else(ApiError::invalid)?);
+                self.save_request(Some(id), collection, old.folder_id, &old.name, &old.document)?;
+                updated += 1;
+            } else {
+                let folder = if item.folder.is_empty() { None }
+                    else if let Some(id) = folders.get(&item.folder) { Some(*id) }
+                    else {
+                        let id = self.save_folder(None, collection, None, &item.folder)?;
+                        folders.insert(item.folder, id);
+                        Some(id)
+                    };
+                self.save_request(None, collection, folder, &item.name, &item.document)?;
+                added += 1;
+            }
+            existing.insert(key, None);
+        }
+        transaction.commit().map_err(storage)?;
+        Ok(serde_json::json!({"id": collection, "added": added, "updated": updated}))
     }
 
     pub fn save_request(
@@ -934,6 +1021,7 @@ mod tests {
         Document {
             protocol: "http".to_string(),
             http: Some(HttpRequest {
+                extractions: Vec::new(),
                 method: "GET".to_string(),
                 url: "https://example.com".to_string(),
                 query: Vec::new(),
@@ -953,6 +1041,51 @@ mod tests {
             }),
             grpc: None,
         }
+    }
+
+    #[test]
+    fn spec_sync_preserves_local_inputs_and_rolls_back_conflicts() {
+        let dir = scratch();
+        let store = Store::open(&dir).unwrap();
+        let mut doc = http_doc();
+        doc.http.as_mut().unwrap().auth = Auth::Disabled;
+        doc.http.as_mut().unwrap().query.push(super::super::model::Field {
+            name: "q".into(), value: "mine".into(), ..Default::default()
+        });
+        let item = |doc: &Document| serde_json::json!({"name":"Users","folder":"Admin","document":doc});
+        let created = store.import_spec(&serde_json::json!({"name":"Local","items":[item(&doc)]})).unwrap();
+        let id = created["id"].as_i64().unwrap();
+        let request = store.collection_request_ids(id).unwrap()[0];
+        let field = &mut doc.http.as_mut().unwrap().query[0];
+        field.value = "remote".into();
+        field.required = true;
+        let updated = store.import_spec(&serde_json::json!({"name":"Local","collectionId":id,"items":[item(&doc)]})).unwrap();
+        assert_eq!(updated["updated"], 1);
+        let saved = store.request(request).unwrap().document.http.unwrap();
+        assert_eq!(saved.query[0].value, "mine");
+        assert!(saved.query[0].required);
+        assert!(store.import_spec(&serde_json::json!({"name":"Rollback","items":[item(&doc),item(&doc)]})).is_err());
+        assert_eq!(store.collections().unwrap().len(), 1);
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn shared_auth_is_scoped_and_deleted_with_the_folder() {
+        let dir = scratch();
+        let store = Store::open(&dir).unwrap();
+        let c = store.save_collection(None,"Local").unwrap();
+        let other = store.save_collection(None,"Other").unwrap();
+        let folder = store.save_folder(None,c,None,"Private").unwrap();
+        let auth = serde_json::json!({"auth":{"kind":"bearer"},"variable":"token","secret":"ignored"});
+        assert!(store.save_scope_auth(other,Some(folder),&auth).is_err());
+        store.save_scope_auth(c,Some(folder),&auth).unwrap();
+        assert!(!store.scope_auth(c).unwrap().to_string().contains("ignored"));
+        assert_eq!(store.scope_auth(c).unwrap()[folder.to_string()]["variable"], "token");
+        store.delete_folder(folder).unwrap();
+        assert_eq!(store.scope_auth(c).unwrap(), serde_json::json!({}));
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

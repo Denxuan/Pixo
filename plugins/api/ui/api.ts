@@ -15,6 +15,7 @@ import type {
   ProtoMethod,
   ProtoSet,
   SavedRequest,
+  ScopeAuth,
 } from "@plugins/api/ui/types";
 
 type Caller = <T>(command: string, payload?: unknown) => Promise<T>;
@@ -98,6 +99,12 @@ export const apiVariableSave = (scope: "collection" | "environment" | "global", 
   call<void>("api.variable_save", { scope, ownerId, name, value, secret });
 export const apiVariableDelete = (scope: "collection" | "environment" | "global", ownerId: number, name: string) =>
   call<void>("api.variable_delete", { scope, ownerId, name });
+export const apiScopeAuth = (collectionId: number, folderId: number | null, config: ScopeAuth) =>
+  call<void>("api.scope_auth", { collectionId, folderId, config });
+export const apiSpecRead = (url: string, title: string) => call<string | null>("api.spec_read", { url, title });
+export const apiSpecImport = (collectionId: number | null, name: string, items: {name: string; folder: string; document: Document}[]) =>
+  call<{id: number; added: number; updated: number}>("api.spec_import", { collectionId, name, items });
+export const apiHistoryBody = (id: number) => call<{text: string; truncated: boolean} | null>("api.history_body", {id});
 export const apiHistory = () => call<HistoryItem[]>("api.history");
 export const apiHistoryDelete = (id: number) => call<void>("api.history_delete", { id });
 export const apiHistoryClear = () => call<void>("api.history_clear");

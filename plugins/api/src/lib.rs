@@ -13,6 +13,7 @@ mod host;
 mod http_call;
 mod model;
 mod origin;
+mod spec;
 mod prepare;
 mod proto;
 mod secret;

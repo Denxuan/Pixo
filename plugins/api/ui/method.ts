@@ -1,16 +1,26 @@
 import type { Draft } from "@plugins/api/ui/types";
 
-export function methodColor(method: string): string {
+export function methodColor(method: string, textColor = ""): string {
+  const red = textColor.startsWith("#")
+    ? Number.parseInt(textColor.length === 4 ? textColor[1].repeat(2) : textColor.slice(1, 3), 16)
+    : Number(/^rgba?\(\s*(\d+)/.exec(textColor)?.[1]);
+  if (red < 128) {
+    if (method === "GET" || method === "IO") return "#06734e";
+    if (method === "POST" || method === "WS") return "#945400";
+    if (method === "DELETE") return "#c12c39";
+    if (method === "PATCH") return "#00746f";
+    return "#195db2";
+  }
   if (method === "GET") return "#49cc90";
   if (method === "POST") return "#fca130";
   if (method === "PUT") return "#61affe";
   if (method === "PATCH") return "#50e3c2";
   if (method === "DELETE") return "#f93e3e";
-  if (method === "HEAD") return "#9012fe";
-  if (method === "SSE") return "#1677ff";
+  if (method === "HEAD") return "#ba91ff";
+  if (method === "SSE") return "#69aaff";
   if (method === "WS") return "#faad14";
   if (method === "IO") return "#52c41a";
-  return "#0d5aa7";
+  return "#83baff";
 }
 
 export function draftMethod(draft: Draft): string {

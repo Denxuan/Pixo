@@ -1,3 +1,6 @@
+import SectionBar from "@plugins/api/ui/components/SectionBar";
+import { formatShortcut, isApplePlatform } from "@pixo/plugin-sdk";
+import { SEND_REQUEST_SHORTCUT } from "@plugins/api/ui/saveShortcut";
 import type { ReactNode } from "react";
 import { ClearOutlined, CopyOutlined, DownloadOutlined, GlobalOutlined, SaveOutlined, SearchOutlined } from "@ant-design/icons";
 
@@ -58,7 +61,6 @@ export default function ResponsePane({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
-  const [assertionsOpen, setAssertionsOpen] = useState(false);
   const result = view.result;
   const grpc = document?.protocol === "grpc" || result?.protocol === "grpc";
   const stream = document?.protocol === "sse" || document?.protocol === "websocket" || document?.protocol === "socketio" || result?.protocol === "sse" || result?.protocol === "websocket" || result?.protocol === "socketio";
@@ -99,9 +101,7 @@ export default function ResponsePane({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
-  const emptyText = !hasResult
-    ? t("zdx.text.api.emptyResponse")
-    : result && !sending && !view.error && !result.truncated
+  const emptyText = result && !sending && !view.error && !result.truncated
       ? t("zdx.text.api.emptyBody")
       : "";
 
@@ -116,44 +116,23 @@ export default function ResponsePane({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-2">
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <Tabs
-            size="small"
-            className="min-w-0"
-            style={{ flex: "1 1 440px" }}
-            tabBarStyle={{ marginBottom: 0, paddingInline: 4 }}
-            tabBarGutter={16}
-            styles={{ body: { display: "none" } }}
-            activeKey={tab}
-            onChange={(key) => {
-              const selected = tabs.find(item => item.key === key);
-              if (selected) setTab(selected.key);
-            }}
-            items={tabs.map(item => ({
-              key: item.key,
-              label: <span>{item.label}{item.dot && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full" style={{ background: item.dot }} />}</span>,
-            }))}
-          />
-          {hasResult && <StatusCluster
-            protocol={result?.protocol}
-            status={status}
-            reason={result?.reason || result?.grpcMessage || ""}
-            timeMs={result?.timeMs}
-            size={result?.size}
-            messages={result?.messages}
-            finalUrl={result?.finalUrl}
-            historyId={result?.historyId}
-            sending={sending}
-            liveStatus={view.liveStatus}
-            onSaveBody={onSaveBody}
-          />}
-        </div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3">
+        <SectionBar active={tab} onChange={setTab} items={tabs.map(item => ({
+          key:item.key,
+          label:<span>{item.label}{item.dot && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full" style={{background:item.dot}}/>}</span>,
+        }))}/>
         <div className="flex min-h-0 flex-1 flex-col">
           {view.error && tab !== "console" && <Alert className="mt-2 shrink-0" type="error" showIcon message={view.error} />}
           {result?.truncated && <Alert className="mt-2 shrink-0" type="warning" showIcon message={t("zdx.text.api.truncated")} />}
           {tab === "live" && stream && <StreamConsole messages={view.messages} sending={sending} />}
-          {tab === "live" && !stream && (
+          {tab === "live" && !stream && !hasResult && (
+            <div className="m-auto flex flex-col items-center gap-3 p-4 text-center">
+              <SendOutlined style={{fontSize:24, color:token.colorTextQuaternary}}/>
+              <Typography.Text type="secondary">{t("zdx.text.api.awaitResponse")}</Typography.Text>
+              {document?.protocol === "http" && <Typography.Text keyboard>{formatShortcut(SEND_REQUEST_SHORTCUT,isApplePlatform())}</Typography.Text>}
+            </div>
+          )}
+          {tab === "live" && !stream && hasResult && (
             <LiveBody
               raw={raw}
               shown={shown}
@@ -187,7 +166,19 @@ export default function ResponsePane({
           {tab === "console" && <ConsoleView view={view} redirects={result?.redirects} />}
         </div>
       </div>
-      <Assertions open={assertionsOpen} onToggle={() => setAssertionsOpen((open) => !open)} />
+      {hasResult && <StatusCluster
+            protocol={result?.protocol}
+            status={status}
+            reason={result?.reason || result?.grpcMessage || ""}
+            timeMs={result?.timeMs}
+            size={result?.size}
+            messages={result?.messages}
+            finalUrl={result?.finalUrl}
+            historyId={result?.historyId}
+            sending={sending}
+            liveStatus={view.liveStatus}
+            onSaveBody={onSaveBody}
+          />}
     </div>
   );
 }
@@ -309,8 +300,8 @@ function StatusCluster({
   const { token } = antdTheme.useToken();
   const sized = typeof size === "number" ? formatSize(size) : null;
   return (
-    <Flex align="center" gap={6} wrap className="min-w-0 py-1">
-      {status != null && <Tag color={statusTone(status, protocol)} title={reason || undefined}>{status}</Tag>}
+    <Flex align="center" gap={6} wrap className="min-w-0 shrink-0 px-3 py-1" style={{borderTop:`1px solid ${token.colorBorderSecondary}`, background:token.colorFillQuaternary,fontVariantNumeric:"tabular-nums"}}>
+      {status != null && <Tag color={statusTone(status, protocol)} title={reason || undefined}>{status} {reason.length < 28 ? reason : ""}</Tag>}
       {status == null && liveStatus && <Typography.Text type="secondary">{liveStatus}</Typography.Text>}
       {typeof timeMs === "number" && (
         <>
@@ -330,6 +321,7 @@ function StatusCluster({
           <Typography.Text type="secondary">{t("zdx.text.api.messageCount", { count: messages })}</Typography.Text>
         </>
       )}
+      <span className="flex-1"/>
       {finalUrl && (
         <Tooltip title={finalUrl}>
           <Button size="small" type="text" aria-label={t("zdx.label.api.finalUrl")} icon={<GlobalOutlined />} />
@@ -403,7 +395,7 @@ function LiveBody({
   const searching = searchOpen && query.trim().length > 0 && shown.length <= 120000;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 py-2">
-      <Flex align="center" gap={8} wrap className="shrink-0">
+      <Flex align="center" gap={4} wrap className="shrink-0">
         <Segmented
           size="small"
           value={mode}
@@ -422,19 +414,19 @@ function LiveBody({
           aria-label={t("zdx.label.api.bodyFormat")}
           value={kind === "binary" ? "text" : kind}
           disabled={binary}
-          style={{ width: 96 }}
+          style={{ width: 82 }}
           options={FORMATS.map((item) => ({ value: item, label: t(`zdx.label.api.format.${item}`) }))}
           onChange={onFormat}
         />
-        <Select
-          size="small"
-          aria-label={t("zdx.label.api.charset")}
-          value={charset}
-          disabled={charsetDisabled}
-          style={{ width: 136 }}
-          options={charsetChoices.map((item) => ({ value: item, label: item }))}
-          onChange={onCharset}
-        />
+        <Dropdown trigger={["click"]} disabled={charsetDisabled} menu={{
+          selectedKeys:[charset],
+          items:charsetChoices.map(item => ({key:item,label:item})),
+          onClick:({key})=>onCharset(key),
+        }}>
+          <Button size="small" type="text" disabled={charsetDisabled} aria-label={t("zdx.label.api.charset")}>
+            {charset} <span aria-hidden="true">▾</span>
+          </Button>
+        </Dropdown>
         <Tooltip title={copied ? t("zdx.text.api.copied") : t("zdx.label.api.copyResponse")}>
           <Button size="small" type="text" aria-label={t("zdx.label.api.copyResponse")} icon={<CopyOutlined />} disabled={!shown} onClick={onCopy} />
         </Tooltip>
@@ -743,20 +735,6 @@ function ConsoleView({ view, redirects }: { view: ResponseView; redirects?: numb
       {lines.filter((line) => line !== view.error && line !== t("zdx.text.api.truncated")).map((line, index) => (
         <Typography.Text key={index}>{line}</Typography.Text>
       ))}
-    </div>
-  );
-}
-
-function Assertions({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const { t } = useTranslation();
-  const { token } = antdTheme.useToken();
-  return (
-    <div className="shrink-0 px-2 py-1" style={{ borderTop: "1px solid " + token.colorBorderSecondary }}>
-      <Button size="small" type="text" aria-expanded={open} onClick={onToggle}>
-        <span aria-hidden="true">{open ? "▾" : "▸"}</span>
-        {t("zdx.label.api.assertions")}
-      </Button>
-      {open && <Typography.Text type="secondary">{t("zdx.text.api.noAssertions")}</Typography.Text>}
     </div>
   );
 }

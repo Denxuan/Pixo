@@ -114,6 +114,11 @@ function normalizeHttp(value: unknown, settings: Pick<ApiSettings, "timeoutSecon
   if (!record) return null;
   const fallback = blankHttp(settings);
   return {
+    extractions: Array.isArray(record.extractions) ? record.extractions.flatMap(item => {
+      const rule = asRecord(item);
+      if (!rule || (rule.scope !== "environment" && rule.scope !== "collection")) return [];
+      return [{ name: text(rule.name, ""), path: text(rule.path, ""), scope: rule.scope }];
+    }) : undefined,
     method: text(record.method, fallback.method),
     url: text(record.url, ""),
     query: fields(record.query),
@@ -165,6 +170,7 @@ function body(value: unknown): Body {
 function auth(value: unknown): Auth {
   const record = asRecord(value);
   const kind = record?.kind;
+  if (kind === "inherit" || kind === "disabled") return { kind };
   if (kind === "basic") return { kind: "basic", username: text(record?.username, "") };
   if (kind === "bearer") return { kind: "bearer" };
   if (kind === "apikey") {

@@ -1,3 +1,6 @@
+import { autocompletion } from "@codemirror/autocomplete";
+import { VariableContext } from "@plugins/api/ui/components/VariableInput";
+import { completion } from "@plugins/api/ui/workflow";
 import { json } from "@codemirror/lang-json";
 import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
@@ -23,6 +26,7 @@ export default function JsonEditor({
   onChange?: (value: string) => void;
 }) {
   const { token } = antdTheme.useToken();
+  const names = useContext(VariableContext);
   const mode = useSettingsStore((state) => state.mode);
   const systemDark = useSyncExternalStore(
     (onStoreChange) => {
@@ -42,9 +46,21 @@ export default function JsonEditor({
       theme={isDarkTheme(mode, systemDark) ? "dark" : "light"}
       extensions={[
         ...(language === "json" ? [json()] : []),
+        ...(!readOnly && names.length ? [autocompletion({ override: [context => {
+          const line = context.state.doc.lineAt(context.pos);
+          const match = completion(line.text, context.pos - line.from, names);
+          return match && {
+            from: line.from + match.start, to: line.from + match.end,
+            options: match.options.map(name => ({ label: "{{" + name + "}}", type: "variable" })),
+          };
+        }] })] : []),
         EditorView.lineWrapping,
         EditorView.theme({
-          "&": { height: "100%", maxHeight: "100%" },
+          "&": { height: "100%", maxHeight: "100%", backgroundColor: token.colorBgContainer, borderRadius: token.borderRadius + "px" },
+          ".cm-gutters": { backgroundColor: token.colorBgContainer, color: token.colorTextTertiary, borderRight: "1px solid " + token.colorBorderSecondary },
+          ".cm-line": { paddingInline: "10px" },
+          ".cm-content": { paddingBlock: "8px" },
+          ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: token.colorFillQuaternary },
           ".cm-scroller": { overflow: "auto" },
         }),
       ]}

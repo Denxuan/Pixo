@@ -420,7 +420,7 @@ fn apply_auth(auth: &Auth, secret: &str, headers: &mut Vec<(String, String)>, ur
         return Err(ApiError::invalid());
     }
     match auth {
-        Auth::None => Ok(()),
+        Auth::None | Auth::Disabled | Auth::Inherit => Ok(()),
         Auth::Basic { username } => {
             let token = base64_encode(format!("{username}:{secret}").as_bytes());
             replace_header(headers, "authorization", &format!("Basic {token}"));
@@ -465,7 +465,7 @@ fn apply_metadata_auth(auth: &Auth, secret: &str, metadata: &mut Vec<(String, St
             }
             replace_header(metadata, name, secret);
         }
-        Auth::None => {}
+        Auth::None | Auth::Disabled | Auth::Inherit => {}
     }
     Ok(())
 }
@@ -944,6 +944,7 @@ mod tests {
 
     fn http(url: &str) -> HttpRequest {
         HttpRequest {
+            extractions: Vec::new(),
             method: "GET".to_string(),
             url: url.to_string(),
             query: Vec::new(),

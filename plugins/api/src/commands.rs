@@ -53,6 +53,10 @@ pub fn dispatch(command: &str, payload: &Value) -> Result<Value, ApiError> {
         }
         "api.exchange_cancel" => app.exchange_cancel(need_u64(payload, "exchangeId")?),
         "api.exchange_frame" => app.exchange_frame(need_u64(payload, "exchangeId")?, text(payload, "text")),
+        "api.scope_auth" => app.scope_auth(need_i64(payload, "collectionId")?, opt_i64(payload, "folderId"), &payload["config"]),
+        "api.spec_read" => app.spec_read(text(payload, "url"), text(payload, "title")),
+        "api.spec_import" => app.spec_import(payload),
+        "api.history_body" => app.history_body(need_i64(payload, "id")?),
         "api.history" => app.history(),
         "api.history_delete" => app.history_delete(need_i64(payload, "id")?),
         "api.history_clear" => app.history_clear(),

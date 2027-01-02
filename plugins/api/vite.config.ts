@@ -17,7 +17,7 @@ export default defineConfig({
     AutoImport({
       dts: false,
       imports: [
-        { react: ["useState", "useEffect", "useRef", "useCallback", "useMemo", "useId", "useSyncExternalStore"] },
+        { react: ["createContext", "useContext", "useState", "useEffect", "useRef", "useCallback", "useMemo", "useId", "useSyncExternalStore"] },
         { "react-router": ["useLocation", "useNavigate"] },
         { "react-i18next": ["useTranslation"] },
         {
