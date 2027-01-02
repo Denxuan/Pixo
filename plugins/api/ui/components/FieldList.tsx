@@ -38,7 +38,7 @@ export default function FieldList({
   );
 }
 
-const paramColumns = "36px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)";
+const paramColumns = "32px minmax(166px, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)";
 
 export function ParamTable({
   title,
@@ -73,10 +73,11 @@ export function ParamTable({
       </button>
       {open && (
         <div style={{ border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadius }}>
-          <div className="grid items-center" style={{ gridTemplateColumns: paramColumns, borderBottom: `1px solid ${token.colorBorderSecondary}`, minHeight: 36 }}>
+          <div className="grid items-center" style={{ gridTemplateColumns: paramColumns, background: token.colorFillQuaternary, borderBottom: `1px solid ${token.colorBorderSecondary}`, minHeight: 36 }}>
             <span className="flex justify-center">
               <Checkbox
                 aria-label={t("zdx.label.api.rowEnabled")}
+                disabled={!rows.length}
                 checked={allOn}
                 indeterminate={!allOn && someOn}
                 onChange={(event) => onChange(rows.map((row) => ({ ...row, enabled: event.target.checked })))}
@@ -153,7 +154,7 @@ export function ParamTable({
                   type="text"
                   size="small"
                   icon={<DeleteOutlined />}
-                  className="opacity-0 group-hover:opacity-100"
+                  className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                   style={{ position: "absolute", right: 4, top: 4 }}
                   onClick={() => onChange(rows.filter((_, rowIndex) => rowIndex !== index))}
                 />
@@ -162,7 +163,7 @@ export function ParamTable({
           ))}
           {rows.length === 0 && hint ? <div className="px-3 py-2"><Typography.Text type="secondary">{hint}</Typography.Text></div> : null}
           <Tooltip title={t("zdx.label.api.add")}>
-            <Button type="text" block aria-label={t("zdx.label.api.add")} icon={<PlusOutlined />} onClick={() => (onAdd ? onAdd() : onChange([...rows, blankField()]))} />
+            <Button type="text" block aria-label={t("zdx.label.api.add")} icon={<PlusOutlined />} onClick={() => (onAdd ? onAdd() : onChange([...rows, blankField()]))}>{t("zdx.label.api.add")}</Button>
           </Tooltip>
         </div>
       )}

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { appendPathToken, bodyCount, pathNames, removePathToken, syncPathFields } from "@plugins/api/ui/params";
+import { appendPathToken, bodyCount, enabledFieldCount, pathNames, removePathToken, syncPathFields } from "@plugins/api/ui/params";
 import type { Field } from "@plugins/api/ui/types";
 
 test("path names come from the path, not the port or a variable", () => {
@@ -28,4 +28,10 @@ test("body count follows the filled body", () => {
   expect(bodyCount({ kind: "json", text: "{\n}\n" })).toBe(1);
   expect(bodyCount({ kind: "text", contentType: "text/plain", text: "  " })).toBe(0);
   expect(bodyCount({ kind: "file", path: "/tmp/a.txt", contentType: "" })).toBe(1);
+});
+
+test("parameter badges skip disabled fields and unnamed input rows", () => {
+  const field = { enabled: true, name: "page", value: "", description: "", required: false, type: "string" };
+  expect(enabledFieldCount([field, { ...field, enabled: false }, { ...field, name: " " }])).toBe(1);
+  expect(enabledFieldCount([])).toBe(0);
 });

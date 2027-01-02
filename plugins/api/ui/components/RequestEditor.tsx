@@ -1,15 +1,15 @@
 import { ClearOutlined, FolderOpenOutlined, SaveOutlined, SendOutlined, StopOutlined } from "@ant-design/icons";
-import { formatShortcut, isApplePlatform } from "@pixo/plugin-sdk";
+import { eventMatchesShortcut, formatShortcut, isApplePlatform } from "@pixo/plugin-sdk";
 
 import { apiPickFile } from "@plugins/api/ui/api";
-import { SAVE_REQUEST_SHORTCUT } from "@plugins/api/ui/saveShortcut";
+import { SAVE_REQUEST_SHORTCUT, SEND_REQUEST_SHORTCUT } from "@plugins/api/ui/saveShortcut";
 import { parseCurl } from "@plugins/api/ui/curl";
 import FieldList, { ParamTable } from "@plugins/api/ui/components/FieldList";
 import JsonEditor from "@plugins/api/ui/components/JsonEditor";
 import { methodColor } from "@plugins/api/ui/method";
 import { bodySelection, formatJsonText, RAW_LANGUAGES, selectBodyMode, selectRawLanguage, type BodyMode, type RawLanguage } from "@plugins/api/ui/bodyMode";
 import { blankGrpc, blankHttp, folderPath } from "@plugins/api/ui/model";
-import { appendPathToken, bodyCount, removePathToken, syncPathFields } from "@plugins/api/ui/params";
+import { appendPathToken, bodyCount, enabledFieldCount, removePathToken, syncPathFields } from "@plugins/api/ui/params";
 import type { Auth, Body, Collection, Draft, Part, ProtoMethod, ProtoSet } from "@plugins/api/ui/types";
 import { API_STATUSES, HTTP_METHODS } from "@plugins/api/ui/types";
 
@@ -74,7 +74,17 @@ export default function RequestEditor({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
+    <div
+      className="flex h-full min-h-0 flex-col gap-2 overflow-hidden"
+      onKeyDownCapture={(event) => {
+        if (draft.document.protocol !== "http" && draft.document.protocol !== "sse") return;
+        if (!event.currentTarget.contains(event.target as Node) || event.nativeEvent.isComposing) return;
+        if (!eventMatchesShortcut(event, SEND_REQUEST_SHORTCUT)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) send();
+      }}
+    >
       <Flex gap={8} align="center" wrap className="shrink-0">
         <Input
           aria-label={t("zdx.label.api.name")}
@@ -87,14 +97,14 @@ export default function RequestEditor({
           aria-label={t("zdx.label.api.collection")}
           value={draft.collectionId ?? undefined}
           placeholder={t("zdx.label.api.collection")}
-          style={{ flex: "0 1 31%", minWidth: 92 }}
+          style={{ flex: "0 1 26%", maxWidth: 220, minWidth: 92 }}
           options={collections.map((item) => ({ value: item.id, label: item.name }))}
           onChange={(collectionId) => onDraft({ ...draft, collectionId, folderId: null })}
         />
         <Select
           aria-label={t("zdx.label.api.folder")}
           value={draft.folderId ?? 0}
-          style={{ flex: "0 1 26%", minWidth: 88 }}
+          style={{ flex: "0 1 23%", maxWidth: 200, minWidth: 88 }}
           options={[
             { value: 0, label: t("zdx.label.api.folderRoot") },
             ...(collection?.folders ?? []).map((folder) => ({ value: folder.id, label: folderPath(collection?.folders ?? [], folder.id) })),
@@ -213,13 +223,18 @@ function HttpForm({
 
   return (
     <>
+      {showBase && (
+        <Typography.Text type="secondary" ellipsis={{ tooltip: baseUrl }} className="shrink-0">
+          {t("zdx.text.api.baseAddress", { url: baseUrl })}
+        </Typography.Text>
+      )}
       <Flex gap={8} align="center" className="shrink-0">
         <div className="min-w-0 flex-1">
           <Space.Compact block>
             <Select
               aria-label={t("zdx.label.api.method")}
               value={customMethod ? "__custom" : request.method}
-              style={{ width: 118 }}
+              style={{ width: 104, flexShrink: 0 }}
               options={[
                 ...HTTP_METHODS.map((method) => ({ value: method, label: <span style={{ color: methodColor(method) }}>{method}</span> })),
                 { value: "__custom", label: t("zdx.label.api.customMethod") },
@@ -231,18 +246,18 @@ function HttpForm({
                 aria-label={t("zdx.label.api.customMethod")}
                 placeholder={t("zdx.placeholder.api.method")}
                 value={request.method}
-                style={{ width: 112 }}
+                style={{ width: 84, flexShrink: 0 }}
                 onChange={(event) => onChange({ ...request, method: event.target.value })}
               />
-            )}
-            {showBase && (
-              <Input aria-label={t("zdx.label.api.baseUrl")} value={baseUrl} disabled style={{ width: 220 }} />
             )}
             <Input
               aria-label={t("zdx.label.api.url")}
               placeholder={showBase ? t("zdx.placeholder.api.path") : t("zdx.placeholder.api.url")}
               value={request.url}
-              onPressEnter={onSend}
+              style={{ minWidth: 0, flex: 1 }}
+              onPressEnter={(event) => {
+                if (!event.nativeEvent.isComposing && !event.repeat) onSend();
+              }}
               onChange={(event) => {
                 const url = event.target.value;
                 onChange({ ...request, url, path: syncPathFields(url, request.path) });
@@ -253,12 +268,11 @@ function HttpForm({
         <Tooltip title={t("zdx.label.api.importCurl")}>
           <Button aria-label={t("zdx.label.api.importCurl")} icon={<ImportOutlined />} onClick={() => { setCurlError(""); setCurlOpen(true); }} />
         </Tooltip>
-        <Tooltip title={t("zdx.label.api.send")}>
-          <Button type="primary" aria-label={t("zdx.label.api.send")} icon={<SendOutlined />} loading={sending} onClick={onSend} />
-        </Tooltip>
-        {sending && (
-          <Tooltip title={t("zdx.label.api.cancel")}>
-            <Button aria-label={t("zdx.label.api.cancel")} icon={<StopOutlined />} onClick={onCancel} />
+        {sending ? (
+          <Button danger icon={<StopOutlined />} onClick={onCancel}>{t("zdx.label.api.cancel")}</Button>
+        ) : (
+          <Tooltip title={t("zdx.label.api.sendShortcut", { shortcut: formatShortcut(SEND_REQUEST_SHORTCUT, isApplePlatform()) })}>
+            <Button type="primary" icon={<SendOutlined />} onClick={onSend}>{t("zdx.label.api.send")}</Button>
           </Tooltip>
         )}
       </Flex>
@@ -285,21 +299,21 @@ function HttpForm({
         size="small"
         defaultActiveKey="headers"
         styles={{ body: { height: "100%" }, content: { height: "100%", overflow: "auto" } }}
-        tabBarStyle={{ position: "sticky", top: 0, zIndex: 1, background: tabBarBackground, marginBottom: 8 }}
+        {...requestTabProps(tabBarBackground)}
         items={[
           {
             key: "headers",
-            label: t("zdx.label.api.tabHeader"),
+            label: <RequestTab label={t("zdx.label.api.tabHeader")} count={enabledFieldCount(request.headers)} />,
             children: <ParamTable title={t("zdx.label.api.commonHeader")} rows={request.headers} onChange={(headers) => onChange({ ...request, headers })} />,
           },
           {
             key: "query",
-            label: t("zdx.label.api.tabQuery"),
+            label: <RequestTab label={t("zdx.label.api.tabQuery")} count={enabledFieldCount(request.query)} />,
             children: <ParamTable title={t("zdx.label.api.tabQuery")} rows={request.query} onChange={(query) => onChange({ ...request, query })} />,
           },
           {
             key: "path",
-            label: t("zdx.label.api.tabPath"),
+            label: <RequestTab label={t("zdx.label.api.tabPath")} count={enabledFieldCount(syncPathFields(request.url, request.path))} />,
             children: (
               <ParamTable
                 title={t("zdx.label.api.tabPath")}
@@ -321,7 +335,7 @@ function HttpForm({
           },
           {
             key: "body",
-            label: <BodyTab count={bodyCount(request.body)} />,
+            label: <RequestTab label={t("zdx.label.api.tabBody")} count={bodyCount(request.body)} />,
             children: <BodyEditor body={request.body} onPickFile={onPickFile} onChange={(body) => onChange({ ...request, body })} />,
           },
           {
@@ -331,7 +345,7 @@ function HttpForm({
           },
           {
             key: "cookie",
-            label: t("zdx.label.api.cookies"),
+            label: <RequestTab label={t("zdx.label.api.cookies")} count={enabledFieldCount(request.cookies)} />,
             children: <ParamTable title={t("zdx.label.api.cookies")} rows={request.cookies} onChange={(cookies) => onChange({ ...request, cookies })} />,
           },
           {
@@ -446,7 +460,8 @@ function GrpcForm({
       {blocked && <Alert className="shrink-0" type="warning" showIcon message={t("zdx.text.api.grpcBlocked")} />}
       <div className="min-h-0 flex-1 overflow-auto">
       <Tabs
-        tabBarStyle={{ position: "sticky", top: 0, zIndex: 1, background: tabBarBackground }}
+        size="small"
+        {...requestTabProps(tabBarBackground)}
         items={[
           {
             key: "json",
@@ -455,7 +470,7 @@ function GrpcForm({
           },
           {
             key: "metadata",
-            label: t("zdx.label.api.metadata"),
+            label: <RequestTab label={t("zdx.label.api.metadata")} count={enabledFieldCount(request.metadata)} />,
             children: <FieldList rows={request.metadata} nameLabel={t("zdx.label.api.name")} valueLabel={t("zdx.label.api.value")} onChange={(metadata) => onChange({ ...request, metadata })} />,
           },
           {
@@ -483,13 +498,27 @@ function GrpcForm({
   );
 }
 
-function BodyTab({ count }: { count: number }) {
-  const { t } = useTranslation();
+function requestTabProps(background: string) {
+  return {
+    tabBarGutter: 16,
+    tabBarStyle: {
+      position: "sticky" as const, top: 0, zIndex: 1, background,
+      paddingInline: 12, marginBottom: 12, borderRadius: "6px 6px 0 0",
+    },
+  };
+}
+
+function RequestTab({ label, count }: { label: string; count: number }) {
   const { token } = antdTheme.useToken();
+  const { i18n } = useTranslation();
   return (
-    <span>
-      {t("zdx.label.api.tabBody")}
-      {count > 0 ? <span style={{ color: token.colorSuccess }}>{` (${count})`}</span> : null}
+    <span className="inline-flex items-center gap-1">
+      {label}
+      {count > 0 && (
+        <span className="rounded px-1 text-xs" style={{ color: token.colorPrimaryText, background: token.colorPrimaryBg }}>
+          {count.toLocaleString(i18n.language)}
+        </span>
+      )}
     </span>
   );
 }
@@ -656,6 +685,8 @@ function AuthEditor({
   return (
     <div className="flex max-w-xl flex-col gap-3">
       <Segmented
+        className="max-w-full self-start"
+        aria-label={t("zdx.label.api.auth")}
         value={auth.kind}
         options={[
           { value: "none", label: t("zdx.label.api.authNone") },
@@ -670,6 +701,7 @@ function AuthEditor({
           else onAuth({ kind: "none" });
         }}
       />
+      {auth.kind === "none" && <Typography.Text type="secondary">{t("zdx.text.api.noAuthHint")}</Typography.Text>}
       {auth.kind === "basic" && (
         <Input aria-label={t("zdx.label.api.username")} placeholder={t("zdx.label.api.username")} value={auth.username} onChange={(event) => onAuth({ ...auth, username: event.target.value })} />
       )}
@@ -763,16 +795,16 @@ function SocketForm({
           size="small"
           defaultActiveKey="headers"
           styles={{ body: { height: "100%" }, content: { height: "100%", overflow: "auto" } }}
-          tabBarStyle={{ position: "sticky", top: 0, zIndex: 1, background: tabBarBackground, marginBottom: 8 }}
+          {...requestTabProps(tabBarBackground)}
           items={[
             {
               key: "headers",
-              label: t("zdx.label.api.tabHeader"),
+              label: <RequestTab label={t("zdx.label.api.tabHeader")} count={enabledFieldCount(request.headers)} />,
               children: <ParamTable title={t("zdx.label.api.commonHeader")} rows={request.headers} onChange={(headers) => onChange({ ...request, headers })} />,
             },
             {
               key: "query",
-              label: t("zdx.label.api.tabQuery"),
+              label: <RequestTab label={t("zdx.label.api.tabQuery")} count={enabledFieldCount(request.query)} />,
               children: <ParamTable title={t("zdx.label.api.tabQuery")} rows={request.query} onChange={(query) => onChange({ ...request, query })} />,
             },
             {
@@ -782,7 +814,7 @@ function SocketForm({
             },
             {
               key: "cookie",
-              label: t("zdx.label.api.cookies"),
+              label: <RequestTab label={t("zdx.label.api.cookies")} count={enabledFieldCount(request.cookies)} />,
               children: <ParamTable title={t("zdx.label.api.cookies")} rows={request.cookies} onChange={(cookies) => onChange({ ...request, cookies })} />,
             },
             {

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ClearOutlined, CopyOutlined, DownloadOutlined, GlobalOutlined, SearchOutlined } from "@ant-design/icons";
+import { ClearOutlined, CopyOutlined, DownloadOutlined, GlobalOutlined, SaveOutlined, SearchOutlined } from "@ant-design/icons";
 
 import JsonEditor from "@plugins/api/ui/components/JsonEditor";
 import { methodColor } from "@plugins/api/ui/method";
@@ -99,6 +99,12 @@ export default function ResponsePane({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  const emptyText = !hasResult
+    ? t("zdx.text.api.emptyResponse")
+    : result && !sending && !view.error && !result.truncated
+      ? t("zdx.text.api.emptyBody")
+      : "";
+
   const tabs: { key: ResponseTab; label: string; dot?: string }[] = [
     { key: "live", label: t("zdx.label.api.liveResponse") },
     { key: "headers", label: `${t("zdx.label.api.responseHeaders")} (${headers.length})` },
@@ -111,30 +117,25 @@ export default function ResponsePane({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-2">
-        <div role="tablist" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 pt-1">
-          {tabs.map((item) => {
-            const selected = tab === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                className="cursor-pointer whitespace-nowrap bg-transparent px-1 pb-1"
-                style={{
-                  border: "none",
-                  borderBottom: `2px solid ${selected ? token.colorPrimary : "transparent"}`,
-                  color: selected ? token.colorPrimary : token.colorText,
-                }}
-                onClick={() => setTab(item.key)}
-              >
-                {item.label}
-                {item.dot && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full" style={{ background: item.dot }} />}
-              </button>
-            );
-          })}
-          <span className="min-w-2 flex-1" />
-          <StatusCluster
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <Tabs
+            size="small"
+            className="min-w-0"
+            style={{ flex: "1 1 440px" }}
+            tabBarStyle={{ marginBottom: 0, paddingInline: 4 }}
+            tabBarGutter={16}
+            styles={{ body: { display: "none" } }}
+            activeKey={tab}
+            onChange={(key) => {
+              const selected = tabs.find(item => item.key === key);
+              if (selected) setTab(selected.key);
+            }}
+            items={tabs.map(item => ({
+              key: item.key,
+              label: <span>{item.label}{item.dot && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full" style={{ background: item.dot }} />}</span>,
+            }))}
+          />
+          {hasResult && <StatusCluster
             protocol={result?.protocol}
             status={status}
             reason={result?.reason || result?.grpcMessage || ""}
@@ -146,9 +147,9 @@ export default function ResponsePane({
             sending={sending}
             liveStatus={view.liveStatus}
             onSaveBody={onSaveBody}
-          />
+          />}
         </div>
-        <div className="flex min-h-0 flex-1 flex-col" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
+        <div className="flex min-h-0 flex-1 flex-col">
           {view.error && tab !== "console" && <Alert className="mt-2 shrink-0" type="error" showIcon message={view.error} />}
           {result?.truncated && <Alert className="mt-2 shrink-0" type="warning" showIcon message={t("zdx.text.api.truncated")} />}
           {tab === "live" && stream && <StreamConsole messages={view.messages} sending={sending} />}
@@ -167,7 +168,7 @@ export default function ResponsePane({
               binary={kind === "binary"}
               charsetDisabled={kind === "binary" || grpc}
               keptOnDisk={keptOnDisk}
-              hasResult={hasResult}
+              emptyText={emptyText}
               canSaveExample={Boolean(onSaveExample && raw)}
               onMode={setMode}
               onFormat={(next) => setFormat(next)}
@@ -308,7 +309,7 @@ function StatusCluster({
   const { token } = antdTheme.useToken();
   const sized = typeof size === "number" ? formatSize(size) : null;
   return (
-    <Flex align="center" gap={8} className="shrink-0">
+    <Flex align="center" gap={6} wrap className="min-w-0 py-1">
       {status != null && <Tag color={statusTone(status, protocol)} title={reason || undefined}>{status}</Tag>}
       {status == null && liveStatus && <Typography.Text type="secondary">{liveStatus}</Typography.Text>}
       {typeof timeMs === "number" && (
@@ -358,7 +359,7 @@ function LiveBody({
   binary,
   charsetDisabled,
   keptOnDisk,
-  hasResult,
+  emptyText,
   canSaveExample,
   onMode,
   onFormat,
@@ -380,7 +381,7 @@ function LiveBody({
   binary: boolean;
   charsetDisabled: boolean;
   keptOnDisk: boolean;
-  hasResult: boolean;
+  emptyText: string;
   canSaveExample: boolean;
   onMode: (mode: BodyMode) => void;
   onFormat: (format: ResponseFormat) => void;
@@ -390,7 +391,14 @@ function LiveBody({
   onSaveExample?: () => void;
 }) {
   const { t } = useTranslation();
-  const { token } = antdTheme.useToken();
+  if (!raw && !binary) {
+    const message = keptOnDisk ? t("zdx.text.api.historyBodyKept") : emptyText;
+    return message ? (
+      <div className="flex flex-1 items-center justify-center px-3 text-center">
+        <Typography.Text type="secondary">{message}</Typography.Text>
+      </div>
+    ) : null;
+  }
   const matches = countMatches(shown, query);
   const searching = searchOpen && query.trim().length > 0 && shown.length <= 120000;
   return (
@@ -437,7 +445,11 @@ function LiveBody({
           <Input
             size="small"
             allowClear
+            autoFocus
             aria-label={t("zdx.label.api.find")}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.nativeEvent.isComposing) onSearchOpen(false);
+            }}
             value={query}
             style={{ width: 160 }}
             onChange={(event) => onQuery(event.target.value)}
@@ -446,9 +458,9 @@ function LiveBody({
         {searchOpen && query.trim() && <Typography.Text type="secondary">{t("zdx.text.api.matchCount", { count: matches })}</Typography.Text>}
         <span className="flex-1" />
         {canSaveExample && (
-          <Button size="small" type="text" style={{ color: token.colorWarning }} onClick={onSaveExample}>
-            {t("zdx.label.api.saveAsExample")}
-          </Button>
+          <Tooltip title={t("zdx.label.api.saveAsExample")}>
+            <Button size="small" type="text" aria-label={t("zdx.label.api.saveAsExample")} icon={<SaveOutlined />} onClick={onSaveExample} />
+          </Tooltip>
         )}
       </Flex>
       <div className="relative min-h-0 flex-1">
@@ -461,8 +473,6 @@ function LiveBody({
           query={query}
           searching={searching}
           binary={binary}
-          keptOnDisk={keptOnDisk}
-          hasResult={hasResult}
         />
         </div>
       </div>
@@ -478,8 +488,6 @@ function BodyView({
   query,
   searching,
   binary,
-  keptOnDisk,
-  hasResult,
 }: {
   raw: string;
   shown: string;
@@ -488,16 +496,9 @@ function BodyView({
   query: string;
   searching: boolean;
   binary: boolean;
-  keptOnDisk: boolean;
-  hasResult: boolean;
 }) {
   const { t } = useTranslation();
   if (binary) return <Typography.Text type="secondary">{t("zdx.text.api.binaryBody")}</Typography.Text>;
-  if (!raw) {
-    if (keptOnDisk) return <div className="flex h-full items-center justify-center"><Typography.Text type="secondary">{t("zdx.text.api.historyBodyKept")}</Typography.Text></div>;
-    if (!hasResult) return <div className="flex h-full items-center justify-center"><Typography.Text type="secondary">{t("zdx.text.api.emptyResponse")}</Typography.Text></div>;
-    return null;
-  }
   if (mode === "preview" && kind === "html") {
     return <iframe className="h-full w-full" title={t("zdx.label.api.preview")} sandbox="" srcDoc={raw} />;
   }

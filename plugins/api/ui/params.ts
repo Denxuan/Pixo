@@ -42,6 +42,10 @@ export function removePathToken(url: string, name: string): string {
   return `${parts.prefix}${path}${parts.suffix}`;
 }
 
+export function enabledFieldCount(fields: Field[]): number {
+  return fields.filter(field => field.enabled && field.name.trim()).length;
+}
+
 export function bodyCount(body: Body): number {
   if (body.kind === "json" || body.kind === "text") return body.text.trim() ? 1 : 0;
   if (body.kind === "form") return body.fields.filter((field) => field.name || field.value).length;

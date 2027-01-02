@@ -75,7 +75,15 @@ export default function ApiPage() {
   const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, updateNotice] = useState<{ text: string } | null>(null);
+  function setNotice(text: string) {
+    updateNotice(text ? { text } : null);
+  }
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => updateNotice(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const location = useLocation();
   const navigate = useNavigate();
   const launched = useRef("");
@@ -661,13 +669,13 @@ export default function ApiPage() {
       }
     >
       {error && <Alert type="error" showIcon message={error} />}
-      {notice && <Alert type="success" showIcon message={notice} />}
+      {notice && <Alert type="success" showIcon message={notice.text} />}
       {!status.keychain && <Alert type="warning" showIcon message={t("zdx.text.api.keychain")} />}
       <Splitter className="min-h-0 min-w-0 flex-1" onResizeEnd={sizes => {
         if (!Number.isFinite(sizes[0])) return;
         try { localStorage.setItem("pixo-api-sidebar", String(sizes[0])); } catch { /* Session only. */ }
       }}>
-        <Splitter.Panel min={196} max="45%" defaultSize={initialWidth} collapsible>
+        <Splitter.Panel min={196} max="45%" defaultSize={initialWidth} collapsible={{ start: true, end: true, showCollapsibleIcon: true }}>
         <CollectionPane
           collections={collections}
           activeId={draft?.id ?? null}
@@ -855,7 +863,8 @@ export default function ApiPage() {
             />
           )}
         {draft && activeTab ? (
-        <Splitter orientation={horizontal ? "horizontal" : "vertical"} className="min-h-0 min-w-0 flex-1"
+        // Ant Design caches the measured axis until the container changes size.
+        <Splitter key={direction} orientation={horizontal ? "horizontal" : "vertical"} className="min-h-0 min-w-0 flex-1"
           onResize={([request,response]) => {
             if (maxResponse || !request || !response) return;
             const value = 100 * request / (request + response);
@@ -868,6 +877,7 @@ export default function ApiPage() {
             try { localStorage.setItem("pixo-api-" + direction, String(value)); } catch { /* Session only */ }
           }}>
           <Splitter.Panel size={maxResponse ? 0 : (horizontal ? Math.max(42000 / editorWidth, Math.min(100 - 32000 / editorWidth, share)) : share) + "%"}
+            style={horizontal ? { paddingInlineEnd: 8, boxSizing: "border-box" } : { paddingBottom: 8, boxSizing: "border-box" }}
             resizable={!maxResponse} min={maxResponse ? 0 : horizontal ? 420 : 180}>
               <RequestEditor
                 key={activeTab}
@@ -914,7 +924,7 @@ export default function ApiPage() {
                 }))}
               />
           </Splitter.Panel>
-          <Splitter.Panel min={horizontal ? 320 : 120}>
+          <Splitter.Panel min={horizontal ? 320 : 120} style={{ paddingTop: horizontal || maxResponse ? 0 : 8, boxSizing: "border-box" }}>
             <ResponsePane
               key={activeTab ?? "empty"}
               view={view}

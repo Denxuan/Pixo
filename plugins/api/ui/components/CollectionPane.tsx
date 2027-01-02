@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import type { MenuProps } from "antd";
 import { methodColor, requestMark } from "@plugins/api/ui/method";
 import { siblingFolderIds, siblingRequestIds } from "@plugins/api/ui/model";
 import type { Collection, FolderNode, RequestNode, RequestProtocol } from "@plugins/api/ui/types";
@@ -59,7 +61,7 @@ export default function CollectionPane({
   return (
     <div className="flex h-full min-w-0 flex-col gap-3 overflow-hidden p-3" style={{ boxSizing:"border-box",background:token.colorFillQuaternary,borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}>
       <Flex gap={8}>
-        <Input allowClear aria-label={t("zdx.label.api.filter")} placeholder={t("zdx.placeholder.api.filter")} value={filter} onChange={(event) => onFilter(event.target.value)} />
+        <Input className="min-w-0 flex-1" allowClear aria-label={t("zdx.label.api.filter")} placeholder={t("zdx.placeholder.api.filter")} value={filter} onChange={(event) => onFilter(event.target.value)} />
         <Dropdown
           trigger={["click"]}
           menu={{
@@ -75,10 +77,10 @@ export default function CollectionPane({
             ],
           }}
         >
-          <Button aria-label={t("zdx.label.api.new")} icon={<PlusOutlined />} />
+          <Button className="shrink-0" aria-label={t("zdx.label.api.new")} icon={<PlusOutlined />} />
         </Dropdown>
         <Tooltip title={t("zdx.label.api.import")}>
-          <Button aria-label={t("zdx.label.api.import")} icon={<ImportOutlined />} onClick={onImport} />
+          <Button className="shrink-0" aria-label={t("zdx.label.api.import")} icon={<ImportOutlined />} onClick={onImport} />
         </Tooltip>
       </Flex>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
@@ -170,36 +172,64 @@ function CollectionBlock({
   ];
   return (
     <div className="flex flex-col gap-1">
+      <RequestGroup name={collection.name} items={items} needle={needle} root>
+        <FolderBranch
+          collection={collection}
+          parentId={null}
+          depth={0}
+          needle={needle}
+          activeId={activeId}
+          liveMethods={liveMethods}
+          tokenColor={token.colorFillQuaternary}
+          onOpenRequest={onOpenRequest}
+          onNewFolder={onNewFolder}
+          onNewRequest={onNewRequest}
+          onRenameFolder={onRenameFolder}
+          onDeleteFolder={onDeleteFolder}
+          onRenameRequest={onRenameRequest}
+          onDuplicateRequest={onDuplicateRequest}
+          onCopyCurl={onCopyCurl}
+          onDeleteRequest={onDeleteRequest}
+          onMoveFolder={onMoveFolder}
+          onMoveRequest={onMoveRequest}
+        />
+      </RequestGroup>
+    </div>
+  );
+}
+
+function RequestGroup({ name, items, needle, root, children }: {
+  name: string;
+  items: MenuProps["items"];
+  needle: string;
+  root?: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [collapsed, setCollapsed] = useState(false);
+  const expanded = !collapsed || Boolean(needle);
+  return (
+    <>
       <Dropdown menu={{ items }} trigger={["contextMenu"]}>
         <Flex align="center" gap={4} className="group" onContextMenu={(event) => event.preventDefault()}>
-          <FolderOutlined />
-          <Typography.Text strong className="min-w-0 flex-1" ellipsis>{collection.name}</Typography.Text>
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left text-inherit"
+            aria-expanded={expanded}
+            aria-disabled={Boolean(needle)}
+            onClick={() => { if (!needle) setCollapsed(!collapsed); }}
+          >
+            <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+            {expanded ? <FolderOpenOutlined /> : <FolderOutlined />}
+            <Typography.Text strong={root} className="min-w-0 flex-1" ellipsis>{name}</Typography.Text>
+          </button>
           <Dropdown menu={{ items }} trigger={["click"]}>
             <Button aria-label={t("zdx.label.api.more")} className="shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" type="text" size="small" icon={<EllipsisOutlined />} />
           </Dropdown>
         </Flex>
       </Dropdown>
-      <FolderBranch
-        collection={collection}
-        parentId={null}
-        depth={0}
-        needle={needle}
-        activeId={activeId}
-        liveMethods={liveMethods}
-        tokenColor={token.colorFillQuaternary}
-        onOpenRequest={onOpenRequest}
-        onNewFolder={onNewFolder}
-        onNewRequest={onNewRequest}
-        onRenameFolder={onRenameFolder}
-        onDeleteFolder={onDeleteFolder}
-        onRenameRequest={onRenameRequest}
-        onDuplicateRequest={onDuplicateRequest}
-        onCopyCurl={onCopyCurl}
-        onDeleteRequest={onDeleteRequest}
-        onMoveFolder={onMoveFolder}
-        onMoveRequest={onMoveRequest}
-      />
-    </div>
+      <div hidden={!expanded}>{children}</div>
+    </>
   );
 }
 
@@ -259,36 +289,29 @@ function FolderBranch({
           { key: "delete", danger: true, label: t("zdx.label.api.delete"), onClick: () => onDeleteFolder(folder.id) },
         ];
         return (
-        <div key={folder.id} style={{ paddingLeft: 8 + depth * 12 }}>
-          <Dropdown menu={{ items }} trigger={["contextMenu"]}>
-            <Flex align="center" gap={4} className="group" onContextMenu={(event) => event.preventDefault()}>
-              <FolderOpenOutlined />
-              <Typography.Text className="min-w-0 flex-1" ellipsis>{folder.name}</Typography.Text>
-              <Dropdown menu={{ items }} trigger={["click"]}>
-                <Button aria-label={t("zdx.label.api.more")} className="shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" type="text" size="small" icon={<EllipsisOutlined />} />
-              </Dropdown>
-            </Flex>
-          </Dropdown>
-          <FolderBranch
-            collection={collection}
-            parentId={folder.id}
-            depth={depth + 1}
-            needle={needle}
-            activeId={activeId}
-            liveMethods={liveMethods}
-            tokenColor={tokenColor}
-            onOpenRequest={onOpenRequest}
-            onNewFolder={onNewFolder}
-            onNewRequest={onNewRequest}
-            onRenameFolder={onRenameFolder}
-            onDeleteFolder={onDeleteFolder}
-            onRenameRequest={onRenameRequest}
-            onDuplicateRequest={onDuplicateRequest}
-            onCopyCurl={onCopyCurl}
-            onDeleteRequest={onDeleteRequest}
-            onMoveFolder={onMoveFolder}
-            onMoveRequest={onMoveRequest}
-          />
+        <div key={folder.id} style={{ paddingLeft: depth < 4 ? 10 : 0 }}>
+          <RequestGroup name={folder.name} items={items} needle={needle}>
+            <FolderBranch
+              collection={collection}
+              parentId={folder.id}
+              depth={depth + 1}
+              needle={needle}
+              activeId={activeId}
+              liveMethods={liveMethods}
+              tokenColor={tokenColor}
+              onOpenRequest={onOpenRequest}
+              onNewFolder={onNewFolder}
+              onNewRequest={onNewRequest}
+              onRenameFolder={onRenameFolder}
+              onDeleteFolder={onDeleteFolder}
+              onRenameRequest={onRenameRequest}
+              onDuplicateRequest={onDuplicateRequest}
+              onCopyCurl={onCopyCurl}
+              onDeleteRequest={onDeleteRequest}
+              onMoveFolder={onMoveFolder}
+              onMoveRequest={onMoveRequest}
+            />
+          </RequestGroup>
         </div>
         );
       })}
@@ -303,7 +326,7 @@ function FolderBranch({
         ];
         return (
         <Dropdown key={request.id} menu={{ items }} trigger={["contextMenu"]}>
-          <Flex align="center" gap={4} className="group rounded-md" style={{ marginLeft: 8 + depth * 12, background: request.id === activeId ? tokenColor : undefined }} onContextMenu={(event) => event.preventDefault()}>
+          <Flex align="center" gap={4} className="group rounded-md" style={{ marginLeft: 10, background: request.id === activeId ? tokenColor : undefined }} onContextMenu={(event) => event.preventDefault()}>
             <Button type="text" size="small" block className="min-w-0 flex-1" style={{ justifyContent: "flex-start" }} onClick={() => onOpenRequest(request.id)}>
               <span className="flex w-full min-w-0 items-center gap-2">
                 <RequestMethod request={request} live={liveMethods[request.id]} />
@@ -317,7 +340,7 @@ function FolderBranch({
         </Dropdown>
         );
       })}
-      <CreateMenu collectionId={collection.id} folderId={parentId} depth={depth} onNewFolder={onNewFolder} onNewRequest={onNewRequest} />
+      <CreateMenu collectionId={collection.id} folderId={parentId} onNewFolder={onNewFolder} onNewRequest={onNewRequest} />
     </>
   );
 }
@@ -335,13 +358,11 @@ export function protocolItems(t: (key: string) => string, onCreate: (protocol: R
 function CreateMenu({
   collectionId,
   folderId,
-  depth,
   onNewFolder,
   onNewRequest,
 }: {
   collectionId: number;
   folderId: number | null;
-  depth: number;
   onNewFolder: (collectionId: number, parentId: number | null) => void;
   onNewRequest: (collectionId: number, folderId: number | null, protocol: RequestProtocol) => void;
 }) {
@@ -401,7 +422,7 @@ function CreateMenu({
         </div>
       }
     >
-      <div style={{ marginLeft: 8 + depth * 12 }}>
+      <div style={{ marginLeft: 10 }}>
         <Button block type="dashed" icon={<PlusOutlined />}>{t("zdx.label.api.new")}</Button>
       </div>
     </Popover>
