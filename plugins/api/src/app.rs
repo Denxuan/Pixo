@@ -913,12 +913,18 @@ mod tests {
     use std::time::Duration;
 
     fn scratch_app() -> (PathBuf, App) {
-        let path = std::env::temp_dir().join(format!(
-            "pixo-api-app-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&path);
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let path = loop {
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("pixo-api-app-{}-{id}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => break path,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("cannot create test directory {path:?}: {error}"),
+            }
+        };
         let app = App::open(path.clone(), Box::new(MemoryStore::new())).unwrap();
         (path, app)
     }
