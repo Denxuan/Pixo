@@ -1,6 +1,6 @@
 import { clipboardStatus } from "@/api/clipboard";
 import { screenshotStatus } from "@/api/screenshot";
-import { getAutostart, logPath, logTail, revealLog, setAutostart, setBackground, setTrayIcon } from "@/api/system";
+import { getAutostart, logPath, logTail, revealLog, setAutostart, setPaletteShortcut, setBackground, setTrayIcon } from "@/api/system";
 import { usePluginSurfaces } from "@/hooks/usePluginSurfaces";
 import type { ClipboardStatus } from "@/types/clipboard";
 import type { ShotStatus } from "@/types/screenshot";
@@ -10,7 +10,6 @@ import { TRAY_ICONS, TrayMarkGlyph, type TrayIconId } from "@/components/icons/T
 import Page from "@/components/Page";
 import { SettingGroup, SettingRow } from "@/components/SettingGroup";
 import DataSettingsPage from "@/pages/DataSettings";
-import { plugins } from "@/plugins/registry";
 import { useSettingsStore, useTrayIcon, type Language, type ThemeMode } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { isDesktop } from "@/utils/desktop";
@@ -260,6 +259,8 @@ function TrayIconPicker() {
 
 export default function SystemSettingsPage() {
   const { t } = useTranslation();
+  const paletteShortcut = useSettingsStore(state => state.paletteShortcut);
+  const [shortcutError, setShortcutError] = useState("");
   const background = useSettingsStore((state) => state.background);
   const saveBackground = useSettingsStore((state) => state.setBackground);
   const [autostart, setAutostartState] = useState(false);
@@ -272,7 +273,6 @@ export default function SystemSettingsPage() {
   const toolPath: Record<string, string> = {
     "/settings/clipboard": "/clipboard",
     "/settings/screenshot": "/screenshot",
-    ...Object.fromEntries(plugins.map((plugin) => [`/settings/${plugin.id}`, plugin.route])),
   };
   const named = location.pathname.match(/^\/settings\/([a-z0-9-]+)$/);
   const pluginRedirect = named && !["data", "clipboard", "screenshot", "plugins"].includes(named[1]) ? `/${named[1]}` : undefined;
@@ -282,7 +282,7 @@ export default function SystemSettingsPage() {
     t(key).toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
   const visibleGroups = {
     appearance: matches("zdx.label.system.appearance", "zdx.label.theme.title", "zdx.label.language.title"),
-    startup: matches("zdx.label.system.startup", "zdx.label.system.autostart", "zdx.label.system.background", "zdx.label.system.trayIcon"),
+    startup: matches("zdx.label.system.startup", "zdx.label.system.autostart", "zdx.label.system.background", "zdx.label.system.paletteShortcut", "zdx.label.system.trayIcon"),
     session: matches("zdx.label.system.session", "zdx.label.system.clipboardFeature", "zdx.label.system.screenshotFeature"),
     about: matches("zdx.label.system.about", "zdx.label.system.version", "zdx.label.system.checkUpdate"),
     diagnostics: matches("zdx.label.system.diagnostics"),
@@ -305,6 +305,19 @@ export default function SystemSettingsPage() {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [desktop]);
+
+  async function changeShortcut(enabled: boolean) {
+    setBusy(true);
+    setShortcutError("");
+    try {
+      await setPaletteShortcut(enabled);
+      useSettingsStore.getState().setPaletteShortcut(enabled);
+    } catch (error) {
+      setShortcutError(error === "wayland" ? "zdx.text.system.paletteWayland" : "zdx.text.system.paletteFailed");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function update(kind: "autostart" | "background", enabled: boolean) {
     setBusy(true);
@@ -346,6 +359,10 @@ export default function SystemSettingsPage() {
             <SettingRow label={t("zdx.label.system.background")} description={t("zdx.text.system.background")}>
               <Switch aria-label={t("zdx.label.system.background")} checked={background} disabled={!desktop || busy} onChange={(enabled) => void update("background", enabled)} />
             </SettingRow>
+            <SettingRow label={t("zdx.label.system.paletteShortcut")} description={t("zdx.text.system.paletteShortcut")}>
+              <Switch aria-label={t("zdx.label.system.paletteShortcut")} checked={paletteShortcut} disabled={!desktop || busy} onChange={changeShortcut} />
+            </SettingRow>
+            {shortcutError && <Alert type="warning" showIcon message={t(shortcutError)} />}
             <TrayIconPicker />
           </SettingGroup>
           </div>

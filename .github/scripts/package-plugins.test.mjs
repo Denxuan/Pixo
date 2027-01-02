@@ -2,69 +2,69 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { archiveName, buildCatalog, packageablePlugins, packPlugins, planPluginRelease, requiredArchiveNames, unpackagedPlugins } from "./package-plugins.mjs";
 
 const manifest = {
   manifestVersion: 1,
-  name: "ssh",
-  displayName: { "zh-CN": "SSH", en: "SSH" },
+  name: "widget",
+  displayName: { "zh-CN": "WIDGET", en: "WIDGET" },
   description: { "zh-CN": "终端", en: "Terminal" },
   version: "1.0.0",
   order: 10,
   engines: { pixo: "^1.0.0" },
   platforms: ["macos"],
-  main: { macos: "libpixo_ssh.dylib" },
+  main: { macos: "libpixo_widget.dylib" },
   browser: "ui.js",
   permissions: ["path:appdata"],
   process: [],
 };
 
 test("plugin archives are named by id, system, and architecture", () => {
-  assert.equal(archiveName("ssh", "macos", "arm64"), "ssh-macos-arm64.tar.gz");
-  assert.equal(archiveName("brew", "macos", "x64"), "brew-macos-x64.tar.gz");
-  assert.deepEqual(requiredArchiveNames({ name: "ssh", platforms: ["linux", "windows"] }), [
-    "ssh-linux-amd64.tar.gz",
-    "ssh-linux-arm64.tar.gz",
-    "ssh-windows-x64.tar.gz",
-    "ssh-windows-arm64.tar.gz",
+  assert.equal(archiveName("widget", "macos", "arm64"), "widget-macos-arm64.tar.gz");
+  assert.equal(archiveName("demo", "macos", "x64"), "demo-macos-x64.tar.gz");
+  assert.deepEqual(requiredArchiveNames({ name: "widget", platforms: ["linux", "windows"] }), [
+    "widget-linux-amd64.tar.gz",
+    "widget-linux-arm64.tar.gz",
+    "widget-windows-x64.tar.gz",
+    "widget-windows-arm64.tar.gz",
   ]);
-  assert.throws(() => archiveName("ssh", "linux", "x64"), /Unknown target/);
+  assert.throws(() => archiveName("widget", "linux", "x64"), /Unknown target/);
 });
 
 test("catalog points each architecture at its own release archive", () => {
   const root = mkdtempSync(join(tmpdir(), "pixo-plugin-catalog-"));
   try {
-    const plugin = join(root, "plugins", "ssh");
+    const plugin = join(root, "plugins", "widget");
     const archives = join(root, "archives");
     mkdirSync(plugin, { recursive: true });
-    mkdirSync(join(root, "plugins", "docker"), { recursive: true });
+    mkdirSync(join(root, "plugins", "sample"), { recursive: true });
     mkdirSync(archives);
     writeFileSync(join(plugin, "plugin.json"), JSON.stringify(manifest));
-    writeFileSync(join(plugin, "Cargo.toml"), "[package]\nname = \"pixo-ssh\"\n");
-    writeFileSync(join(root, "plugins", "docker", "plugin.json"), JSON.stringify({ ...manifest, name: "docker", order: 20 }));
+    writeFileSync(join(plugin, "Cargo.toml"), "[package]\nname = \"pixo-widget\"\n");
+    writeFileSync(join(root, "plugins", "sample", "plugin.json"), JSON.stringify({ ...manifest, name: "sample", order: 20 }));
     const arm = gzipSync("arm");
     const intel = gzipSync("intel");
-    writeFileSync(join(archives, "ssh-macos-arm64.tar.gz"), arm);
-    writeFileSync(join(archives, "ssh-macos-x64.tar.gz"), intel);
+    writeFileSync(join(archives, "widget-macos-arm64.tar.gz"), arm);
+    writeFileSync(join(archives, "widget-macos-x64.tar.gz"), intel);
     const catalog = buildCatalog({ root, repo: "Denxuan/Pixo", tag: "v1.2.3", archivesDir: archives });
-    assert.deepEqual(packageablePlugins(root), ["ssh"]);
-    assert.deepEqual(unpackagedPlugins(root), ["docker"]);
+    assert.deepEqual(packageablePlugins(root), ["widget"]);
+    assert.deepEqual(unpackagedPlugins(root), ["sample"]);
     assert.equal(catalog.manifestVersion, 1);
     assert.equal(catalog.plugins.length, 1);
     assert.equal(catalog.plugins[0].order, 10);
     assert.equal(catalog.plugins[0].downloads["macos-arm64"].sha256, createHash("sha256").update(arm).digest("hex"));
     assert.equal(
       catalog.plugins[0].downloads["macos-x64"].url,
-      "https://github.com/Denxuan/Pixo/releases/download/v1.2.3/ssh-macos-x64.tar.gz",
+      "https://github.com/Denxuan/Pixo/releases/download/v1.2.3/widget-macos-x64.tar.gz",
     );
-    writeFileSync(join(archives, "notes.tar.gz"), gzipSync("notes"));
-    assert.throws(() => buildCatalog({ root, repo: "Denxuan/Pixo", tag: "v1.2.3", archivesDir: archives }), /Unexpected plugin archive: notes.tar.gz/);
-    rmSync(join(archives, "notes.tar.gz"));
-    rmSync(join(archives, "ssh-macos-x64.tar.gz"));
-    assert.throws(() => buildCatalog({ root, repo: "Denxuan/Pixo", tag: "v1.2.3", archivesDir: archives }), /Missing plugin archive: ssh-macos-x64.tar.gz/);
+    writeFileSync(join(archives, "extra.tar.gz"), gzipSync("extra"));
+    assert.throws(() => buildCatalog({ root, repo: "Denxuan/Pixo", tag: "v1.2.3", archivesDir: archives }), /Unexpected plugin archive: extra.tar.gz/);
+    rmSync(join(archives, "extra.tar.gz"));
+    rmSync(join(archives, "widget-macos-x64.tar.gz"));
+    assert.throws(() => buildCatalog({ root, repo: "Denxuan/Pixo", tag: "v1.2.3", archivesDir: archives }), /Missing plugin archive: widget-macos-x64.tar.gz/);
     assert.throws(() => buildCatalog({ root, repo: "Denxuan/Pixo", tag: "1.2.3", archivesDir: archives }), /Invalid tag/);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -75,22 +75,26 @@ test("current plugin manifests make a publishable catalog", () => {
   const root = resolve(".");
   const archives = mkdtempSync(join(tmpdir(), "pixo-plugin-repo-"));
   try {
-    assert.deepEqual(packageablePlugins(root), ["api", "brew", "devtools", "docker", "notes", "sdk", "ssh"]);
+    const manifests = readdirSync(join(root, "plugins"), { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && readdirSync(join(root, "plugins", entry.name)).includes("plugin.json"))
+      .map(entry => {
+        const manifest = JSON.parse(readFileSync(join(root, "plugins", entry.name, "plugin.json"), "utf8"));
+        assert.equal(manifest.name, entry.name);
+        return manifest;
+      });
     assert.deepEqual(unpackagedPlugins(root), []);
-    for (const id of packageablePlugins(root)) {
-      const manifest = JSON.parse(readFileSync(join(root, "plugins", id, "plugin.json"), "utf8"));
+    assert.deepEqual(packageablePlugins(root), manifests.map(m => m.name).sort());
+    for (const manifest of manifests) {
       for (const name of requiredArchiveNames(manifest)) writeFileSync(join(archives, name), gzipSync(name));
     }
     const catalog = buildCatalog({ root, repo: "Denxuan/Pixo", tag: "v0.1.6", archivesDir: archives });
-    assert.deepEqual(catalog.plugins.map((plugin) => plugin.name), ["ssh", "docker", "brew", "api", "devtools", "notes", "sdk"]);
-    assert.equal(Object.keys(catalog.plugins[0].downloads).length, 6);
-    assert.equal(Object.keys(catalog.plugins[1].downloads).length, 6);
-    assert.deepEqual(Object.keys(catalog.plugins[2].downloads), ["macos-arm64", "macos-x64"]);
-    assert.equal(Object.keys(catalog.plugins[3].downloads).length, 6);
-    assert.equal(Object.keys(catalog.plugins[4].downloads).length, 6);
-    assert.equal(Object.keys(catalog.plugins[5].downloads).length, 6);
-    assert.equal(Object.keys(catalog.plugins[6].downloads).length, 6);
-    assert.match(catalog.plugins[0].downloads["linux-amd64"].url, /^https:\/\/github.com\/Denxuan\/Pixo\/releases\/download\/v0\.1\.6\/ssh-linux-amd64\.tar\.gz$/);
+    manifests.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+    assert.deepEqual(catalog.plugins.map(p => p.name), manifests.map(m => m.name));
+    for (const [i, plugin] of catalog.plugins.entries()) {
+      const expected = requiredArchiveNames(manifests[i]).map(name =>
+        `https://github.com/Denxuan/Pixo/releases/download/v0.1.6/${name}`);
+      assert.deepEqual(Object.values(plugin.downloads).map(file => file.url).sort(), expected.sort());
+    }
   } finally {
     rmSync(archives, { recursive: true, force: true });
   }
@@ -99,14 +103,14 @@ test("current plugin manifests make a publishable catalog", () => {
 test("catalog rejects a manifest the app would refuse", () => {
   const root = mkdtempSync(join(tmpdir(), "pixo-plugin-bad-"));
   try {
-    const plugin = join(root, "plugins", "ssh");
+    const plugin = join(root, "plugins", "widget");
     const archives = join(root, "archives");
     mkdirSync(plugin, { recursive: true });
     mkdirSync(archives);
     writeFileSync(join(plugin, "Cargo.toml"), "");
-    writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ ...manifest, permissions: ["ssh:use"] }));
-    writeFileSync(join(archives, "ssh-macos-arm64.tar.gz"), gzipSync("arm"));
-    writeFileSync(join(archives, "ssh-macos-x64.tar.gz"), gzipSync("intel"));
+    writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ ...manifest, permissions: ["widget:use"] }));
+    writeFileSync(join(archives, "widget-macos-arm64.tar.gz"), gzipSync("arm"));
+    writeFileSync(join(archives, "widget-macos-x64.tar.gz"), gzipSync("intel"));
     assert.throws(() => buildCatalog({ root, repo: "Denxuan/Pixo", tag: "v1.2.3", archivesDir: archives }), /unknown permission/);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -118,82 +122,82 @@ test("a single plugin release keeps the other plugin and rejects a same-version 
   try {
     const archives = join(root, "archives");
     mkdirSync(archives);
-    writeReleasePlugin(root, "ssh", "1.0.0", 10);
-    writeReleasePlugin(root, "docker", "1.0.0", 20);
-    writeGzip(archives, "ssh-macos-arm64.tar.gz", "ssh-arm-1");
-    writeGzip(archives, "ssh-macos-x64.tar.gz", "ssh-intel-1");
-    writeGzip(archives, "docker-macos-arm64.tar.gz", "docker-arm");
-    writeGzip(archives, "docker-macos-x64.tar.gz", "docker-intel");
+    writeReleasePlugin(root, "widget", "1.0.0", 10);
+    writeReleasePlugin(root, "sample", "1.0.0", 20);
+    writeGzip(archives, "widget-macos-arm64.tar.gz", "widget-arm-1");
+    writeGzip(archives, "widget-macos-x64.tar.gz", "widget-intel-1");
+    writeGzip(archives, "sample-macos-arm64.tar.gz", "sample-arm");
+    writeGzip(archives, "sample-macos-x64.tar.gz", "sample-intel");
     const previous = buildCatalog({ root, repo: "Denxuan/Pixo", tag: "plugins", archivesDir: archives });
     assert.match(previous.plugins[0].downloads["macos-arm64"].url, /\/download\/plugins\//);
-    rmSync(join(archives, "docker-macos-arm64.tar.gz"));
-    rmSync(join(archives, "docker-macos-x64.tar.gz"));
-    writeReleasePlugin(root, "ssh", "1.1.0", 10);
-    writeGzip(archives, "ssh-macos-arm64.tar.gz", "ssh-arm-2");
-    writeGzip(archives, "ssh-macos-x64.tar.gz", "ssh-intel-2");
+    rmSync(join(archives, "sample-macos-arm64.tar.gz"));
+    rmSync(join(archives, "sample-macos-x64.tar.gz"));
+    writeReleasePlugin(root, "widget", "1.1.0", 10);
+    writeGzip(archives, "widget-macos-arm64.tar.gz", "widget-arm-2");
+    writeGzip(archives, "widget-macos-x64.tar.gz", "widget-intel-2");
     const planned = planPluginRelease({
       root,
       repo: "Denxuan/Pixo",
       previous,
-      selected: "ssh",
+      selected: "widget",
       archivesDir: archives,
       assets: [],
     });
-    const docker = planned.catalog.plugins.find((plugin) => plugin.name === "docker");
-    assert.deepEqual(docker, previous.plugins.find((plugin) => plugin.name === "docker"));
-    assert.match(planned.catalog.plugins.find((plugin) => plugin.name === "ssh").downloads["macos-arm64"].url, /^https:\/\/github.com\/Denxuan\/Pixo\/releases\/download\/plugins\/ssh-macos-/);
-    assert.match(planned.catalog.plugins.find((plugin) => plugin.name === "ssh").downloads["macos-x64"].url, /^https:\/\/github.com\/Denxuan\/Pixo\/releases\/download\/plugins\/ssh-macos-/);
-    assert.deepEqual(planned.upload, ["ssh-macos-arm64.tar.gz", "ssh-macos-x64.tar.gz"]);
+    const sample = planned.catalog.plugins.find((plugin) => plugin.name === "sample");
+    assert.deepEqual(sample, previous.plugins.find((plugin) => plugin.name === "sample"));
+    assert.match(planned.catalog.plugins.find((plugin) => plugin.name === "widget").downloads["macos-arm64"].url, /^https:\/\/github.com\/Denxuan\/Pixo\/releases\/download\/plugins\/widget-macos-/);
+    assert.match(planned.catalog.plugins.find((plugin) => plugin.name === "widget").downloads["macos-x64"].url, /^https:\/\/github.com\/Denxuan\/Pixo\/releases\/download\/plugins\/widget-macos-/);
+    assert.deepEqual(planned.upload, ["widget-macos-arm64.tar.gz", "widget-macos-x64.tar.gz"]);
     assert.deepEqual(planned.delete, []);
 
     const again = planPluginRelease({
       root,
       repo: "Denxuan/Pixo",
       previous: planned.catalog,
-      selected: "ssh",
+      selected: "widget",
       archivesDir: archives,
       assets: [],
     });
     assert.deepEqual(again.upload, []);
     assert.deepEqual(again.delete, []);
-    assert.deepEqual(again.catalog.plugins.find((plugin) => plugin.name === "ssh"), planned.catalog.plugins.find((plugin) => plugin.name === "ssh"));
+    assert.deepEqual(again.catalog.plugins.find((plugin) => plugin.name === "widget"), planned.catalog.plugins.find((plugin) => plugin.name === "widget"));
 
     const withLinux = structuredClone(planned.catalog);
-    const ssh = withLinux.plugins.find((plugin) => plugin.name === "ssh");
-    ssh.downloads["linux-amd64"] = {
-      url: "https://github.com/Denxuan/Pixo/releases/download/plugins/ssh-linux-amd64.tar.gz",
+    const widget = withLinux.plugins.find((plugin) => plugin.name === "widget");
+    widget.downloads["linux-amd64"] = {
+      url: "https://github.com/Denxuan/Pixo/releases/download/plugins/widget-linux-amd64.tar.gz",
       sha256: "ab".repeat(32),
     };
-    writeReleasePlugin(root, "ssh", "1.2.0", 10);
+    writeReleasePlugin(root, "widget", "1.2.0", 10);
     const dropped = planPluginRelease({
       root,
       repo: "Denxuan/Pixo",
       previous: withLinux,
-      selected: "ssh",
+      selected: "widget",
       archivesDir: archives,
-      assets: ["notes-macos-arm64.tar.gz", "plugins.json"],
+      assets: ["extra-macos-arm64.tar.gz", "plugins.json"],
     });
-    assert.ok(dropped.delete.includes("ssh-linux-amd64.tar.gz"));
-    assert.ok(dropped.delete.includes("notes-macos-arm64.tar.gz"));
+    assert.ok(dropped.delete.includes("widget-linux-amd64.tar.gz"));
+    assert.ok(dropped.delete.includes("extra-macos-arm64.tar.gz"));
     assert.equal(dropped.delete.includes("plugins.json"), false);
 
-    writeReleasePlugin(root, "ssh", "1.0.0", 10);
-    writeGzip(archives, "ssh-macos-arm64.tar.gz", "ssh-arm-changed");
-    writeGzip(archives, "ssh-macos-x64.tar.gz", "ssh-intel-changed");
+    writeReleasePlugin(root, "widget", "1.0.0", 10);
+    writeGzip(archives, "widget-macos-arm64.tar.gz", "widget-arm-changed");
+    writeGzip(archives, "widget-macos-x64.tar.gz", "widget-intel-changed");
     assert.throws(() => planPluginRelease({
       root,
       repo: "Denxuan/Pixo",
       previous,
-      selected: "ssh",
+      selected: "widget",
       archivesDir: archives,
       assets: [],
     }), /bump plugin.json version/);
-    rmSync(join(archives, "ssh-macos-x64.tar.gz"));
+    rmSync(join(archives, "widget-macos-x64.tar.gz"));
     assert.throws(() => planPluginRelease({
       root,
       repo: "Denxuan/Pixo",
       previous,
-      selected: "ssh",
+      selected: "widget",
       archivesDir: archives,
       assets: [],
     }), /Missing plugin archive/);
@@ -201,7 +205,7 @@ test("a single plugin release keeps the other plugin and rejects a same-version 
       root,
       repo: "other/Pixo",
       previous,
-      selected: "ssh",
+      selected: "widget",
       archivesDir: archives,
       assets: [],
     }), /Refusing to publish plugins from/);
@@ -213,19 +217,19 @@ test("a single plugin release keeps the other plugin and rejects a same-version 
   try {
     const archives = join(fresh, "archives");
     mkdirSync(archives);
-    writeReleasePlugin(fresh, "ssh", "1.0.0", 10);
-    writeGzip(archives, "ssh-macos-arm64.tar.gz", "arm");
-    writeGzip(archives, "ssh-macos-x64.tar.gz", "intel");
+    writeReleasePlugin(fresh, "widget", "1.0.0", 10);
+    writeGzip(archives, "widget-macos-arm64.tar.gz", "arm");
+    writeGzip(archives, "widget-macos-x64.tar.gz", "intel");
     const planned = planPluginRelease({
       root: fresh,
       repo: "Denxuan/Pixo",
       previous: null,
-      selected: "ssh",
+      selected: "widget",
       archivesDir: archives,
       assets: [],
     });
     assert.equal(planned.catalog.plugins[0].version, "1.0.0");
-    assert.deepEqual(planned.upload, ["ssh-macos-arm64.tar.gz", "ssh-macos-x64.tar.gz"]);
+    assert.deepEqual(planned.upload, ["widget-macos-arm64.tar.gz", "widget-macos-x64.tar.gz"]);
   } finally {
     rmSync(fresh, { recursive: true, force: true });
   }
@@ -234,9 +238,9 @@ test("a single plugin release keeps the other plugin and rejects a same-version 
 test("packaging a plugin for an unsupported system leaves a marker", () => {
   const root = mkdtempSync(join(tmpdir(), "pixo-plugin-pack-"));
   try {
-    writeReleasePlugin(root, "ssh", "1.0.0", 10);
+    writeReleasePlugin(root, "widget", "1.0.0", 10);
     const out = join(root, "out");
-    assert.deepEqual(packPlugins({ root, system: "linux", arch: "amd64", out, ids: ["ssh"] }), ["none-linux-amd64"]);
+    assert.deepEqual(packPlugins({ root, system: "linux", arch: "amd64", out, ids: ["widget"] }), ["none-linux-amd64"]);
     assert.equal(readFileSync(join(out, "none-linux-amd64"), "utf8"), "");
     assert.throws(() => packPlugins({ root, system: "macos", arch: "arm64", out, ids: ["missing"] }), /Unknown plugin/);
   } finally {
@@ -249,9 +253,9 @@ test("catalog rejects a tag that is not a release or the plugins prerelease", ()
   try {
     const archives = join(root, "archives");
     mkdirSync(archives);
-    writeReleasePlugin(root, "ssh", "1.0.0", 10);
-    writeGzip(archives, "ssh-macos-arm64.tar.gz", "arm");
-    writeGzip(archives, "ssh-macos-x64.tar.gz", "intel");
+    writeReleasePlugin(root, "widget", "1.0.0", 10);
+    writeGzip(archives, "widget-macos-arm64.tar.gz", "arm");
+    writeGzip(archives, "widget-macos-x64.tar.gz", "intel");
     assert.throws(() => buildCatalog({ root, repo: "Denxuan/Pixo", tag: "1.2.3", archivesDir: archives }), /Invalid tag/);
   } finally {
     rmSync(root, { recursive: true, force: true });

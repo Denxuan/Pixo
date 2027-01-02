@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
-import { SshRequestError, sshConfigImport, sshConfigPreview } from "@/api/ssh";
-import type { SshConfigPreview } from "@/types/ssh";
-import { sshErrorText } from "@/utils/sshMessage";
+import { SshRequestError, sshConfigImport, sshConfigPreview } from "@plugins/ssh/ui/api";
+import type { SshConfigPreview } from "@plugins/ssh/ui/types";
+import { sshErrorText } from "@plugins/ssh/ui/lib/sshMessage";
 
 export default function ImportConfig({
   open,

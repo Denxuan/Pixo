@@ -14,7 +14,7 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
   translate.current = t;
   const pluginRef = useRef(plugin);
   pluginRef.current = plugin;
-  const [phase, setPhase] = useState<"loading" | "missing" | "failed" | "ready">("loading");
+  const [phase, setPhase] = useState<"loading" | "missing" | "failed" | "timeout" | "ready">("loading");
   const [attempt, setAttempt] = useState(0);
   const [node, setNode] = useState<ReactNode>(null);
 
@@ -28,8 +28,8 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
       t: (key, options) => (options ? translate.current(key, options) : translate.current(key)),
     }).then((result) => {
       if (!alive) return;
-      if (result.status === "missing") {
-        setPhase("missing");
+      if (result.status === "missing" || result.status === "timeout") {
+        setPhase(result.status);
         return;
       }
       const PageComponent = result.surface?.Page;
@@ -43,7 +43,7 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
     return () => {
       alive = false;
     };
-  }, [plugin.id, plugin.version, i18n, attempt]);
+  }, [plugin.id, plugin.version, plugin.workspaceRevision, i18n, attempt]);
 
   if (phase === "loading") {
     return (
@@ -59,11 +59,11 @@ export default function InstalledPluginPage({ plugin }: { plugin: InstalledPlugi
   }
   const failure = (
     <Page title={plugin.name} description={plugin.description}>
-      <Alert type="error" showIcon message={t("zdx.text.system.plugin.uiFailed")}
+      <Alert type="error" showIcon message={phase === "timeout" ? t("zdx.text.system.plugin.uiTimeout") : t("zdx.text.system.plugin.uiFailed")}
         action={<Button onClick={retry}>{t("zdx.label.plugin.retry")}</Button>} />
     </Page>
   );
-  if (phase === "failed") return failure;
+  if (phase === "failed" || phase === "timeout") return failure;
   if (phase === "missing") {
     return (
       <Page title={plugin.name} description={plugin.description}>

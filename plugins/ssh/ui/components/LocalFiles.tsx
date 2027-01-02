@@ -1,5 +1,5 @@
-import { localList, sshPickDownloadDir, sshReleaseUpload, toSshError, type SshUploadPick } from "@/api/ssh";
-import { sshErrorText } from "@/utils/sshMessage";
+import { localList, sshPickDownloadDir, sshReleaseUpload, toSshError, type SshUploadPick } from "@plugins/ssh/ui/api";
+import { sshErrorText } from "@plugins/ssh/ui/lib/sshMessage";
 
 export type LocalFolder = {pick:SshUploadPick; parts:string[]};
 

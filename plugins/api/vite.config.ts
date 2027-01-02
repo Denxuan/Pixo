@@ -98,6 +98,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
+      { find: "@pixo/plugin-sdk", replacement: path.resolve(pluginRoot, "../../plugin-sdk/runtime.ts") },
       { find: /^react$/, replacement: shim("react.ts") },
       { find: /^react\/jsx-runtime$/, replacement: shim("jsx-runtime.ts") },
       { find: /^react\/jsx-dev-runtime$/, replacement: shim("jsx-runtime.ts") },
@@ -107,13 +108,6 @@ export default defineConfig({
       { find: /^react-router$/, replacement: shim("router.ts") },
       { find: /^@tauri-apps\/api\/event$/, replacement: shim("event.ts") },
       { find: /^@tauri-apps\/plugin-opener$/, replacement: shim("opener.ts") },
-      { find: /^@\/components\/Page$/, replacement: shim("page.tsx") },
-      { find: /^@\/components\/ToolState$/, replacement: shim("tool-state.tsx") },
-      { find: /^@\/components\/SettingGroup$/, replacement: shim("setting-group.tsx") },
-      { find: /^@\/utils\/desktop$/, replacement: shim("desktop.ts") },
-      { find: /^@\/utils\/theme$/, replacement: shim("theme.ts") },
-      { find: /^@\/utils\/shortcut$/, replacement: path.join(pluginRoot, "../../src/utils/shortcut.ts") },
-      { find: /^@\/stores\/settings$/, replacement: shim("settings.ts") },
       { find: /^@plugins\/api/, replacement: pluginRoot },
     ],
   },

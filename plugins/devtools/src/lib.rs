@@ -5,6 +5,7 @@ use pixo_plugin_abi::{API_VERSION, HostFns};
 use serde_json::Value;
 
 mod commands;
+mod qr;
 mod error;
 mod host;
 mod store;
@@ -231,6 +232,11 @@ mod abi_tests {
         assert_eq!(status["enabled"], true);
         let hits = call("devtools.search", &CString::new(r#"{"query":"jWt"}"#).unwrap());
         assert_eq!(hits["items"][0]["hostId"], 6);
+        for (query, host_id) in [("yaml", 13), ("Java", 14), ("SQL", 15), ("qrcode", 27)] {
+            let payload = CString::new(serde_json::json!({"query":query}).to_string()).unwrap();
+            let hits = call("devtools.search", &payload);
+            assert_eq!(hits["items"][0]["hostId"], host_id);
+        }
         let off = CString::new(r#"{"enabled":false}"#).unwrap();
         let disabled = call("devtools.set_enabled", &off);
         assert_eq!(disabled["enabled"], false);

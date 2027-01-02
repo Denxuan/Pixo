@@ -1,6 +1,16 @@
 {
   "zdx": {
     "label": {
+      "development": {
+        "title": "本地插件开发（{{total}}）",
+        "watch": "自动更新",
+        "auto": "自动更新 {{id}}",
+        "rebuild": "重新构建",
+        "reload": "重载产物",
+        "open": "打开目录",
+        "log": "构建日志",
+        "details": "{{id}} 构建日志"
+      },
       "theme": {
         "title": "主题",
         "system": "跟随系统",
@@ -34,6 +44,15 @@
       "home": {
         "connect": "连接",
         "open": "打开",
+        "palette": "命令面板",
+        "commands": "> 仅命令",
+        "select": "选择",
+        "run": "执行",
+        "back": "返回",
+        "capture": "开始截图",
+        "scroll": "滚动截图",
+        "record": "录屏",
+        "ocr": "截图提取文字",
         "quickSearch": "搜索",
         "title": "工具",
         "app": "应用",
@@ -63,6 +82,7 @@
         "install": "安装",
         "update": "更新",
         "refresh": "刷新",
+        "deleteData": "同时永久删除此工具的本地专属数据",
         "remove": "移除",
         "cancel": "取消",
         "other": "其他",
@@ -414,6 +434,7 @@
         "clipboard": "剪贴板",
         "screenshot": "截图",
         "autostart": "开机自启动",
+        "paletteShortcut": "全局命令面板快捷键",
         "background": "后台运行",
         "clipboardFeature": "剪贴板",
         "screenshotFeature": "截图",
@@ -469,10 +490,21 @@
       }
     },
     "text": {
+      "development": {
+        "errors": "{{total}} 个失败",
+        "failed": "操作失败",
+        "empty": "等待发现本地插件",
+        "building": "正在构建",
+        "checking": "正在检查界面",
+        "ready": "运行中",
+        "retained": "更新失败，沿用旧版本",
+        "duration": "用时 {{ms}} 毫秒",
+        "loaded": "上次加载 {{time}}"
+      },
       "plugin": {
-        "disconnect": "停用「{{name}}」会断开当前连接，请先保存工作。",
-        "stop": "「{{name}}」中进行的任务可能会停止，已保存的数据会保留。",
+        "stop": "停用「{{name}}」可能会停止任务并断开连接，请先保存工作。已保存的数据会保留。",
         "dirty": "请先在「{{name}}」中保存未完成的修改，再停用。",
+        "loadFailed": "无法读取本机插件列表，请重试。",
         "changeFailed": "未能切换「{{name}}」的状态，请检查是否有任务运行后重试。",
         "noMatch": "没有匹配的插件" },
       "app": {
@@ -601,6 +633,9 @@
       "system": {
         "trayIcon": "显示在屏幕顶部的任务栏里。",
         "autostart": "登录系统后自动启动 Pixo。",
+        "paletteShortcut": "在其他应用中按 Control + Option + K（Windows / Linux 为 Ctrl + Alt + K）打开 Pixo 命令面板。",
+        "paletteFailed": "无法设置全局快捷键，请检查按键冲突。仍可在 Pixo 内打开命令面板。",
+        "paletteWayland": "Wayland 暂不支持此全局快捷键，请在 Pixo 内打开命令面板。",
         "background": "关闭窗口后继续运行；macOS 隐藏 Dock 图标，可从菜单栏打开或退出。",
         "clipboardFeature": "记录复制的文本、图片和文件。关闭后停止监听，首页卡片会标成已关闭。",
         "screenshotFeature": "截图和录屏。关闭后快捷键停止，首页卡片会标成已关闭。",
@@ -629,20 +664,31 @@
           "loading": "正在获取插件目录。",
           "catalogFailed": "插件目录暂时取不到。已经安装的工具仍可使用。",
           "unavailable": "已安装，但这次没有加载成功。",
+          "integrityFailed": "安装包或运行文件校验失败，已停止加载。请刷新列表后重新下载。",
+          "signatureFailed": "无法验证插件签名，已停止安装。请检查发布来源和应用版本。",
+          "approvalChanged": "插件版本、权限或安装包已变化，请刷新列表后重新确认。",
+          "sandboxUnavailable": "当前系统无法提供此插件要求的隔离环境或权限。",
+          "newAccess": "新增访问权限或程序",
+          "verified": "已验证发布者签名。",
+          "unsigned": "此安装包未签名，仅校验下载内容。",
+          "isolated": "插件界面和原生进程在受限环境中运行。",
+          "trusted": "此工具可使用当前用户的系统权限，能访问文件和网络。请仅在信任发布者时继续。",
+          "uiTimeout": "工具界面加载超时，请重试。",
           "uiFailed": "这个工具的界面没有打开。",
           "installFailed": "安装没有完成。包的地址或校验不正确。",
           "downloading": "已下载 {{percent}}%",
           "downloadingBytes": "已下载 {{size}}",
+          "busy": "工具正在处理请求，请稍后重试。",
+          "cleanupFailed": "工具已移除，但本地数据未能完全删除。",
           "removeFailed": "移除没有完成。",
           "updateFailed": "更新没有完成。",
           "updateVersion": "{{current}} → {{latest}}",
-          "updateConfirm": "将 {{name}} 更新到 {{version}}。",
+          "updateConfirm": "将 {{name}} 更新到 {{version}}。切换版本时工具会重启，可能中断会话和任务。请先保存工作。",
           "removeTitle": "移除 {{name}}",
-          "removeBody": "会卸下这个工具，并删除它在这台电脑上的数据和安装包。再次安装时会重新下载。",
+          "removeBody": "移除工具和安装包，保留本机数据供重新安装后使用。",
           "process": "将运行 {{names}}。",
           "loaded": "安装包已经在这台电脑上。这个工具自己的界面会从包里的 ui.js 打开。",
           "permission": {
-            "ssh": "使用 SSH",
             "dialog": "选择和保存文件",
             "data": "读写自己的数据",
             "reveal": "在访达中显示文件",
@@ -662,7 +708,7 @@
         "exportDone": "已经写入你选择的文件。",
         "importDone": "导入了 {{imported}} 项。",
         "importSkipped": "跳过了 {{skipped}} 项重复。",
-        "importUnmatched": "{{unmatched}} 项没有对应的 SSH 主机。",
+        "importUnmatched": "{{unmatched}} 项没有匹配的主机。",
         "importDropped": "{{dropped}} 条跳板没有接上。",
         "importEmpty": "文件里没有新的项目。",
         "importInvalid": "这个文件不是可以导入的主机或连接列表。",
@@ -842,6 +888,7 @@
         "watermark": "输入水印"
       },
       "home": {
+        "palette": "搜索工具和记录，输入 > 查找命令",
         "search": "搜索记录、图片、主机或工具"
       }
     }

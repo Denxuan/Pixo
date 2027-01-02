@@ -1327,6 +1327,62 @@ fn place_near_point(window: &WebviewWindow, origin_x: f64, origin_y: f64) {
     let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
 }
 
+#[derive(Default)]
+pub struct PaletteBinding(std::sync::Mutex<bool>);
+
+#[tauri::command]
+pub fn system_palette_shortcut(
+    app: AppHandle,
+    state: tauri::State<'_, PaletteBinding>,
+    enabled: bool,
+) -> Result<(), &'static str> {
+    const KEY: &str = "Control+Alt+K";
+    let mut active = state.0.lock().map_err(|_| "shortcut_failed")?;
+    if *active == enabled {
+        return Ok(());
+    }
+    let shortcuts = app.global_shortcut();
+    if enabled {
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("WAYLAND_DISPLAY").is_some()
+            || std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
+        {
+            return Err("wayland");
+        }
+        if shortcuts.is_registered(KEY) {
+            return Err("shortcut_conflict");
+        }
+        shortcuts
+            .on_shortcut(KEY, |app, _, event| {
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                let handle = app.clone();
+                if let Err(error) = app.run_on_main_thread(move || {
+                    let Some(window) = handle.get_webview_window("main") else {
+                        return;
+                    };
+                    hide_panel(&handle);
+                    if let Err(error) = window
+                        .unminimize()
+                        .and_then(|_| window.show())
+                        .and_then(|_| window.set_focus())
+                        .and_then(|_| window.emit("palette://open", ()))
+                    {
+                        eprintln!("palette: {error}");
+                    }
+                }) {
+                    eprintln!("palette: {error}");
+                }
+            })
+            .map_err(|_| "shortcut_conflict")?;
+    } else {
+        shortcuts.unregister(KEY).map_err(|_| "shortcut_failed")?;
+    }
+    *active = enabled;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

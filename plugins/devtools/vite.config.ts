@@ -27,6 +27,7 @@ export default defineConfig({
             "Checkbox",
             "Input",
             "InputNumber",
+            "QRCode",
             "Segmented",
             "Select",
             "Switch",
@@ -50,8 +51,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
-      { find: "@/components/PaneGrip", replacement: path.join(pluginRoot, "../../src/components/PaneGrip.tsx") },
-      { find: "@/components/WorkspaceMenu", replacement: path.join(pluginRoot, "../../src/components/WorkspaceMenu.tsx") },
+      { find: "@pixo/plugin-sdk", replacement: path.resolve(pluginRoot, "../../plugin-sdk/runtime.ts") },
       { find: /^react$/, replacement: shim("react.ts") },
       { find: /^react\/jsx-runtime$/, replacement: shim("jsx-runtime.ts") },
       { find: /^react\/jsx-dev-runtime$/, replacement: shim("jsx-runtime.ts") },
@@ -60,8 +60,6 @@ export default defineConfig({
       { find: /^react-i18next$/, replacement: shim("i18n.ts") },
       { find: /^react-router$/, replacement: shim("router.ts") },
       { find: /^@tauri-apps\/api\/event$/, replacement: shim("event.ts") },
-      { find: /^@\/components\/Page$/, replacement: shim("page.tsx") },
-      { find: /^@\/components\/ToolState$/, replacement: shim("tool-state.tsx") },
       { find: /^@plugins\/devtools/, replacement: pluginRoot },
     ],
   },

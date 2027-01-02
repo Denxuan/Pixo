@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { paneLayout } from "../plugins/ssh/ui/lib/paneLayout";
+import { paneLayout } from "../ui/lib/paneLayout";
 
 it("wraps terminals without horizontal overflow at the minimum window width", () => {
   expect(paneLayout(4, 880, 490, "splitX", 50, 50)).toMatchObject({wrap:true, columns:2});

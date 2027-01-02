@@ -1,7 +1,7 @@
-import { SettingGroup, SettingRow } from "@/components/SettingGroup";
-import { useSshAppearanceStore } from "@/stores/sshAppearance";
-import { isDarkTheme } from "@/utils/theme";
-import { useSettingsStore } from "@/stores/settings";
+import { SettingGroup, SettingRow } from "@pixo/plugin-sdk";
+import { useSshAppearanceStore } from "@plugins/ssh/ui/lib/sshAppearanceStore";
+import { isDarkTheme } from "@pixo/plugin-sdk";
+import { useSettingsStore } from "@pixo/plugin-sdk";
 import {
   resolvePalette,
   sshCursorStyles,
@@ -13,7 +13,7 @@ import {
   type SshPalette,
   type SshPaletteKey,
   type SshThemeId,
-} from "@/utils/sshAppearance";
+} from "@plugins/ssh/ui/lib/sshAppearance";
 
 const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
 const subscribeScheme = (onChange: () => void) => {

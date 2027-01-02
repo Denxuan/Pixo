@@ -1,4 +1,4 @@
-import { clampHostPane, DEFAULT_HOST_PANE, readHostPaneWidth } from "@/utils/sshLayout";
+import { clampHostPane, DEFAULT_HOST_PANE, readHostPaneWidth } from "@plugins/ssh/ui/lib/sshLayout";
 import { expect, test } from "vitest";
 
 test("a saved host pane width stays inside the stored range", () => {

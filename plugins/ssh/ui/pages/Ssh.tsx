@@ -2,22 +2,22 @@ import { paneLayout } from "@plugins/ssh/ui/lib/paneLayout";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { SshRequestError, sshAnswer, sshDeleteHost, sshDisconnect, sshHostKeyDecide, sshHosts, sshReorderHosts, sshSetEnabled, sshStatus } from "@/api/ssh";
-import Page from "@/components/Page";
-import ToolState from "@/components/ToolState";
-import { SettingGroup, SettingRow } from "@/components/SettingGroup";
-import HostForm from "@/components/ssh/HostForm";
+import { SshRequestError, sshAnswer, sshDeleteHost, sshDisconnect, sshHostKeyDecide, sshHosts, sshReorderHosts, sshSetEnabled, sshStatus } from "@plugins/ssh/ui/api";
+import { Page } from "@pixo/plugin-sdk";
+import { ToolState } from "@pixo/plugin-sdk";
+import { SettingGroup, SettingRow } from "@pixo/plugin-sdk";
+import HostForm from "@plugins/ssh/ui/components/HostForm";
 import HostList from "../components/HostList";
 import ImportConfig from "../components/ImportConfig";
-import SessionPrompt, { type SshDecision } from "@/components/ssh/SessionPrompt";
+import SessionPrompt, { type SshDecision } from "@plugins/ssh/ui/components/SessionPrompt";
 import TerminalView from "../components/TerminalView";
 import SshSettingsPage from "./SshSettings";
-import { confirmToolChange, type ToolToggleCopy } from "@/utils/toolToggle";
-import type { SshHost, SshSessionEvent } from "@/types/ssh";
-import { isDesktop } from "@/utils/desktop";
-import { sshErrorText, sshPhaseText } from "@/utils/sshMessage";
-import { moveSession, paneSize, focusExistingSession, sshEndpoint, tabsAfterClose } from "@/utils/sshTabs";
-import { readOpenHosts, rememberHost, writeOpenHosts } from "@/utils/sshSessions";
+import { confirmToolChange, type ToolToggleCopy } from "@pixo/plugin-sdk";
+import type { SshHost, SshSessionEvent } from "@plugins/ssh/ui/types";
+import { isDesktop } from "@pixo/plugin-sdk";
+import { sshErrorText, sshPhaseText } from "@plugins/ssh/ui/lib/sshMessage";
+import { moveSession, paneSize, focusExistingSession, sshEndpoint, tabsAfterClose } from "@plugins/ssh/ui/lib/sshTabs";
+import { readOpenHosts, rememberHost, writeOpenHosts } from "@plugins/ssh/ui/lib/sshSessions";
 import { detachedHostId, openSshWindow } from "../lib/sshWindow";
 
 type OpenTab = {

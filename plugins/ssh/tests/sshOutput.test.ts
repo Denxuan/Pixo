@@ -1,4 +1,4 @@
-import { createOutputAck } from "@/utils/sshOutput";
+import { createOutputAck } from "@plugins/ssh/ui/lib/sshOutput";
 import { expect, test, vi } from "vitest";
 
 test("acks wait until a session exists and then send the parsed total", async () => {

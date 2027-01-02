@@ -12,7 +12,7 @@ pub struct HostFns {
     pub op: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, *mut *mut c_char) -> i32,
     /// Frees a string allocated by `op`. Plugins must use this, not their own allocator.
     pub free: unsafe extern "C" fn(*mut c_char),
-    /// Writes bytes to a stream the interface opened. `kind` 0 is raw bytes and 1 is JSON text.
+    /// Writes bytes to a stream the interface opened. `kind` 0 is raw bytes, 1 is JSON text and 2 closes the owned stream.
     pub stream: unsafe extern "C" fn(*mut c_void, u64, u8, *const u8, usize) -> i32,
 }
 

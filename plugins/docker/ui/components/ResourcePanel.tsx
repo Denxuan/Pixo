@@ -1,4 +1,4 @@
-import WorkspaceMenu from "@/components/WorkspaceMenu";
+import { WorkspaceMenu } from "@pixo/plugin-sdk";
 import type { TFunction } from "i18next";
 import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";

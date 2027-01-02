@@ -4,6 +4,7 @@ import { isDesktop } from "@/utils/desktop";
 
 export const getAutostart = () => invoke<boolean>("system_autostart_enabled");
 export const setAutostart = (enabled: boolean) => invoke<void>("system_set_autostart", { enabled });
+export const setPaletteShortcut = (enabled: boolean) => invoke<void>("system_palette_shortcut", { enabled });
 export const setBackground = (enabled: boolean) => invoke<void>("system_set_background", { enabled });
 export const setTrayIcon = (icon: string) => invoke<void>("clipboard_set_tray_icon", { icon });
 
@@ -45,20 +46,4 @@ export function dataProfile() {
   return invoke<DataProfile>("system_data_profile");
 }
 
-export function exportBundle(kind: "hosts" | "endpoints", title: string) {
-  if (!isDesktop()) return Promise.resolve(false);
-  return invoke<boolean>("system_export_bundle", { kind, title });
-}
-
-export type BundleReport = {
-  imported: number;
-  skipped: number;
-  unmatched: number;
-  dropped: number;
-};
-
-export function importBundle(kind: "hosts" | "endpoints", title: string) {
-  if (!isDesktop()) return Promise.resolve(null);
-  return invoke<BundleReport | null>("system_import_bundle", { kind, title });
-}
 export const setAppIcon = (dark: boolean) => invoke<void>("set_app_icon", { dark });

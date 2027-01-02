@@ -1,4 +1,4 @@
-import WorkspaceMenu from "@/components/WorkspaceMenu";
+import { WorkspaceMenu } from "@pixo/plugin-sdk";
 import type { TFunction } from "i18next";
 import type { DockerEndpoint, DockerKind } from "@plugins/docker/ui/types";
 

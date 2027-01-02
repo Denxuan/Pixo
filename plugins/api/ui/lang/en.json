@@ -298,6 +298,9 @@
           "grpc_status": "gRPC {{status}}: {{message}}",
           "ca_invalid": "The certificate is invalid",
           "import_invalid": "This file is not a collection that can be imported",
+          "worker_exited": "The tool process exited. Reload the tool.",
+          "queue_full": "The tool is handling too many requests. Try again later.",
+          "execution_failed": "The tool returned an invalid result.",
           "unknown": "The action failed",
           "desktop_only": "This only works in the desktop app",
           "connect": {

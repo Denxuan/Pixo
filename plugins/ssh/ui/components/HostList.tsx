@@ -1,9 +1,9 @@
 import type { TFunction } from "i18next";
 import type { DragEvent } from "react";
 
-import { readRecentHosts } from "@/utils/sshSessions";
-import { sshEndpoint } from "@/utils/sshTabs";
-import type { SshHost } from "@/types/ssh";
+import { readRecentHosts } from "@plugins/ssh/ui/lib/sshSessions";
+import { sshEndpoint } from "@plugins/ssh/ui/lib/sshTabs";
+import type { SshHost } from "@plugins/ssh/ui/types";
 
 export default function HostList({
   hosts,

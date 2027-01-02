@@ -1,14 +1,31 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { realpathSync, copyFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { buildCatalog, packageablePlugins, requiredArchiveNames } from "./package-plugins.mjs";
 
-const root = resolve(".");
-const publishScript = new URL("./publish-plugins.sh", import.meta.url).pathname;
+// Exercise the real release scripts against isolated fixtures, regardless of the workspace contents.
+const root = realpathSync(mkdtempSync(join(tmpdir(), "pixo-release-fixtures-")));
+after(() => rmSync(root, { recursive: true, force: true }));
+const scriptDir = join(root, ".github", "scripts");
+mkdirSync(scriptDir, { recursive: true });
+for (const script of ["publish-plugins.sh", "package-plugins.mjs", "plugin-signatures.mjs"]) {
+  copyFileSync(new URL(script, import.meta.url), join(scriptDir, script));
+}
+const publishScript = join(scriptDir, "publish-plugins.sh");
+for (const [order, name] of ["primary", "secondary"].entries()) {
+  const dir = join(root, "plugins", name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "Cargo.toml"), "[package]\n");
+  writeFileSync(join(dir, "plugin.json"), JSON.stringify({
+    manifestVersion: 1, name, order, version: "1.0.0", engines: { pixo: "^1.0.0" },
+    displayName: { "zh-CN": name, en: name }, description: { "zh-CN": name, en: name },
+    main: "libfixture.dylib", browser: "ui.js", platforms: ["macos"], permissions: [], process: [],
+  }));
+}
 const copyScript = new URL("./copy-plugin-catalog.sh", import.meta.url).pathname;
 
 const fakeGh = `#!/usr/bin/env node
@@ -57,7 +74,7 @@ function prepare({ mode, fixture, assets }) {
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
-      PLUGIN: "ssh",
+      PLUGIN: "primary",
       GITHUB_REPOSITORY: "Denxuan/Pixo",
       GH_MODE: mode,
       GH_LOG: join(cwd, "gh.log"),
@@ -87,9 +104,9 @@ function finish(result) {
   rmSync(result.cwd, { recursive: true, force: true });
 }
 
-function sshArchives(dir, body) {
+function selectedArchives(dir, body) {
   mkdirSync(dir, { recursive: true });
-  const manifest = JSON.parse(readFileSync(join(root, "plugins", "ssh", "plugin.json"), "utf8"));
+  const manifest = JSON.parse(readFileSync(join(root, "plugins", "primary", "plugin.json"), "utf8"));
   for (const name of requiredArchiveNames(manifest)) writeFileSync(join(dir, name), gzipSync(`${body}:${name}`));
 }
 
@@ -112,14 +129,14 @@ function uploaded(args) {
 
 test("a missing plugins release keeps plugins from the latest stable catalog", () => {
   const previous = stableCatalog();
-  const kept = previous.plugins.filter((plugin) => plugin.name !== "ssh").map((plugin) => structuredClone(plugin));
-  previous.plugins.find((plugin) => plugin.name === "ssh").version = "0.0.1";
+  const kept = previous.plugins.filter((plugin) => plugin.name !== "primary").map((plugin) => structuredClone(plugin));
+  previous.plugins.find((plugin) => plugin.name === "primary").version = "0.0.1";
   const fixtureDir = mkdtempSync(join(tmpdir(), "pixo-fixture-"));
   const fixture = join(fixtureDir, "plugins.json");
   writeFileSync(fixture, JSON.stringify(previous));
   const setup = prepare({ mode: "plugins-missing", fixture });
   try {
-    sshArchives(join(setup.cwd, "plugin-assets"), "new");
+    selectedArchives(join(setup.cwd, "plugin-assets"), "new");
     const published = spawnSync("bash", [publishScript], { cwd: setup.cwd, encoding: "utf8", env: setup.env });
     assert.equal(published.status, 0, published.stderr);
     const catalog = JSON.parse(readFileSync(join(setup.cwd, "plugins.json"), "utf8"));
@@ -131,7 +148,7 @@ test("a missing plugins release keeps plugins from the latest stable catalog", (
     assert.ok(create);
     assert.equal(create.includes("--prerelease"), true);
     assert.equal(create.includes("--latest=false"), true);
-    assert.equal(create.some((arg) => arg.includes("docker-")), false);
+    assert.equal(create.some((arg) => arg.includes("secondary-")), false);
     assert.equal(seen.some((args) => args[1] === "upload" && args[2] === "plugins"), false);
     assert.ok(seen.some((args) => args[1] === "upload" && args[2] === "v1.2.3" && args.includes("--clobber")));
   } finally {
@@ -158,7 +175,7 @@ test("a same-version archive change does not upload", () => {
   writeFileSync(fixture, JSON.stringify(previous));
   const setup = prepare({ mode: "plugins-present", fixture });
   try {
-    sshArchives(join(setup.cwd, "plugin-assets"), "changed");
+    selectedArchives(join(setup.cwd, "plugin-assets"), "changed");
     const published = spawnSync("bash", [publishScript], { cwd: setup.cwd, encoding: "utf8", env: setup.env });
     assert.notEqual(published.status, 0);
     assert.match(published.stderr, /bump plugin.json version/);
@@ -175,8 +192,8 @@ test("a missing archive does not upload", () => {
   writeFileSync(fixture, JSON.stringify({ manifestVersion: 1, plugins: [] }));
   const setup = prepare({ mode: "plugins-present", fixture });
   try {
-    sshArchives(join(setup.cwd, "plugin-assets"), "partial");
-    rmSync(join(setup.cwd, "plugin-assets", "ssh-macos-x64.tar.gz"));
+    selectedArchives(join(setup.cwd, "plugin-assets"), "partial");
+    rmSync(join(setup.cwd, "plugin-assets", "primary-macos-x64.tar.gz"));
     const published = spawnSync("bash", [publishScript], { cwd: setup.cwd, encoding: "utf8", env: setup.env });
     assert.notEqual(published.status, 0);
     assert.match(published.stderr, /Missing plugin archive/);
@@ -189,7 +206,7 @@ test("a missing archive does not upload", () => {
 
 test("plugin publish deletes only archives that are on the plugins release", () => {
   const previous = stableCatalog();
-  previous.plugins.find((plugin) => plugin.name === "ssh").version = "0.0.1";
+  previous.plugins.find((plugin) => plugin.name === "primary").version = "0.0.1";
   previous.plugins.push({
     name: "gone",
     version: "1.0.0",
@@ -204,9 +221,9 @@ test("plugin publish deletes only archives that are on the plugins release", () 
   const fixtureDir = mkdtempSync(join(tmpdir(), "pixo-fixture-"));
   const fixture = join(fixtureDir, "plugins.json");
   writeFileSync(fixture, JSON.stringify(previous));
-  const setup = prepare({ mode: "plugins-present", fixture, assets: ["notes-macos-arm64.tar.gz", "orphan-macos-arm64.tar.gz"] });
+  const setup = prepare({ mode: "plugins-present", fixture, assets: ["secondary-macos-arm64.tar.gz", "orphan-macos-arm64.tar.gz"] });
   try {
-    sshArchives(join(setup.cwd, "plugin-assets"), "kept");
+    selectedArchives(join(setup.cwd, "plugin-assets"), "kept");
     const published = spawnSync("bash", [publishScript], { cwd: setup.cwd, encoding: "utf8", env: setup.env });
     assert.equal(published.status, 0, published.stderr);
     const deleted = calls(setup.cwd).filter((args) => args[1] === "delete-asset").map((args) => args[3]);

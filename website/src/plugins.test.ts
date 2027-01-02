@@ -7,18 +7,18 @@ const catalog = {
   manifestVersion: 1,
   plugins: [
     {
-      name: "docker",
-      displayName: { "zh-CN": "Docker", en: "Docker" },
+      name: "sample",
+      displayName: { "zh-CN": "Sample", en: "Sample" },
       description: { "zh-CN": "管理本机和远程的容器", en: "Manage local and remote containers" },
       version: "1.1.5",
       platforms: ["macos", "windows", "linux"],
       order: 20,
       permissions: ["path:appdata"],
-      process: ["docker"],
+      process: ["sample"],
     },
     {
-      name: "ssh",
-      displayName: { "zh-CN": "SSH", en: "SSH" },
+      name: "widget",
+      displayName: { "zh-CN": "WIDGET", en: "WIDGET" },
       description: { "zh-CN": "连接远程主机", en: "Connect to a remote host" },
       version: "1.1.9",
       platforms: ["macos"],
@@ -30,11 +30,11 @@ const catalog = {
 };
 
 test("sorts catalog plugins by order", () => {
-  assert.deepEqual(parseCatalog(catalog).map((plugin) => plugin.name), ["ssh", "docker"]);
+  assert.deepEqual(parseCatalog(catalog).map((plugin) => plugin.name), ["widget", "sample"]);
 });
 
 test("reads the label for the current language", () => {
-  assert.equal(localized({ "zh-CN": "接口", en: "API" }, "en"), "API");
+  assert.equal(localized({ "zh-CN": "接口", en: "EXAMPLE" }, "en"), "EXAMPLE");
   assert.equal(localized({ "zh-CN": "接口" }, "en"), "接口");
 });
 

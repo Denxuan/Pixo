@@ -1,8 +1,8 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import { sshReleaseUpload } from "@/api/ssh";
-import { isDesktop } from "@/utils/desktop";
-import { dropHitsAny, type DropRect } from "@/utils/sshTransfer";
+import { sshReleaseUpload } from "@plugins/ssh/ui/api";
+import { isDesktop } from "@pixo/plugin-sdk";
+import { dropHitsAny, type DropRect } from "@plugins/ssh/ui/lib/sshTransfer";
 
 export type SshDropTarget = {
   rect: () => DropRect | null;

@@ -12,14 +12,15 @@ export function usePluginSurfaces() {
   useEffect(() => {
     let alive = true;
     const ready = installed.filter((plugin) => plugin.ready).sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
-    void (async () => {
-      const next: PluginSurface[] = [];
-      for (const plugin of ready) {
-        const result = await loadPluginSurface(plugin, { navigate, i18n, t: (key, options) => (options ? t(key, options) : t(key)) });
-        if (result.surface) next.push(result.surface);
-      }
-      if (alive) setSurfaces(next);
-    })();
+    const resolved = new Map<string, PluginSurface>();
+    if (!ready.length) setSurfaces([]);
+    for (const plugin of ready) {
+      void loadPluginSurface(plugin, { navigate, i18n, t: (key, options) => (options ? t(key, options) : t(key)) }).then(result => {
+        if (!alive) return;
+        if (result.surface) resolved.set(plugin.id, result.surface);
+        setSurfaces(ready.flatMap(item => resolved.get(item.id) ?? []));
+      });
+    }
     return () => {
       alive = false;
     };

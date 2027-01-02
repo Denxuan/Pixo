@@ -1,7 +1,7 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import { notesStatus } from "@plugins/notes/ui/api";
-import { SettingRow } from "@/components/SettingGroup";
+import { SettingRow } from "@pixo/plugin-sdk";
 
 export function NotesPlace({ onError }: { onNotice: (message: string) => void; onError: (message: string) => void }) {
   const { t } = useTranslation();

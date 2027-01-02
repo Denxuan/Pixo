@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 1,
+  "name": "ports",
+  "displayName": {"zh-CN":"端口与进程","en":"Ports & Processes"},
+  "description": {"zh-CN":"查看本机 TCP 监听和 UDP 绑定，定位并管理占用端口的进程","en":"Inspect local TCP listeners, UDP bindings and their processes"},
+  "version":"1.0.0", "order":80, "engines":{"pixo":"^1.0.0"},
+  "activationEvents":["onStartupFinished"],
+  "platforms":["macos","windows","linux"],
+  "main":{"macos":"libpixo_ports.dylib","linux":"libpixo_ports.so","windows":"pixo_ports.dll"},
+  "browser":"ui.js",
+  "permissions":["path:appdata","opener:allow-open-url"],
+  "process":["lsof","ss","ps","powershell.exe","docker"],
+  "contributes":{
+    "views":[{"id":"ports","group":"more","icon":"ApiOutlined","category":{"id":"system","zh-CN":"系统","en":"System"}}],
+    "commands":[
+      {"command":"ports.status","title":"Status"},
+      {"command":"ports.set_enabled","title":"Set enabled"},
+      {"command":"ports.list","title":"List listeners"},
+      {"command":"ports.detail","title":"Process details"},
+      {"command":"ports.stop","title":"Stop process"},
+      {"command":"ports.docker","title":"Local container mappings"},
+      {"command":"ports.search","title":"Search ports"}
+    ],
+    "search":{"command":"ports.search"},
+    "events":["ports.enabled"]
+  }
+}

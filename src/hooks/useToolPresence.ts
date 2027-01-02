@@ -10,7 +10,7 @@ import { useInstalledPlugins } from "@/hooks/useInstalledPlugins";
 import { isDesktop } from "@/utils/desktop";
 
 export function useToolPresence() {
-  const { plugins, installedAll, loaded } = useInstalledPlugins();
+  const { plugins, installedAll, loaded, pluginLoadFailed, refreshPlugins } = useInstalledPlugins();
   const preferences = usePluginPreferences();
   const sorted = useMemo(() => orderedPlugins(plugins, preferences), [plugins, preferences]);
   const { i18n } = useTranslation();
@@ -41,8 +41,8 @@ export function useToolPresence() {
       listen<boolean>("screenshot://enabled", (event) => {
         setScreenshotOn(event.payload);
       }),
-      listen("plugin://changed", () => {
-        loadUpdates();
+      listen<string | { id: string } | null>("plugin://changed", ({ payload }) => {
+        if (typeof payload !== "string") loadUpdates();
       }),
     ];
     return () => {
@@ -55,16 +55,18 @@ export function useToolPresence() {
     if (!isDesktop()) return;
     let disposed = false;
     const stops: Array<Promise<() => void>> = [];
+    const supported = new Set(plugins.filter(plugin => plugin.statusCommand || plugin.enabledEvent).map(plugin => plugin.id));
+    setPluginOn(current => Object.fromEntries(Object.entries(current).filter(([id]) => supported.has(id))));
     for (const plugin of plugins) {
       let changed = false;
-      void pluginCall<{ enabled?: boolean }>(plugin.id, `${plugin.id}.status`)
+      if (plugin.statusCommand) void pluginCall<{ enabled?: boolean }>(plugin.id, plugin.statusCommand)
         .then((status) => {
           if (!disposed && !changed) setPluginOn((current) => ({ ...current, [plugin.id]: typeof status.enabled === "boolean" ? status.enabled : null }));
         })
         .catch(() => {
           if (!disposed && !changed) setPluginOn((current) => ({ ...current, [plugin.id]: null }));
         });
-      stops.push(listen<boolean>(`${plugin.id}://enabled`, (event) => {
+      if (plugin.enabledEvent) stops.push(listen<boolean>(plugin.enabledEvent, (event) => {
         if (disposed || typeof event.payload !== "boolean") return;
         changed = true;
         setPluginOn(current => ({ ...current, [plugin.id]: event.payload }));
@@ -77,7 +79,7 @@ export function useToolPresence() {
   }, [plugins]);
 
   return {
-    plugins: sorted, installedAll, loaded, favorites: preferences.favorites,
+    plugins: sorted, installedAll, loaded, pluginLoadFailed, refreshPlugins, favorites: preferences.favorites,
     clipboardOn,
     screenshotOn,
     pluginOn,

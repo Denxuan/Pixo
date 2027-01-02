@@ -16,6 +16,11 @@ permissions:
   contents: read
 
 jobs:
+  plugin-acceptance:
+    uses: ./.github/workflows/plugin-hot-reload.yml
+    with:
+      stress: true
+
   validate:
     runs-on: ubuntu-latest
     steps:
@@ -86,7 +91,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, plugin-acceptance]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,5 +105,7 @@ jobs:
       - name: Publish plugin release
         env:
           GH_TOKEN: ${{ github.token }}
+          PIXO_PLUGIN_SIGNING_KEY: ${{ secrets.PIXO_PLUGIN_SIGNING_KEY }}
+          PIXO_PLUGIN_PUBLIC_KEY: ${{ vars.PIXO_PLUGIN_PUBLIC_KEY }}
           PLUGIN: ${{ inputs.plugin }}
         run: bash .github/scripts/publish-plugins.sh

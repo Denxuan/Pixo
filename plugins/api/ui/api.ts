@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+import type { PluginUiHost } from "@pixo/plugin-sdk";
 import type {
   ApiSettings,
   ApiStatus,
@@ -19,8 +20,10 @@ import type {
 type Caller = <T>(command: string, payload?: unknown) => Promise<T>;
 
 let caller: Caller | null = null;
+let startTask: PluginUiHost["startTask"] | undefined;
 
-export function setApiCaller(next: Caller | null) {
+export function setApiCaller(next: Caller | null, start?: PluginUiHost["startTask"]) {
+  startTask = start;
   caller = next;
 }
 
@@ -120,11 +123,15 @@ export async function apiExchangeSend(
   onEvent: (event: ExchangeEvent) => void,
   onChunk: (bytes: Uint8Array) => void,
 ): Promise<ExchangeResult> {
-  const events = new Channel<ExchangeEvent>(onEvent);
+  let exchangeId: number | undefined;
+  const events = new Channel<ExchangeEvent>(event => {
+    if (event.kind === "started") exchangeId = event.exchangeId;
+    onEvent(event);
+  });
   const output = new Channel<unknown>((chunk) => onChunk(asBytes(chunk)));
-  const eventsId = await invoke<number>("plugin_open_json", { channel: events });
-  const outputId = await invoke<number>("plugin_open_stream", { channel: output });
-  return call<ExchangeResult>("api.exchange_send", {
+  const eventsId = await invoke<number>("plugin_open_json", { id: "api", channel: events });
+  const outputId = await invoke<number>("plugin_open_stream", { id: "api", channel: output });
+  const payload = {
     events: eventsId,
     output: outputId,
     requestId: draft.id,
@@ -132,7 +139,17 @@ export async function apiExchangeSend(
     document: draft.document satisfies Document,
     secrets: { auth: draft.authSecret, variables: {} },
     title,
-  });
+  };
+  if (!startTask) return call<ExchangeResult>("api.exchange_send", payload);
+  try {
+    return await startTask<ExchangeResult>("api.exchange_send", payload, {
+      cancel: async () => {
+        if (exchangeId != null) await apiExchangeCancel(exchangeId);
+      },
+    }).result;
+  } catch (error) {
+    throw toApiError(error);
+  }
 }
 
 function asBytes(chunk: unknown): Uint8Array {

@@ -4,7 +4,8 @@ import { listen } from "@tauri-apps/api/event";
 import type { useToolPresence } from "@/hooks/useToolPresence";
 import { usePluginPreferences } from "@/stores/pluginPreferences";
 import { orderedPlugins } from "@/utils/pluginOrder";
-import { pluginCall, invalidatePluginInstalled, pluginCatalog, pluginInstall, pluginInstalled, pluginRefreshCatalog, pluginRemove, pluginUpdates, type CatalogEntry, type InstalledPlugin, type PluginUpdate } from "@/api/plugins";
+import { pluginCall, pluginCatalog, pluginInstall, pluginRefreshCatalog, pluginRemove, pluginUpdates, type CatalogEntry, type PluginUpdate } from "@/api/plugins";
+import PluginDevelopment from "@/components/PluginDevelopment";
 import Page from "@/components/Page";
 import ToolGlyph from "@/components/ToolGlyph";
 import { isDesktop } from "@/utils/desktop";
@@ -32,6 +33,7 @@ type PluginRow = {
   icon: string;
   installed: boolean;
   workspace?: boolean;
+  toggleCommand?: string;
   ready: boolean;
   route: string;
 };
@@ -49,7 +51,7 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState("all");
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
-  const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
+  const installed = presence.installedAll;
   const [updates, setUpdates] = useState<PluginUpdate[]>([]);
   const [errorCode, setErrorCode] = useState("");
   const [downloads, setDownloads] = useState<Record<string, PluginDownloadProgress>>({});
@@ -62,9 +64,6 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
   const load = useCallback(async () => {
     const ticket = ++request.current;
     const language = i18n.language || "zh-CN";
-    const nextInstalled = await pluginInstalled(language).catch(() => [] as InstalledPlugin[]);
-    if (ticket !== request.current) return;
-    setInstalled(nextInstalled);
     const nextUpdates = await pluginUpdates(language).catch(() => [] as PluginUpdate[]);
     if (ticket !== request.current) return;
     setUpdates(nextUpdates);
@@ -72,11 +71,11 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
       const nextCatalog = await pluginCatalog(language);
       if (ticket !== request.current) return;
       setCatalog(nextCatalog);
-      setErrorCode((code) => (code === "catalog" ? "" : code));
-    } catch {
+      setErrorCode((code) => (code === "catalog" || code === "signature" ? "" : code));
+    } catch (error) {
       if (ticket !== request.current) return;
       setCatalog([]);
-      setErrorCode("catalog");
+      setErrorCode(error === "signature" ? "signature" : "catalog");
     } finally {
       if (ticket === request.current) setCatalogPhase("ready");
     }
@@ -85,9 +84,8 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
   useEffect(() => {
     if (!desktop) return;
     void load();
-    const unlisten = listen("plugin://changed", () => {
-      invalidatePluginInstalled();
-      void load();
+    const unlisten = listen<string | { id: string } | null>("plugin://changed", ({ payload }) => {
+      if (typeof payload !== "string") void load();
     });
     const progress = listen<PluginDownloadProgress>("plugin://download", (event) => {
       const next = event.payload;
@@ -104,8 +102,8 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
     setRefreshing(true);
     setErrorCode("");
     try {
+      await presence.refreshPlugins();
       await pluginRefreshCatalog();
-      invalidatePluginInstalled();
       await load();
     } catch {
       setErrorCode("catalog");
@@ -119,15 +117,17 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
     const pending = updates.find((candidate) => candidate.id === item.id);
     if (!entry || !pending) return;
     const changed = membersChanged(item.permissions, entry.permissions) || membersChanged(item.process, entry.process);
-    const versionText = t("zdx.text.system.plugin.updateConfirm", { name: item.name, version: pending.latest });
-    const granted = changed ? describe(t, "", entry.permissions, entry.process) : "";
+    const versionText = t("zdx.text.system.plugin.updateConfirm", { name: item.name, version: entry.version });
+    const added = entry.permissions.filter(permission => !item.permissions.includes(permission));
+    const programs = entry.process.filter(program => !item.process.includes(program));
+    const granted = changed ? describe(t, t("zdx.text.system.plugin.newAccess"), added, programs) : "";
     Modal.confirm({
       title: t("zdx.label.plugin.update"),
-      content: [versionText, granted].filter(Boolean).join(" "),
+      content: <div className="flex flex-col gap-2"><span>{versionText}</span>{(added.length > 0 || programs.length > 0) && <strong>{granted}</strong>}{trustSummary(t, entry)}</div>,
       okText: t("zdx.label.plugin.update"),
       cancelText: t("zdx.label.plugin.cancel"),
       onOk: () => {
-        void startDownload(item.id, "update");
+        void startDownload(entry, "update");
       },
     });
   }
@@ -135,37 +135,45 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
   function install(entry: CatalogEntry) {
     Modal.confirm({
       title: t("zdx.label.plugin.install"),
-      content: describe(t, entry.description, entry.permissions, entry.process),
+      content: <div className="flex flex-col gap-2"><span>{describe(t, entry.description, entry.permissions, entry.process)}</span>{trustSummary(t, entry)}</div>,
       okText: t("zdx.label.plugin.install"),
       cancelText: t("zdx.label.plugin.cancel"),
       onOk: () => {
-        void startDownload(entry.id, "install");
+        void startDownload(entry, "install");
       },
     });
   }
 
   function confirmRemove(id: string, name: string) {
+    let deleteData = false;
     Modal.confirm({
       title: t("zdx.text.system.plugin.removeTitle", { name }),
-      content: t("zdx.text.system.plugin.removeBody"),
+      content: (
+        <div className="flex flex-col gap-3">
+          <span>{t("zdx.text.system.plugin.removeBody")}</span>
+          <Checkbox onChange={event => { deleteData = event.target.checked; }}>
+            {t("zdx.label.plugin.deleteData")}
+          </Checkbox>
+        </div>
+      ),
       okText: t("zdx.label.plugin.remove"),
       cancelText: t("zdx.label.plugin.cancel"),
       okButtonProps: { danger: true },
-      onOk: () => remove(id),
+      onOk: () => remove(id, deleteData),
     });
   }
 
-  async function startDownload(id: string, kind: "install" | "update") {
+  async function startDownload(entry: CatalogEntry, kind: "install" | "update") {
+    const { id } = entry;
     if (activeDownloads.current.has(id) || removing === id) return;
     activeDownloads.current.add(id);
     setDownloads((current) => ({ ...current, [id]: { id, received: 0, total: null } }));
     setErrorCode("");
     try {
-      await pluginInstall(id, i18n.language || "zh-CN");
-      invalidatePluginInstalled();
+      await pluginInstall(entry, i18n.language || "zh-CN");
       await load();
-    } catch {
-      setErrorCode(kind);
+    } catch (error) {
+      setErrorCode(typeof error === "string" && ["busy", "signature", "approval_changed", "sandbox_unavailable", "integrity", "checksum"].includes(error) ? error : kind);
     } finally {
       activeDownloads.current.delete(id);
       setDownloads((current) => {
@@ -176,16 +184,16 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
     }
   }
 
-  async function remove(id: string) {
+  async function remove(id: string, deleteData: boolean) {
     if (activeDownloads.current.has(id) || removing) return;
     setRemoving(id);
     setErrorCode("");
     try {
-      await pluginRemove(id);
-      invalidatePluginInstalled();
+      await pluginRemove(id, deleteData);
       await load();
-    } catch {
-      setErrorCode("remove");
+    } catch (error) {
+      if (error === "cleanup_failed") await load();
+      setErrorCode(error === "busy" || error === "cleanup_failed" ? error : "remove");
     } finally {
       setRemoving("");
     }
@@ -194,7 +202,7 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
   const installedIds = new Set(installed.map((item) => item.id));
   const rows: PluginRow[] = [
     ...installed.map((item) => ({ ...item, installed: true })),
-    ...catalog.filter((item) => !installedIds.has(item.id)).map((item) => ({ ...item, installed: false, ready: false, route: "" })),
+    ...catalog.filter((item) => presence.loaded && !presence.pluginLoadFailed && !installedIds.has(item.id)).map((item) => ({ ...item, installed: false, ready: false, route: "" })),
   ];
   const keyword = query.trim().toLowerCase();
   const matches = rows.filter(item => {
@@ -212,11 +220,12 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
   const canMove = !keyword && scope !== "updates";
 
   function changeEnabled(item: PluginRow, enabled: boolean) {
+    const command = item.toggleCommand;
+    if (!command) return;
     const name = item.name;
     Modal.confirm({
       title: t(enabled ? "zdx.label.plugin.turnOn" : "zdx.label.plugin.turnOff", { name }),
-      content: enabled ? undefined : t(item.id === "ssh" || item.id === "docker"
-        ? "zdx.text.plugin.disconnect" : "zdx.text.plugin.stop", { name }),
+      content: enabled ? undefined : t("zdx.text.plugin.stop", { name }),
       okText: t(enabled ? "zdx.label.plugin.enable" : "zdx.label.plugin.disable"),
       cancelText: t("zdx.label.plugin.cancel"),
       okButtonProps: { danger: !enabled },
@@ -228,7 +237,7 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
         }
         setChanging(item.id);
         try {
-          const status = await pluginCall<{ enabled: boolean }>(item.id, item.id + ".set_enabled", { enabled });
+          const status = await pluginCall<{ enabled: boolean }>(item.id, command, { enabled });
           if (status.enabled !== enabled) throw new Error("status");
           presence.updateEnabled(item.id, enabled);
         } catch {
@@ -263,7 +272,7 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
               onClick={() => prefs.move(ids, id, target)} />
           </Tooltip>;
         })}
-        {typeof enabled === "boolean" ? (
+        {!item.toggleCommand ? null : typeof enabled === "boolean" ? (
           <Switch className="ml-2" size="small" aria-label={t("zdx.label.plugin.toggle", { name })}
             checked={enabled} loading={changing === id} disabled={Boolean(changing || downloads[id] || removing === id)}
             onChange={value => changeEnabled(item, value)} />
@@ -273,7 +282,19 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
   }
   const availableRows = ordered.filter((item) => !item.installed);
 
-  const error = errorCode === "catalog"
+  const error = errorCode === "integrity" || errorCode === "checksum"
+    ? t("zdx.text.system.plugin.integrityFailed")
+    : errorCode === "signature"
+    ? t("zdx.text.system.plugin.signatureFailed")
+    : errorCode === "approval_changed"
+    ? t("zdx.text.system.plugin.approvalChanged")
+    : errorCode === "sandbox_unavailable"
+    ? t("zdx.text.system.plugin.sandboxUnavailable")
+    : errorCode === "busy"
+    ? t("zdx.text.system.plugin.busy")
+    : errorCode === "cleanup_failed"
+    ? t("zdx.text.system.plugin.cleanupFailed")
+    : errorCode === "catalog"
     ? t("zdx.text.system.plugin.catalogFailed")
     : errorCode === "install"
       ? t("zdx.text.system.plugin.installFailed")
@@ -300,6 +321,7 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
       )}
     >
       <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
+        {import.meta.env.DEV && desktop && <PluginDevelopment />}
         <Flex gap={8} align="center" wrap>
           <Input className="min-w-[144px] flex-1" prefix={<SearchOutlined />} value={query} allowClear
             aria-label={t("zdx.label.plugin.search")} placeholder={t("zdx.placeholder.plugin.search")}
@@ -313,6 +335,8 @@ export default function PluginSettings({ presence }: { presence: Presence }) {
             <Button type="text" onClick={prefs.reset}>{t("zdx.label.plugin.reset")}</Button>
           )}
         </Flex>
+        {presence.pluginLoadFailed && <Alert type="warning" showIcon message={t("zdx.text.plugin.loadFailed")}
+          action={<Button onClick={() => void presence.refreshPlugins()}>{t("zdx.label.plugin.retry")}</Button>} />}
         {problem && <Alert type="warning" showIcon message={problem} closable onClose={() => setProblem("")} />}
         {rows.length > 0 && !matches.length && <Empty description={t("zdx.text.plugin.noMatch")} />}
         {!desktop && <Alert type="info" showIcon message={t("zdx.text.system.desktopOnly")} />}
@@ -502,4 +526,12 @@ function describe(t: TFunction, description: string, permissions: string[], proc
   const permissionText = permissions.map((permission) => t(PERMISSION_KEYS[permission] ?? permission)).join("、");
   const processText = process.length > 0 ? t("zdx.text.system.plugin.process", { names: process.join("、") }) : "";
   return [description, permissionText, processText].filter(Boolean).join(" ");
+}
+
+
+function trustSummary(t: TFunction, entry: CatalogEntry) {
+  return <>
+    <span>{entry.verified ? t("zdx.text.system.plugin.verified") : t("zdx.text.system.plugin.unsigned")}</span>
+    <span>{entry.isolated ? t("zdx.text.system.plugin.isolated") : t("zdx.text.system.plugin.trusted")}</span>
+  </>;
 }

@@ -434,6 +434,9 @@
           "symlink": "This item contains a symbolic link, so it was not copied.",
           "jump_in_use": "This host is still used as a jump by {{hosts}}.",
           "endpoint_in_use": "Docker connection {{endpoints}} still uses this host.",
+          "worker_exited": "The tool process exited. Reload the tool.",
+          "queue_full": "The tool is handling too many requests. Try again later.",
+          "execution_failed": "The tool returned an invalid result.",
           "unknown": "The action did not finish. Try again."
         }
       },

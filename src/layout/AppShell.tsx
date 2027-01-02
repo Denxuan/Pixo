@@ -1,7 +1,11 @@
+import { useDevelopmentPlugins } from "@/hooks/useDevelopmentPlugins";
+import { activeTool } from "@/utils/workspace";
 import { useToolPresence } from "@/hooks/useToolPresence";
 import { ToolSwitcher } from "@/layout/WorkspaceNav";
 import { useWorkspaceTools } from "@/hooks/useWorkspaceTools";
 import HomePage from "@/pages/Home";
+import { setPaletteShortcut } from "@/api/system";
+import { useSettingsStore } from "@/stores/settings";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -12,7 +16,6 @@ import PermissionPrompt from "@/components/PermissionPrompt";
 import UpdatePrompt from "@/components/UpdatePrompt";
 import PluginBoundary from "@/components/PluginBoundary";
 import KeepAlive from "@/layout/KeepAlive";
-import { plugins } from "@/plugins/registry";
 import { isDesktop } from "@/utils/desktop";
 import { useHostOs } from "@/hooks/useHostOs";
 
@@ -33,8 +36,6 @@ function macHost(hostOs: string | null) {
 
 function mainWindowTarget(path: string) {
   const clean = path.split("?")[0];
-  const plugin = plugins.find((item) => clean === item.route || clean === `/settings/${item.id}`);
-  if (plugin) return { path: plugin.route, openSettings: clean.startsWith("/settings/") };
   if (clean === "/settings/clipboard" || clean === "/clipboard/settings") return { path: "/clipboard", openSettings: true };
   if (clean === "/settings/screenshot") return { path: "/screenshot", openSettings: true };
   if (clean === "/settings/plugins" || clean === "/plugins") return { path: "/plugins", openSettings: false };
@@ -45,6 +46,7 @@ function mainWindowTarget(path: string) {
 }
 
 export default function AppShell() {
+  useDevelopmentPlugins();
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
@@ -57,7 +59,7 @@ export default function AppShell() {
   useEffect(() => {
     if (!isDesktop() || !showsAppChrome()) return;
     for (const plugin of installedPlugins) {
-      if (!plugin.ready || localStorage.getItem(`pixo.plugin.autoload.${plugin.id}`) !== "1") continue;
+      if (!plugin.ready || (!plugin.workspace && localStorage.getItem(`pixo.plugin.autoload.${plugin.id}`) !== "1")) continue;
       void import("@/plugins/surface").then(({ loadPluginSurface }) =>
         loadPluginSurface(plugin, { navigate, i18n, t: (key, options) => t(key, options ?? {}) }),
       );
@@ -98,6 +100,26 @@ export default function AppShell() {
   }, [navigate]);
 
   const [palette, setPalette] = useState(false);
+  const [shortcutError, setShortcutError] = useState(false);
+  useEffect(() => {
+    if (!isDesktop() || !showsAppChrome()) return;
+    let disposed = false;
+    const listener = listen("palette://open", () => {
+      setPalette(true);
+      document.getElementById("palette-search")?.focus();
+    });
+    void listener.then(async () => {
+      if (!disposed && useSettingsStore.getState().paletteShortcut) await setPaletteShortcut(true);
+    }).catch(() => {
+      if (disposed) return;
+      useSettingsStore.getState().setPaletteShortcut(false);
+      setShortcutError(true);
+    });
+    return () => {
+      disposed = true;
+      void listener.then(stop => stop(), () => undefined);
+    };
+  }, []);
   const tools = useWorkspaceTools(presence);
   useEffect(() => {
     const timers = new Map<HTMLElement, number>();
@@ -145,8 +167,7 @@ export default function AppShell() {
   }, [goHome, home, macos, navigate, palette, tools]);
 
   const chrome = showsAppChrome();
-  const installedTitle = installedPlugins.find((plugin) => plugin.route.length > 1 && location.pathname.startsWith(plugin.route))?.name;
-  const builtinPlugin = plugins.find((plugin) => location.pathname.startsWith(plugin.route));
+  const installedTitle = activeTool(installedPlugins, location.pathname)?.name;
   const fallbackTitle = home
     ? "Pixo"
     : location.pathname.startsWith("/settings")
@@ -157,7 +178,7 @@ export default function AppShell() {
           ? t("zdx.label.screenshot.title")
           : location.pathname === "/plugins"
             ? t("zdx.label.nav.plugins")
-            : installedTitle ?? (builtinPlugin ? t(builtinPlugin.nav.labelKey) : "Pixo");
+            : installedTitle ?? "Pixo";
   const toolbarTitle = pageChrome?.title ?? fallbackTitle;
 
 
@@ -201,7 +222,8 @@ export default function AppShell() {
               <KeepAlive presence={presence} />
             </PluginBoundary>
           </main>
-        <Modal open={palette} destroyOnHidden footer={null} width={680} title={t("zdx.label.nav.tools")}
+        {shortcutError && <Alert closable onClose={() => setShortcutError(false)} type="warning" message={t("zdx.text.system.paletteFailed")} />}
+        <Modal open={palette} destroyOnHidden footer={null} width={680} title={t("zdx.label.home.palette")}
           onCancel={() => setPalette(false)} afterOpenChange={open => { if (open) document.getElementById("palette-search")?.focus(); }}>
           <HomePage presence={presence} onDismiss={() => setPalette(false)} />
         </Modal>

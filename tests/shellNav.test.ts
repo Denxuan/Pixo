@@ -2,8 +2,8 @@ import { canGoBack, homeMatches, shellPane } from "@/utils/shellNav";
 import { expect, test } from "vitest";
 
 const plugins = [
-  { id: "ssh", route: "/ssh" },
-  { id: "docker", route: "/docker" },
+  { id: "widget", route: "/widget" },
+  { id: "sample", route: "/sample" },
 ];
 
 test("shell panes cover tools, plugins, and settings", () => {
@@ -11,7 +11,7 @@ test("shell panes cover tools, plugins, and settings", () => {
   expect(shellPane("/clipboard/settings", plugins)).toBe("clipboard");
   expect(shellPane("/settings/data", plugins)).toBe("settings");
   expect(shellPane("/settings/plugins", plugins)).toBe("plugins");
-  expect(shellPane("/ssh", plugins)).toBe("plugin:ssh");
+  expect(shellPane("/widget", plugins)).toBe("plugin:widget");
   expect(shellPane("/missing", plugins)).toBeNull();
 });
 
@@ -22,8 +22,8 @@ test("history back is available after the first entry", () => {
 });
 
 test("home search matches title or description", () => {
-  expect(homeMatches("ssh", "SSH", "连接远程主机")).toBe(true);
-  expect(homeMatches("远程", "SSH", "连接远程主机")).toBe(true);
-  expect(homeMatches("brew", "SSH", "连接远程主机")).toBe(false);
-  expect(homeMatches("  ", "SSH", "连接远程主机")).toBe(true);
+  expect(homeMatches("widget", "WIDGET", "连接远程主机")).toBe(true);
+  expect(homeMatches("远程", "WIDGET", "连接远程主机")).toBe(true);
+  expect(homeMatches("demo", "WIDGET", "连接远程主机")).toBe(false);
+  expect(homeMatches("  ", "WIDGET", "连接远程主机")).toBe(true);
 });

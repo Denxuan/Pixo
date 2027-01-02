@@ -434,6 +434,9 @@
           "symlink": "这一项包含符号链接，没有复制。",
           "jump_in_use": "这台主机还被跳板使用：{{hosts}}",
           "endpoint_in_use": "Docker 连接 {{endpoints}} 还在使用这台主机。",
+          "worker_exited": "工具进程已退出，请重新加载工具。",
+          "queue_full": "工具正在处理过多请求，请稍后重试。",
+          "execution_failed": "工具未能返回有效结果。",
           "unknown": "操作没有完成，请稍后再试。"
         }
       },

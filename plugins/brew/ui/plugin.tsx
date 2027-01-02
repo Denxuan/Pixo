@@ -3,7 +3,7 @@ import en from "@plugins/brew/ui/lang/en.json";
 import { brewSetEnabled, brewStatus } from "@plugins/brew/ui/api";
 import BrewPage from "@plugins/brew/ui/pages/Brew";
 import { brewToggle } from "@plugins/brew/ui/toggle";
-import type { PixoPlugin } from "@/plugins/types";
+import type { PixoPlugin } from "@pixo/plugin-sdk";
 
 export const brewPlugin: PixoPlugin = {
   id: "brew",

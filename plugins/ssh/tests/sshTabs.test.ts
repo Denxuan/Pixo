@@ -1,5 +1,5 @@
-import { pushRecent } from "@/utils/sshSessions";
-import { moveSession, paneSize, focusExistingSession, sshEndpoint, tabsAfterClose } from "@/utils/sshTabs";
+import { pushRecent } from "@plugins/ssh/ui/lib/sshSessions";
+import { moveSession, paneSize, focusExistingSession, sshEndpoint, tabsAfterClose } from "@plugins/ssh/ui/lib/sshTabs";
 import { expect, test } from "vitest";
 
 const tabs = [{ key: "a" }, { key: "b" }, { key: "c" }];

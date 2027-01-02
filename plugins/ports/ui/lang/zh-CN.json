@@ -1,0 +1,54 @@
+{
+  "zdx": {
+    "label": {
+      "ports": {
+        "title": "端口与进程",
+        "auto": "每 5 秒刷新",
+        "refresh": "刷新",
+        "search": "搜索端口与进程",
+        "protocol": "协议",
+        "family": "地址族",
+        "all": "全部",
+        "favorites": "仅收藏",
+        "docker": "关联 Docker",
+        "port": "端口",
+        "process": "进程",
+        "pid": "PID",
+        "address": "本地地址",
+        "actions": "操作",
+        "details": "详情",
+        "star": "收藏端口 {{port}}",
+        "open": "用 {{protocol}} 打开",
+        "cpu": "CPU",
+        "memory": "驻留内存",
+        "elapsed": "运行时间",
+        "cwd": "工作目录",
+        "command": "启动命令",
+        "reveal": "显示启动命令（可能包含密钥）",
+        "stop": "停止进程",
+        "force": "强制结束",
+        "cancel": "取消"
+      }
+    },
+    "text": {
+      "ports": {
+        "denied": "权限不足、进程已退出或不支持此操作。Windows 正常停止需要进程有主窗口。",
+        "unavailable": "请检查 macOS 的 lsof、Linux 的 ss 和 ps 或 Windows 的 PowerShell。",
+        "stale": "端口归属或进程已变化，操作已取消。请刷新后重试。",
+        "docker": "无法读取本机 Docker 映射，请检查 Docker CLI 和引擎。",
+        "disabled": "请先在插件管理中启用端口与进程。",
+        "failed": "操作失败，请刷新后重试。",
+        "count": "共 {{total}} 条 · TCP 监听 {{tcp}} · UDP 绑定 {{udp}}",
+        "stop": "停止 {{name}}（PID {{pid}}，端口 {{port}}）？该进程的所有连接都可能中断。",
+        "force": "强制结束 {{name}}（PID {{pid}}，端口 {{port}}）？未保存的数据可能丢失，所有连接都将中断。",
+        "sent": "已发送停止请求。请刷新确认端口是否释放。",
+        "partial": "当前系统或权限不提供部分进程信息，缺失项显示为横线。"
+      }
+    },
+    "placeholder": {
+      "ports": {
+        "search": "端口、进程名、PID 或地址"
+      }
+    }
+  }
+}

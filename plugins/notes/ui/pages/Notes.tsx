@@ -1,4 +1,4 @@
-import PaneGrip, { usePaneWidth } from "@/components/PaneGrip";
+import { PaneGrip, usePaneWidth } from "@pixo/plugin-sdk";
 import { createSaveQueue } from "@plugins/notes/ui/saveQueue";
 import {
   CaretRightOutlined,
@@ -49,8 +49,8 @@ import { replaceNoteText, type EditorBridge } from "@plugins/notes/ui/find";
 import { imageFiles, readFileBase64 } from "@plugins/notes/ui/image";
 import LiveEditor from "@plugins/notes/ui/components/LiveEditor";
 import SourceEditor from "@plugins/notes/ui/components/SourceEditor";
-import Page from "@/components/Page";
-import ToolState from "@/components/ToolState";
+import { Page } from "@pixo/plugin-sdk";
+import { ToolState } from "@pixo/plugin-sdk";
 
 function errorText(t: (key: string) => string, code: string) {
   const key = `zdx.text.notes.error.${code}`;

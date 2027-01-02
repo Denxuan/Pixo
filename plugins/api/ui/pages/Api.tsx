@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { CloseOutlined, DeleteOutlined, EnvironmentOutlined, ExportOutlined, ImportOutlined, PlayCircleOutlined, PoweroffOutlined, ReloadOutlined, SaveOutlined, UndoOutlined } from "@ant-design/icons";
 import { Splitter } from "antd";
-import { eventMatchesShortcut } from "@/utils/shortcut";
+import { eventMatchesShortcut } from "@pixo/plugin-sdk";
 
 import {
   ApiRequestError,
@@ -45,9 +45,9 @@ import { apiErrorText } from "@plugins/api/ui/message";
 import { SAVE_REQUEST_SHORTCUT } from "@plugins/api/ui/saveShortcut";
 import { folderSubtreeIds, requestTabKey, retargetTab, scratchTabKey, tabCloseTargets, tabsAfterClose, tabsAfterCloseMany } from "@plugins/api/ui/tabs";
 import type { ApiSettings, ApiStatus, Collection, Draft, Environments, ProtoMethod, ProtoSet, RequestProtocol } from "@plugins/api/ui/types";
-import Page from "@/components/Page";
-import { SettingRow } from "@/components/SettingGroup";
-import ToolState from "@/components/ToolState";
+import { Page } from "@pixo/plugin-sdk";
+import { SettingRow } from "@pixo/plugin-sdk";
+import { ToolState } from "@pixo/plugin-sdk";
 
 const emptyView: ResponseView = { result: null, bodyText: "", messages: [], error: "", liveStatus: "" };
 

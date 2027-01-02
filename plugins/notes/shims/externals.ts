@@ -6,17 +6,17 @@ export type PixoExternals = {
   useTranslation: typeof import("react-i18next").useTranslation;
   useLocation: typeof import("react-router").useLocation;
   useNavigate: typeof import("react-router").useNavigate;
-  Page: typeof import("@/components/Page").default;
-  ToolState: typeof import("@/components/ToolState").default;
-  SettingGroup: typeof import("@/components/SettingGroup").SettingGroup;
-  SettingRow: typeof import("@/components/SettingGroup").SettingRow;
+  Page: typeof import("@pixo/plugin-sdk").Page;
+  ToolState: typeof import("@pixo/plugin-sdk").ToolState;
+  SettingGroup: typeof import("@pixo/plugin-sdk").SettingGroup;
+  SettingRow: typeof import("@pixo/plugin-sdk").SettingRow;
   invoke: <T>(command: string, payload?: Record<string, unknown>) => Promise<T>;
   listen: (event: string, handler: (payload: unknown) => void) => Promise<() => void>;
   openUrl: (url: string) => Promise<void>;
   revealItemInDir: (path: string) => Promise<void>;
-  useSettingsStore: typeof import("@/stores/settings").useSettingsStore;
-  isDarkTheme: typeof import("@/utils/theme").isDarkTheme;
-  inkFrameStyle: typeof import("@/utils/theme").inkFrameStyle;
+  useSettingsStore: typeof import("@pixo/plugin-sdk").useSettingsStore;
+  isDarkTheme: typeof import("@pixo/plugin-sdk").isDarkTheme;
+  inkFrameStyle: typeof import("@pixo/plugin-sdk").inkFrameStyle;
 };
 
 export function externals(): PixoExternals {

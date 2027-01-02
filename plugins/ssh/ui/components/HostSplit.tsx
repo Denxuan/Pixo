@@ -1,4 +1,4 @@
-import { clampHostPane, DEFAULT_HOST_PANE, hostPaneBounds, readHostPaneWidth } from "@/utils/sshLayout";
+import { clampHostPane, DEFAULT_HOST_PANE, hostPaneBounds, readHostPaneWidth } from "@plugins/ssh/ui/lib/sshLayout";
 
 const HOST_PANE_KEY = "pixo-ssh-host-pane";
 

@@ -1,9 +1,9 @@
-import { SshRequestError, sshForgetKnownHost, sshKnownHosts, sshSetKeepalive, sshStatus } from "@/api/ssh";
-import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { SshRequestError, sshForgetKnownHost, sshKnownHosts, sshSetKeepalive, sshStatus } from "@plugins/ssh/ui/api";
+import { SettingGroup, SettingRow } from "@pixo/plugin-sdk";
 import { SshExport, SshPlace } from "../settings";
-import type { SshStatus, TrustedHost } from "@/types/ssh";
-import { isDesktop } from "@/utils/desktop";
-import { sshErrorText } from "@/utils/sshMessage";
+import type { SshStatus, TrustedHost } from "@plugins/ssh/ui/types";
+import { isDesktop } from "@pixo/plugin-sdk";
+import { sshErrorText } from "@plugins/ssh/ui/lib/sshMessage";
 
 export default function SshSettingsPage() {
   const { t } = useTranslation();

@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
-import { sshExportHosts, sshImportHosts, sshStatus, type HostImportReport } from "@/api/ssh";
-import { SettingRow } from "@/components/SettingGroup";
-import { isDesktop } from "@/utils/desktop";
+import { sshExportHosts, sshImportHosts, sshStatus, type HostImportReport } from "@plugins/ssh/ui/api";
+import { SettingRow } from "@pixo/plugin-sdk";
+import { isDesktop } from "@pixo/plugin-sdk";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 type Notice = (message: string) => void;

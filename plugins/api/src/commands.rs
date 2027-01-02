@@ -44,7 +44,12 @@ pub fn dispatch(command: &str, payload: &Value) -> Result<Value, ApiError> {
         "api.variable_delete" => app.variable_delete(text(payload, "scope"), need_i64(payload, "ownerId")?, text(payload, "name")),
         "api.exchange_send" => {
             let send: SendPayload = serde_json::from_value(payload.clone()).map_err(|_| ApiError::invalid())?;
-            app.exchange_send(send)
+            let streams = [send.events, send.output];
+            let result = app.exchange_send(send);
+            for stream in streams.into_iter().filter(|id| *id != 0) {
+                crate::host::stream(stream, 2, &[]);
+            }
+            result
         }
         "api.exchange_cancel" => app.exchange_cancel(need_u64(payload, "exchangeId")?),
         "api.exchange_frame" => app.exchange_frame(need_u64(payload, "exchangeId")?, text(payload, "text")),

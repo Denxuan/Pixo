@@ -151,39 +151,6 @@ pub fn system_data_profile(app: AppHandle) -> Result<DataProfile, String> {
 }
 
 #[tauri::command]
-pub async fn system_export_bundle(
-    _app: AppHandle,
-    _kind: String,
-    title: String,
-) -> Result<bool, String> {
-    if title.trim().is_empty() || title.chars().count() > 80 {
-        return Err("invalid_input".into());
-    }
-    Err("invalid_input".into())
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BundleReport {
-    pub imported: u32,
-    pub skipped: u32,
-    pub unmatched: u32,
-    pub dropped: u32,
-}
-
-#[tauri::command]
-pub async fn system_import_bundle(
-    _app: AppHandle,
-    _kind: String,
-    title: String,
-) -> Result<Option<BundleReport>, String> {
-    if title.trim().is_empty() || title.chars().count() > 80 {
-        return Err("invalid_input".into());
-    }
-    Err("invalid_input".into())
-}
-
-#[tauri::command]
 pub fn system_check_update(app: AppHandle) -> Result<UpdateStatus, String> {
     let current = app.package_info().version.to_string();
     let response = ureq::AgentBuilder::new()

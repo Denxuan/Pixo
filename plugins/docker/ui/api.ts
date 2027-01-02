@@ -70,11 +70,11 @@ export function toDockerError(error: unknown): DockerRequestError {
 }
 
 async function openRaw(channel: Channel<unknown>) {
-  return invoke<number>("plugin_open_stream", { channel });
+  return invoke<number>("plugin_open_stream", { id: "docker", channel });
 }
 
 async function openJson<T>(channel: Channel<T>) {
-  return invoke<number>("plugin_open_json", { channel });
+  return invoke<number>("plugin_open_json", { id: "docker", channel });
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {

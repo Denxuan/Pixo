@@ -1,9 +1,9 @@
 import type { TFunction } from "i18next";
 import type { MenuProps } from "antd";
-import { SshRequestError, sshCreateFile, sshEditFile, sshListDir, sshMakeDir, sshRemove, sshRename, sshSetMode } from "@/api/ssh";
-import type { SshRemoteEntry, SshRemoteListing } from "@/types/ssh";
-import { formatBytes } from "@/utils/sshTransfer";
-import { sshErrorText } from "@/utils/sshMessage";
+import { SshRequestError, sshCreateFile, sshEditFile, sshListDir, sshMakeDir, sshRemove, sshRename, sshSetMode } from "@plugins/ssh/ui/api";
+import type { SshRemoteEntry, SshRemoteListing } from "@plugins/ssh/ui/types";
+import { formatBytes } from "@plugins/ssh/ui/lib/sshTransfer";
+import { sshErrorText } from "@plugins/ssh/ui/lib/sshMessage";
 import { AimOutlined, CloseOutlined, EditOutlined, FileAddOutlined, FolderAddOutlined, ReloadOutlined } from "@ant-design/icons";
 
 function validName(name: string) {

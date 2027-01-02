@@ -2,8 +2,8 @@ import { yaml } from "@codemirror/lang-yaml";
 import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
 
-import { useSettingsStore } from "@/stores/settings";
-import { inkFrameStyle, isDarkTheme } from "@/utils/theme";
+import { useSettingsStore } from "@pixo/plugin-sdk";
+import { inkFrameStyle, isDarkTheme } from "@pixo/plugin-sdk";
 
 const extensions = [yaml(), EditorView.lineWrapping];
 

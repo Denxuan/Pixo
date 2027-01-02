@@ -1,6 +1,6 @@
 import { externals } from "./externals";
 
-type SettingsStore = typeof import("@/stores/settings").useSettingsStore;
+type SettingsStore = typeof import("@pixo/plugin-sdk").useSettingsStore;
 
 export const useSettingsStore = new Proxy((() => undefined) as unknown as SettingsStore, {
   apply(_target, thisArg, args: unknown[]) {

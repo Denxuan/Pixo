@@ -242,8 +242,8 @@ xterm 不属于框架 API，按项目规则显式导入，不加入自动导入�
 
 ### 6.1 位置
 
-- 数据库：`<app_data_dir>/ssh/hosts.db`，开启 WAL。
-- 指纹：`<app_data_dir>/ssh/known_hosts`，OpenSSH 格式；用户的 `~/.ssh/known_hosts` 只读不写。
+- 数据库：`<app_data_dir>/plugin-data/hosts/hosts.db`，开启 WAL。
+- 指纹：`<app_data_dir>/plugin-data/ssh/known_hosts`，OpenSSH 格式；用户的 `~/.ssh/known_hosts` 只读不写。
 - 钥匙串条目：服务名 `pixo.ssh`，账户名为 `<host_id>:password` 或 `<host_id>:passphrase`。
 
 ### 6.2 表结构

@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
-import { SshRequestError } from "@/api/ssh";
-import type { SshSessionEvent } from "@/types/ssh";
-import { sshErrorText } from "@/utils/sshMessage";
+import { SshRequestError } from "@plugins/ssh/ui/api";
+import type { SshSessionEvent } from "@plugins/ssh/ui/types";
+import { sshErrorText } from "@plugins/ssh/ui/lib/sshMessage";
 
 type PromptEvent = Extract<SshSessionEvent, { type: "prompt" }>;
 

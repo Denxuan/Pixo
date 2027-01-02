@@ -398,6 +398,9 @@
           "config_unreadable": "无法读取 SSH 配置。",
           "transfer_failed": "这个文件没有传完。",
           "desktop_only": "SSH 只能在 Pixo 桌面版中使用。",
+          "worker_exited": "工具进程已退出，请重新加载工具。",
+          "queue_full": "工具正在处理过多请求，请稍后重试。",
+          "execution_failed": "工具未能返回有效结果。",
           "unknown": "操作没有完成，请稍后再试。"
         }
       },

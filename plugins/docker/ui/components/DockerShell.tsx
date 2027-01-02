@@ -4,8 +4,8 @@ import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 import { Channel } from "@tauri-apps/api/core";
 
 import { DockerRequestError, dockerExecClose, dockerExecOpen, dockerExecResize, dockerExecWrite, type DockerExecEvent } from "@plugins/docker/ui/api";
-import { useSettingsStore } from "@/stores/settings";
-import { isDarkTheme } from "@/utils/theme";
+import { useSettingsStore } from "@pixo/plugin-sdk";
+import { isDarkTheme } from "@pixo/plugin-sdk";
 import { dockerErrorText } from "@plugins/docker/ui/message";
 import { TERMINAL_FONT, terminalBytes, terminalTheme } from "@plugins/docker/ui/terminal";
 

@@ -1,3 +1,4 @@
+import { signDownloads } from "./plugin-signatures.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -431,6 +432,7 @@ function main(argv) {
     });
     const out = argValue(argv, "--out");
     mkdirSync(dirname(out), { recursive: true });
+    signDownloads(result.catalog, argValue(argv, "--plugin"), process.env.PIXO_PLUGIN_SIGNING_KEY, process.env.PIXO_PLUGIN_PUBLIC_KEY);
     writeFileSync(out, `${JSON.stringify(result.catalog, null, 2)}\n`);
     writeNameList(argValue(argv, "--upload-list"), result.upload);
     writeNameList(argValue(argv, "--delete-list"), result.delete);

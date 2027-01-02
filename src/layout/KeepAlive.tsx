@@ -7,23 +7,14 @@ import ScreenshotPage from "@/pages/Screenshot";
 import SystemSettingsPage from "@/pages/SystemSettings";
 import { pluginInstalled } from "@/api/plugins";
 import { PageActiveContext } from "@/components/PageChrome";
-import { plugins } from "@/plugins/registry";
 import { shellPane, type ShellPane } from "@/utils/shellNav";
-
-function paneRoutes(installed: Array<{ id: string; route: string }>) {
-  return [
-    ...plugins.map((plugin) => ({ id: plugin.id, route: plugin.route })),
-    ...installed.filter((plugin) => plugin.route.length > 1),
-  ];
-}
 
 export default function KeepAlive({ presence }: { presence: ReturnType<typeof useToolPresence> }) {
   const { i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const { plugins: installed, loaded } = presence;
-  const routes = paneRoutes(installed);
-  const pane = shellPane(location.pathname, routes);
+  const pane = shellPane(location.pathname, installed);
   const [visited, setVisited] = useState<ShellPane[]>(() => (pane ? [pane] : []));
 
   useEffect(() => {
@@ -66,7 +57,6 @@ export default function KeepAlive({ presence }: { presence: ReturnType<typeof us
       "screenshot",
       "plugins",
       "settings",
-      ...plugins.map((plugin) => `plugin:${plugin.id}` as const),
       ...installed.map((plugin) => `plugin:${plugin.id}` as const),
     ]);
     setVisited((current) => current.filter((item) => alive.has(item)));
@@ -85,10 +75,6 @@ export default function KeepAlive({ presence }: { presence: ReturnType<typeof us
     ...installed.filter((plugin) => plugin.route.length > 1).map((plugin) => ({
       key: `plugin:${plugin.id}` as const,
       node: <InstalledPluginPage plugin={plugin} />,
-    })),
-    ...plugins.map((plugin) => ({
-      key: `plugin:${plugin.id}` as const,
-      node: <plugin.Page />,
     })),
   ];
 

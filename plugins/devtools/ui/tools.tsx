@@ -13,6 +13,21 @@ export const TOOLS = [
   { id: "rsa", icon: SecurityScanOutlined, labelKey: "zdx.label.devtools.tool.rsa", textKey: "zdx.text.devtools.tool.rsa" },
   { id: "regex", icon: CodeOutlined, labelKey: "zdx.label.devtools.tool.regex", textKey: "zdx.text.devtools.tool.regex" },
   { id: "json", icon: DiffOutlined, labelKey: "zdx.label.devtools.tool.json", textKey: "zdx.text.devtools.tool.json" },
+  { id: "formats", icon: SwapOutlined, labelKey: "zdx.label.devtools.tool.formats", textKey: "zdx.text.devtools.tool.formats" },
+  { id: "model", icon: CodeOutlined, labelKey: "zdx.label.devtools.tool.model", textKey: "zdx.text.devtools.tool.model" },
+  { id: "sql", icon: CodeOutlined, labelKey: "zdx.label.devtools.tool.sql", textKey: "zdx.text.devtools.tool.sql" },
+  { id: "path", icon: CodeOutlined, labelKey: "zdx.label.devtools.tool.path", textKey: "zdx.text.devtools.tool.path" },
+  { id: "diff", icon: DiffOutlined, labelKey: "zdx.label.devtools.tool.diff", textKey: "zdx.text.devtools.tool.diff" },
+  { id: "text", icon: CodeOutlined, labelKey: "zdx.label.devtools.tool.text", textKey: "zdx.text.devtools.tool.text" },
+  { id: "codec", icon: SwapOutlined, labelKey: "zdx.label.devtools.tool.codec", textKey: "zdx.text.devtools.tool.codec" },
+  { id: "radix", icon: NumberOutlined, labelKey: "zdx.label.devtools.tool.radix", textKey: "zdx.text.devtools.tool.radix" },
+  { id: "storage", icon: SwapOutlined, labelKey: "zdx.label.devtools.tool.storage", textKey: "zdx.text.devtools.tool.storage" },
+  { id: "cidr", icon: NumberOutlined, labelKey: "zdx.label.devtools.tool.cidr", textKey: "zdx.text.devtools.tool.cidr" },
+  { id: "dates", icon: ClockCircleOutlined, labelKey: "zdx.label.devtools.tool.dates", textKey: "zdx.text.devtools.tool.dates" },
+  { id: "lookup", icon: CodeOutlined, labelKey: "zdx.label.devtools.tool.lookup", textKey: "zdx.text.devtools.tool.lookup" },
+  { id: "file", icon: SafetyOutlined, labelKey: "zdx.label.devtools.tool.file", textKey: "zdx.text.devtools.tool.file" },
+  { id: "certificate", icon: SafetyCertificateOutlined, labelKey: "zdx.label.devtools.tool.certificate", textKey: "zdx.text.devtools.tool.certificate" },
+  { id: "qr", icon: NumberOutlined, labelKey: "zdx.label.devtools.tool.qr", textKey: "zdx.text.devtools.tool.qr" },
 ] as const;
 
 export type ToolId = (typeof TOOLS)[number]["id"];
@@ -20,5 +35,7 @@ export type ToolId = (typeof TOOLS)[number]["id"];
 export const toolGroups: { id: string; accent: string; tools: ToolId[] }[] = [
   {id:"generate", accent:"#2983d2", tools:["timestamp","cron","uuid","password"]},
   {id:"convert", accent:"#159679", tools:["json","regex","base64","jwt"]},
-  {id:"security", accent:"#9868dc", tools:["cipher","hmac","rsa","bcrypt"]},
+  {id:"data", accent:"#147da3", tools:["formats","model","sql","path","diff","text","codec"]},
+  {id:"utils", accent:"#b37224", tools:["radix","storage","cidr","dates","lookup","qr"]},
+  {id:"security", accent:"#9868dc", tools:["cipher","hmac","rsa","bcrypt","file","certificate"]},
 ];

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { dropHits, dropHitsAny, formatBytes, formatRate, formatRemaining, reduceTransfer, transferCanRetry, transferClosesItself, transferPace, transferPercent, type SshTransferEvent, type TransferRow } from "@/utils/sshTransfer";
+import { dropHits, dropHitsAny, formatBytes, formatRate, formatRemaining, reduceTransfer, transferCanRetry, transferClosesItself, transferPace, transferPercent, type SshTransferEvent, type TransferRow } from "@plugins/ssh/ui/lib/sshTransfer";
 
 test("tracks one upload from start to finish", () => {
     const events: SshTransferEvent[] = [

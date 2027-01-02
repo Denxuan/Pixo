@@ -1,6 +1,6 @@
 import { dockerSetImageUpdates, dockerStatus } from "@plugins/docker/ui/api";
-import { SettingGroup, SettingRow } from "@/components/SettingGroup";
-import { isDesktop } from "@/utils/desktop";
+import { SettingGroup, SettingRow } from "@pixo/plugin-sdk";
+import { isDesktop } from "@pixo/plugin-sdk";
 
 export default function DockerSettingsPage({ onImageUpdates }: { onImageUpdates?: (enabled: boolean) => void }) {
   const { t } = useTranslation();

@@ -14,7 +14,7 @@ import {
 } from "@plugins/sdk/ui/workflows";
 import ProjectEditor from "@plugins/sdk/ui/ProjectEditor";
 import ToolBadge from "@plugins/sdk/ui/ToolBadge";
-import Page from "@/components/Page";
+import { Page } from "@pixo/plugin-sdk";
 import {
   ids,
   tools,

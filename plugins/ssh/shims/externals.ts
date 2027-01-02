@@ -6,12 +6,12 @@ export type PixoExternals = {
   useTranslation: typeof import("react-i18next").useTranslation;
   useLocation: typeof import("react-router").useLocation;
   useNavigate: typeof import("react-router").useNavigate;
-  Page: typeof import("@/components/Page").default;
-  ToolState: typeof import("@/components/ToolState").default;
-  SettingGroup: typeof import("@/components/SettingGroup").SettingGroup;
-  SettingRow: typeof import("@/components/SettingGroup").SettingRow;
-  useSettingsStore: typeof import("@/stores/settings").useSettingsStore;
-  useSshAppearanceStore: typeof import("@/stores/sshAppearance").useSshAppearanceStore;
+  Page: typeof import("@pixo/plugin-sdk").Page;
+  ToolState: typeof import("@pixo/plugin-sdk").ToolState;
+  SettingGroup: typeof import("@pixo/plugin-sdk").SettingGroup;
+  SettingRow: typeof import("@pixo/plugin-sdk").SettingRow;
+  useSettingsStore: typeof import("@pixo/plugin-sdk").useSettingsStore;
+  useSshAppearanceStore: typeof import("@plugins/ssh/ui/lib/sshAppearanceStore").useSshAppearanceStore;
 };
 
 export function externals(): PixoExternals {

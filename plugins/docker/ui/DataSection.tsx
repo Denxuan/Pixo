@@ -2,8 +2,8 @@ import type { TFunction } from "i18next";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import { dockerExportEndpoints, dockerImportEndpoints, dockerStatus, toDockerError, type DockerRequestError } from "@plugins/docker/ui/api";
-import { SettingRow } from "@/components/SettingGroup";
-import { isDesktop } from "@/utils/desktop";
+import { SettingRow } from "@pixo/plugin-sdk";
+import { isDesktop } from "@pixo/plugin-sdk";
 
 type Notice = (message: string) => void;
 

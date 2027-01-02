@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
-import { SshRequestError, sshDeleteSnippet, sshForwardClose, sshForwardOpen, sshForwards, sshSaveSnippet, sshSnippets } from "@/api/ssh";
-import type { SshForward, SshSnippet } from "@/types/ssh";
-import { sshErrorText } from "@/utils/sshMessage";
+import { SshRequestError, sshDeleteSnippet, sshForwardClose, sshForwardOpen, sshForwards, sshSaveSnippet, sshSnippets } from "@plugins/ssh/ui/api";
+import type { SshForward, SshSnippet } from "@plugins/ssh/ui/types";
+import { sshErrorText } from "@plugins/ssh/ui/lib/sshMessage";
 
 export default function SessionExtras({
   sessionId,

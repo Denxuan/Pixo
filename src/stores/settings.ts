@@ -15,6 +15,8 @@ export function migrateSettings(persisted: unknown, version: number): Record<str
 export const useSettingsStore = createZustandStore<{
   mode: ThemeMode;
   language: Language;
+  paletteShortcut: boolean;
+  setPaletteShortcut: (enabled: boolean) => void;
   background: boolean;
   trayIcon: TrayIconId;
   introduced: boolean;
@@ -26,6 +28,8 @@ export const useSettingsStore = createZustandStore<{
 }>()(persist((set) => ({
   mode: "system",
   language: "zh-CN",
+  paletteShortcut: false,
+  setPaletteShortcut: (paletteShortcut) => set({ paletteShortcut }),
   background: false,
   trayIcon: "board",
   introduced: false,

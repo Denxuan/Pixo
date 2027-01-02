@@ -1,13 +1,10 @@
 import { clipboardSetEnabled } from "@/api/clipboard";
 import { permissionsOpen, permissionsPrepare, permissionsStatus, type SystemPermission } from "@/api/permissions";
-import { pluginsFor } from "@/plugins/registry";
 import { ScreenshotRequestError, openScreenRecordingSettings, screenshotRequestAccess, screenshotSetEnabled, screenshotStatus } from "@/api/screenshot";
 import { useSettingsStore } from "@/stores/settings";
 import { isDesktop } from "@/utils/desktop";
 import { holdPermissionPrompt } from "@/utils/permissionGate";
-import { useHostOs } from "@/hooks/useHostOs";
 import { screenshotErrorText } from "@/utils/screenshotMessage";
-import { arrangeSidebar } from "@/utils/navPlace";
 
 type Step = "tools" | "access" | "ready";
 
@@ -26,7 +23,6 @@ const DAILY: ToolCardModel[] = [
 export default function FirstRun() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { token } = antdTheme.useToken();
   const introduced = useSettingsStore((state) => state.introduced);
   const setIntroduced = useSettingsStore((state) => state.setIntroduced);
   const hydrated = useSyncExternalStore(
@@ -41,17 +37,6 @@ export default function FirstRun() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const desktop = isDesktop();
-  const hostOs = useHostOs();
-  const introducedPlugins = arrangeSidebar(pluginsFor(hostOs).map((plugin) => ({
-    id: plugin.id,
-    order: plugin.order,
-    group: plugin.firstRun.group,
-    titleKey: plugin.firstRun.titleKey,
-    bodyKey: plugin.firstRun.bodyKey,
-    enable: () => plugin.setEnabled(true),
-  })));
-  const daily = [...DAILY, ...introducedPlugins.common];
-  const more = introducedPlugins.more;
   const open = desktop && hydrated && !introduced;
 
   function finish(go = false) {
@@ -90,7 +75,7 @@ export default function FirstRun() {
     setBusy(true);
     setNotice("");
     try {
-      const selected = [...daily, ...more].filter((tool) => choice.includes(tool.id));
+      const selected = DAILY.filter((tool) => choice.includes(tool.id));
       for (const tool of selected) await tool.enable();
       const blocked = await collectAccess();
       setStep(blocked ? "access" : "ready");
@@ -124,14 +109,8 @@ export default function FirstRun() {
           <Typography.Paragraph style={{ margin: 0 }}>{t("zdx.text.intro.tools")}</Typography.Paragraph>
           <div role="group" aria-label={t("zdx.label.intro.tools")} className="flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2">
-            {daily.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice.includes(tool.id)} onSelect={toggle} />)}
+            {DAILY.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice.includes(tool.id)} onSelect={toggle} />)}
           </div>
-          {more.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <Typography.Text style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>{t("zdx.label.nav.more")}</Typography.Text>
-              {more.map((tool) => <ToolCard key={tool.id} tool={tool} selected={choice.includes(tool.id)} onSelect={toggle} />)}
-            </div>
-          )}
           </div>
           <Flex gap={8} wrap>
             <Button type="primary" loading={busy} onClick={() => void applyTools()}>{t("zdx.label.intro.continue")}</Button>

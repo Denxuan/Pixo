@@ -1,6 +1,6 @@
-import { httpRanges, pathAt, pathAtColumn } from "@/utils/sshLinks";
-import { shellSingleQuote } from "@/utils/sshQuote";
-import { parseOpenHosts } from "@/utils/sshSessions";
+import { httpRanges, pathAt, pathAtColumn } from "@plugins/ssh/ui/lib/sshLinks";
+import { shellSingleQuote } from "@plugins/ssh/ui/lib/sshQuote";
+import { parseOpenHosts } from "@plugins/ssh/ui/lib/sshSessions";
 import { expect, test } from "vitest";
 
 test("http links drop trailing punctuation", () => {

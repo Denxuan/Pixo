@@ -2,8 +2,8 @@ import { json } from "@codemirror/lang-json";
 import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
 
-import { useSettingsStore } from "@/stores/settings";
-import { inkFrameStyle, isDarkTheme } from "@/utils/theme";
+import { useSettingsStore } from "@pixo/plugin-sdk";
+import { inkFrameStyle, isDarkTheme } from "@pixo/plugin-sdk";
 
 export default function JsonEditor({
   value,

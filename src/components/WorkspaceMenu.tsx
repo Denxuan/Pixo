@@ -16,7 +16,6 @@ const symbols: Record<string,string> = {
   images: "M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5",
   networks: "M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM5 16v-4h14v4M12 8v4",
   compose: "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
-  ssh: "M2 4h20v16H2zM6 9l3 3-3 3M12 15h5",
   local: "M2 4h20v13H2zM12 17v4M8 21h8",
   formula: "M9 3h6M10 3v7L4 20h16l-6-10V3M8 14h8",
   cask: "M4 5h16v16H4zM8 8V5a4 4 0 0 1 8 0v3",

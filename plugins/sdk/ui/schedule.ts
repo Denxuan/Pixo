@@ -80,4 +80,9 @@ export function startSchedule(call: Caller, t: Translate, navigate: (path: strin
   };
   window.addEventListener("pixo-sdk-schedule", restart);
   restart();
+  const stop = win.pixoSdkStop;
+  return () => {
+    stop();
+    if (win.pixoSdkStop === stop) delete win.pixoSdkStop;
+  };
 }

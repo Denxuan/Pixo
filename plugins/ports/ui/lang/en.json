@@ -1,0 +1,54 @@
+{
+  "zdx": {
+    "label": {
+      "ports": {
+        "title": "Ports & Processes",
+        "auto": "Refresh every 5s",
+        "refresh": "Refresh",
+        "search": "Search ports and processes",
+        "protocol": "Protocol",
+        "family": "Address family",
+        "all": "All",
+        "favorites": "Favorites",
+        "docker": "Map Docker",
+        "port": "Port",
+        "process": "Process",
+        "pid": "PID",
+        "address": "Local address",
+        "actions": "Actions",
+        "details": "Details",
+        "star": "Favorite port {{port}}",
+        "open": "Open with {{protocol}}",
+        "cpu": "CPU",
+        "memory": "Resident memory",
+        "elapsed": "Uptime",
+        "cwd": "Working directory",
+        "command": "Command",
+        "reveal": "Reveal command (may contain secrets)",
+        "stop": "Stop process",
+        "force": "Force quit",
+        "cancel": "Cancel"
+      }
+    },
+    "text": {
+      "ports": {
+        "denied": "Access denied, process exited or operation unsupported. On Windows a graceful stop requires a main window.",
+        "unavailable": "Check lsof on macOS, ss and ps on Linux or PowerShell on Windows.",
+        "stale": "The process or binding changed. Refresh and try again.",
+        "docker": "Cannot read local mappings. Check the Docker CLI and engine.",
+        "disabled": "Enable Ports & Processes in Plugins first.",
+        "failed": "Operation failed. Refresh and try again.",
+        "count": "{{total}} entries · {{tcp}} TCP listeners · {{udp}} UDP bindings",
+        "stop": "Stop {{name}} (PID {{pid}}, port {{port}})? All its connections may close.",
+        "force": "Force quit {{name}} (PID {{pid}}, port {{port}})? Unsaved changes may be lost and all connections will close.",
+        "sent": "Stop requested. Refresh to verify the port is free.",
+        "partial": "Some fields are unavailable on this system or with current permissions. Missing values appear as dashes."
+      }
+    },
+    "placeholder": {
+      "ports": {
+        "search": "Port, process, PID or address"
+      }
+    }
+  }
+}

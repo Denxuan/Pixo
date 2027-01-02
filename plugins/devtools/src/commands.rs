@@ -7,6 +7,7 @@ pub fn dispatch(command: &str, payload: &Value) -> Result<Value, DevtoolsError> 
     match command {
         "devtools.search" => Ok(super::tray::search(payload)),
         "devtools.status" => app.status(),
+        "devtools.scan_qr" if app.status()?["enabled"] == true => super::qr::scan(payload),
         "devtools.set_enabled" => app.set_enabled(flag(payload, "enabled")),
         _ => Err(DevtoolsError::new("unknown_command")),
     }

@@ -11,9 +11,12 @@ use std::time::{Duration, Instant};
 use pixo_plugin_abi::HostFns;
 use sha2::{Digest, Sha256};
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter, Manager};
+use crate::plugin_runtime::{AppHandle, plugins_root};
+use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+mod trust;
 
 pub const API_VERSION: u32 = 1;
 pub const CATALOG_URL: &str =
@@ -124,6 +127,19 @@ pub struct CatalogEntry {
     pub icon: String,
     pub url: String,
     pub sha256: String,
+    pub verified: bool,
+    pub isolated: bool,
+    #[serde(skip)]
+    signature: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+pub struct Approval {
+    version: String,
+    sha256: String,
+    permissions: Vec<String>,
+    process: Vec<String>,
+    verified: bool,
 }
 
 struct CatalogCache {
@@ -149,6 +165,8 @@ struct InstalledRecord {
     process: Vec<String>,
     sha256: String,
     #[serde(default)]
+    signature: Option<String>,
+    #[serde(default)]
     ready: bool,
     route: String,
     nav_group: String,
@@ -167,6 +185,7 @@ struct InstalledRecord {
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledView {
+    pub isolated: bool,
     pub id: String,
     pub version: String,
     pub order: u32,
@@ -182,7 +201,11 @@ pub struct InstalledView {
     pub ui_path: String,
     pub ready: bool,
     pub search_command: String,
+    pub status_command: Option<String>,
+    pub toggle_command: Option<String>,
+    pub enabled_event: Option<String>,
     pub workspace: bool,
+    pub workspace_revision: u64,
 }
 
 pub struct PluginHost {
@@ -203,11 +226,14 @@ type FreeFn = unsafe extern "C" fn(*mut c_char);
 type StopFn = unsafe extern "C" fn();
 
 struct PluginLink {
+    restricted: bool,
+    local: bool,
     app: AppHandle,
     id: String,
     permissions: Vec<String>,
     events: Vec<String>,
     file_types: Vec<FileType>,
+    generation: u64,
 }
 
 #[derive(Clone)]
@@ -217,31 +243,24 @@ struct FileType {
 }
 
 struct LoadedPlugin {
+    generation: u64,
     id: String,
     commands: Vec<String>,
     tray: Vec<String>,
     events: Vec<String>,
-    call: CallFn,
-    free: FreeFn,
-    // Keeps the library, host table, and link alive until the last in-flight call finishes.
-    keep: Arc<LibraryKeep>,
+    worker: process::Worker,
 }
 
-struct LibraryKeep {
-    stop: Option<StopFn>,
-    // Unloaded while `fns` and `link` are still alive, so a library destructor can still call the host.
-    library: libloading::Library,
-    fns: Box<HostFns>,
-    link: Box<PluginLink>,
-}
-
-impl Drop for LibraryKeep {
+impl Drop for PluginLink {
     fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            unsafe { stop() }
-        }
-        // Keep the mapped library until stop() returns. It is unloaded after this function.
-        let _library = &self.library;
+        streams::retire(self.generation);
+    }
+}
+
+pub(crate) fn shutdown(app: &AppHandle) {
+    if let Some(host) = app.try_state::<PluginHost>() {
+        let plugins = std::mem::take(&mut *host.plugins.lock().unwrap_or_else(|e| e.into_inner()));
+        drop(plugins);
     }
 }
 
@@ -354,7 +373,11 @@ fn one_entry(
     let (url, sha256) = checked_download(download)?;
     let (category_id, category) = catalog_category(item, language)?;
     let icon = catalog_icon(item)?;
+    let signature = download.get("signature").map(|v| v.as_str().map(str::to_owned).ok_or("signature")).transpose()?;
     Ok(Some(CatalogEntry {
+        isolated: !trust::official(&id),
+        signature,
+        verified: false,
         name,
         description,
         id,
@@ -440,12 +463,16 @@ async fn catalog_for(language: String) -> Result<Vec<CatalogEntry>, String> {
 fn fetch_catalog(language: &str) -> Result<Vec<CatalogEntry>, String> {
     let body = String::from_utf8(fetch(CATALOG_URL, CATALOG_TIMEOUT)?)
         .map_err(|_| "invalid_catalog".to_string())?;
-    parse_catalog(
+    let mut entries = parse_catalog(
         &body,
         std::env::consts::OS,
         std::env::consts::ARCH,
         language,
-    )
+    )?;
+    for entry in &mut entries {
+        entry.verified = trust::check(&entry.id, &entry.version, &entry.sha256, entry.signature.as_deref(), false)?;
+    }
+    Ok(entries)
 }
 
 fn cached_catalog(language: &str) -> Option<Result<Vec<CatalogEntry>, String>> {
@@ -488,6 +515,7 @@ pub fn plugin_refresh_catalog() {
 #[tauri::command]
 pub async fn plugin_install(
     app: AppHandle,
+    approval: Approval,
     id: String,
     language: String,
 ) -> Result<InstalledView, String> {
@@ -495,38 +523,22 @@ pub async fn plugin_install(
         return Err("invalid_input".into());
     }
     let _claim = claim_install(&id)?;
+    if workspace::contains(&app, &id) { return Err("busy".into()); }
     let catalog = catalog_for(language.clone()).await?;
     let Some(entry) = catalog.into_iter().find(|item| item.id == id) else {
         return Err("not_found".into());
     };
+    trust::approve(&entry, &approval)?;
+    if entry.isolated && (!entry.permissions.is_empty() || !entry.process.is_empty() || !process::sandbox_supported()) {
+        return Err("sandbox_unavailable".into());
+    }
     let url = entry.url.clone();
     let expected = entry.sha256.clone();
     let root = plugins_root(&app)?;
     let staging = root.join(format!(".{}.staging", entry.id));
     let backup = root.join(format!(".{}.backup", entry.id));
     let dest = root.join(&entry.id);
-    let previous = match read_records(&root) {
-        Ok(records) => records.into_iter().find(|item| item.id == entry.id),
-        Err(error) => return Err(error),
-    };
-    // Move the installed copy aside before downloading. A failed download or install puts it back.
-    let replacing = match fs::symlink_metadata(&dest) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err("storage".into()),
-        Ok(_) => true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(_) => return Err("storage".into()),
-    };
-    if replacing {
-        let _commit = commit_guard();
-        ensure_host(&app);
-        unload(&app, &entry.id);
-        if let Err(error) = park_installed(&dest, &backup) {
-            if let Some(previous) = &previous {
-                reactivate(&app, &root, previous);
-            }
-            return Err(error);
-        }
-    }
+    let previous = read_records(&root)?.into_iter().find(|item| item.id == entry.id);
     let progress_app = app.clone();
     let progress_id = entry.id.clone();
     let downloaded = tauri::async_runtime::spawn_blocking(move || {
@@ -542,77 +554,26 @@ pub async fn plugin_install(
         })
     })
     .await;
-    let raw = match downloaded {
-        Ok(Ok(bytes)) => bytes,
-        Ok(Err(error)) => {
-            revert_install_locked(
-                &app,
-                &root,
-                &dest,
-                &staging,
-                &backup,
-                replacing,
-                previous.as_ref(),
-            );
-            return Err(error);
-        }
-        Err(_) => {
-            revert_install_locked(
-                &app,
-                &root,
-                &dest,
-                &staging,
-                &backup,
-                replacing,
-                previous.as_ref(),
-            );
-            return Err("download".into());
-        }
-    };
-    if let Err(error) = accept_archive(&entry.url, &raw, &expected) {
-        revert_install_locked(
-            &app,
-            &root,
-            &dest,
-            &staging,
-            &backup,
-            replacing,
-            previous.as_ref(),
-        );
-        return Err(error);
-    }
+    let raw = downloaded.map_err(|_| "download")??;
+    accept_archive(&entry.url, &raw, &expected)?;
     discard_tree(&staging);
-    if fs::create_dir_all(&staging).is_err() {
-        revert_install_locked(
-            &app,
-            &root,
-            &dest,
-            &staging,
-            &backup,
-            replacing,
-            previous.as_ref(),
-        );
-        return Err("storage".into());
-    }
-    let staged = stage_plugin(&staging, &raw, &entry);
-    let mut record = match staged {
-        Ok(record) => record,
-        Err(error) => {
-            revert_install_locked(
-                &app,
-                &root,
-                &dest,
-                &staging,
-                &backup,
-                replacing,
-                previous.as_ref(),
-            );
-            return Err(error);
-        }
-    };
+    fs::create_dir(&staging).map_err(|_| "storage")?;
+    let mut record = stage_plugin(&staging, &raw, &entry).inspect_err(|_| discard_tree(&staging))?;
+
+    // Keep the running generation alive throughout download and validation.
     let _commit = commit_guard();
     ensure_host(&app);
-    unload(&app, &entry.id);
+    let replacing = dest.try_exists().map_err(|_| "storage")?;
+    if replacing {
+        park_installed(&dest, &backup).inspect_err(|_| discard_tree(&staging))?;
+    }
+    if let Err(error) = unload_idle(&app, &entry.id) {
+        discard_tree(&staging);
+        if replacing {
+            restore_backup(&dest, &backup)?;
+        }
+        return Err(error);
+    }
     if let Err(error) = commit_staged(&dest, &staging) {
         revert_install(
             &app,
@@ -622,11 +583,10 @@ pub async fn plugin_install(
             &backup,
             replacing,
             previous.as_ref(),
-        );
+        )?;
         return Err(error);
     }
-    let ready = activate(&app, &dest, &record.id, &record.permissions).is_ok();
-    if !ready {
+    if let Err(error) = activate(&app, &dest, &record) {
         unload(&app, &entry.id);
         revert_install(
             &app,
@@ -636,8 +596,8 @@ pub async fn plugin_install(
             &backup,
             replacing,
             previous.as_ref(),
-        );
-        return Err("load".into());
+        )?;
+        return Err(error);
     }
     record.ready = true;
     if let Err(error) = save_record(&root, &record) {
@@ -650,13 +610,13 @@ pub async fn plugin_install(
             &backup,
             replacing,
             previous.as_ref(),
-        );
+        )?;
         return Err(error);
     }
     discard_tree(&backup);
     discard_tree(&staging);
-    let _ = app.emit("plugin://changed", ());
-    Ok(view_record(&root, &record, &language, true))
+    let _ = app.emit("plugin://changed", serde_json::json!({"id":record.id}));
+    Ok(view_record(&root, &record, &language, None))
 }
 
 fn stage_plugin(
@@ -671,14 +631,18 @@ fn stage_plugin(
         serde_json::from_str(&manifest).map_err(|_| "invalid_archive".to_string())?;
     let package =
         read_package(&manifest, std::env::consts::OS).map_err(|_| "invalid_archive".to_string())?;
-    if package.name != entry.id
+    if !staging.join(&package.main).is_file()
+        || !staging.join(&package.browser).is_file()
+        || package.name != entry.id
         || package.version != entry.version
         || !subset(&package.permissions, &entry.permissions)
         || !same_members(&package.process, &entry.process)
     {
         return Err("invalid_archive".into());
     }
-    package_record(package, entry.order, entry.sha256.clone())
+    let mut record = package_record(package, entry.order, entry.sha256.clone())?;
+    record.signature.clone_from(&entry.signature);
+    Ok(record)
 }
 
 fn package_record(package: PackageManifest, order: u32, sha256: String) -> Result<InstalledRecord, String> {
@@ -693,6 +657,7 @@ fn package_record(package: PackageManifest, order: u32, sha256: String) -> Resul
         permissions: package.permissions,
         process: package.process,
         sha256,
+        signature: None,
         ready: false,
         route: package.route,
         nav_group: package.group,
@@ -719,63 +684,27 @@ fn discard_tree(path: &Path) {
     let _ = fs::remove_dir_all(path);
 }
 
-/// Copy an installed plugin aside, then delete it so the new download can take its place.
+// The worker loads a private copy. Rename the entire package on the same volume.
 fn park_installed(dest: &Path, backup: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(dest).map_err(|_| "storage".to_string())?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
+    validate_tree(dest, 0)?;
+    if fs::symlink_metadata(backup).is_ok() {
         return Err("storage".into());
     }
-    if fs::symlink_metadata(backup).is_ok() {
-        discard_tree(backup);
-        if fs::symlink_metadata(backup).is_ok() {
+    fs::rename(dest, backup).map_err(|_| "storage".into())
+}
+
+fn validate_tree(path: &Path, depth: u32) -> Result<(), String> {
+    if depth > 32 || !real_dir(path) {
+        return Err("storage".into());
+    }
+    for entry in fs::read_dir(path).map_err(|_| "storage")? {
+        let entry = entry.map_err(|_| "storage")?;
+        let kind = entry.file_type().map_err(|_| "storage")?;
+        if kind.is_dir() {
+            validate_tree(&entry.path(), depth + 1)?;
+        } else if !kind.is_file() {
             return Err("storage".into());
         }
-    }
-    if let Err(error) = copy_tree(dest, backup, 0) {
-        discard_tree(backup);
-        return Err(error);
-    }
-    if let Err(error) = remove_tree(dest) {
-        restore_backup(dest, backup);
-        return Err(error);
-    }
-    Ok(())
-}
-
-fn copy_tree(from: &Path, to: &Path, depth: u32) -> Result<(), String> {
-    if depth > 32 {
-        return Err("storage".into());
-    }
-    let meta = fs::symlink_metadata(from).map_err(|_| "storage".to_string())?;
-    if meta.file_type().is_symlink() {
-        return Err("storage".into());
-    }
-    if meta.is_dir() {
-        fs::create_dir(to).map_err(|_| "storage".to_string())?;
-        for entry in fs::read_dir(from).map_err(|_| "storage".to_string())? {
-            let entry = entry.map_err(|_| "storage".to_string())?;
-            copy_tree(&entry.path(), &to.join(entry.file_name()), depth + 1)?;
-        }
-        return Ok(());
-    }
-    if meta.is_file() {
-        fs::copy(from, to)
-            .map(|_| ())
-            .map_err(|_| "storage".to_string())
-    } else {
-        Err("storage".into())
-    }
-}
-
-fn remove_tree(path: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(path).map_err(|_| "storage".to_string())?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        fs::remove_file(path).map_err(|_| "storage".to_string())?;
-    } else {
-        fs::remove_dir_all(path).map_err(|_| "storage".to_string())?;
-    }
-    if fs::symlink_metadata(path).is_ok() {
-        return Err("storage".into());
     }
     Ok(())
 }
@@ -787,19 +716,6 @@ fn commit_staged(dest: &Path, staging: &Path) -> Result<(), String> {
     fs::rename(staging, dest).map_err(|_| "storage".to_string())
 }
 
-fn revert_install_locked(
-    app: &AppHandle,
-    root: &Path,
-    dest: &Path,
-    staging: &Path,
-    backup: &Path,
-    replacing: bool,
-    previous: Option<&InstalledRecord>,
-) {
-    let _commit = commit_guard();
-    revert_install(app, root, dest, staging, backup, replacing, previous);
-}
-
 fn revert_install(
     app: &AppHandle,
     root: &Path,
@@ -808,23 +724,25 @@ fn revert_install(
     backup: &Path,
     replacing: bool,
     previous: Option<&InstalledRecord>,
-) {
+) -> Result<(), String> {
     discard_tree(staging);
     if replacing {
-        restore_backup(dest, backup);
+        restore_backup(dest, backup)?;
         if let Some(previous) = previous {
-            reactivate(app, root, previous);
+            reactivate(app, root, previous)?;
         }
     } else {
         discard_tree(dest);
     }
+    Ok(())
 }
 
-fn restore_backup(dest: &Path, backup: &Path) {
-    discard_tree(dest);
-    if fs::symlink_metadata(backup).is_ok() {
-        let _ = fs::rename(backup, dest);
+fn restore_backup(dest: &Path, backup: &Path) -> Result<(), String> {
+    if !real_dir(backup) {
+        return Err("storage".into());
     }
+    discard_tree(dest);
+    fs::rename(backup, dest).map_err(|_| "storage".into())
 }
 
 /// Put a parked plugin back when the new download never replaced the recorded copy.
@@ -841,45 +759,87 @@ fn recover_parked(root: &Path, record: &InstalledRecord) {
         discard_tree(&backup);
         return;
     }
-    restore_backup(&dest, &backup);
+    if validate_tree(&backup, 0).is_ok()
+        && fs::read(backup.join("package.tar.gz")).is_ok_and(|bytes| hex_sha256(&bytes) == record.sha256)
+        && restore_backup(&dest, &backup).is_err()
+    {
+        eprintln!("Failed to restore plugin {}", record.id);
+    }
 }
 
-fn reactivate(app: &AppHandle, root: &Path, record: &InstalledRecord) {
-    let dest = root.join(&record.id);
-    if dest.is_dir() {
-        let _ = activate(app, &dest, &record.id, &record.permissions);
+fn reactivate(app: &AppHandle, root: &Path, record: &InstalledRecord) -> Result<(), String> {
+    if !record.ready {
+        return Ok(());
     }
+    if !archive_matches(root, record) {
+        return Err("storage".into());
+    }
+    activate(app, &root.join(&record.id), record)
 }
 
 #[tauri::command]
-pub async fn plugin_remove(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn plugin_remove(app: AppHandle, id: String, delete_data: Option<bool>) -> Result<(), String> {
     if !valid_id(&id) || workspace::contains(&app, &id) {
         return Err("invalid_input".into());
     }
-    tauri::async_runtime::spawn_blocking(move || remove_plugin(&app, &id))
+    tauri::async_runtime::spawn_blocking(move || remove_plugin(&app, &id, delete_data.unwrap_or(false)))
         .await
         .map_err(|_| "storage".to_string())?
 }
 
-fn remove_plugin(app: &AppHandle, id: &str) -> Result<(), String> {
+fn remove_plugin(app: &AppHandle, id: &str, delete_data: bool) -> Result<(), String> {
     let _claim = claim_install(id)?;
+    if workspace::contains(app, id) {
+        return Err("busy".into());
+    }
     let _commit = commit_guard();
-    unload(app, id);
     let root = plugins_root(app)?;
-    remove_direct_child(&root, id)?;
-    discard_tree(&root.join(RUNTIME_DIR).join(id));
-    let data = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "storage".to_string())?;
-    remove_plugin_data(&data, id)?;
-    let _records = record_guard();
-    let mut records = read_records_file(&root)?;
-    records.retain(|record| record.id != id);
-    write_records_file(&root, &records)?;
-    drop(_records);
-    let _ = app.emit("plugin://changed", ());
+    let record = removal_record(&read_records(&root)?, id)?;
+    let data_root = app.path().app_data_dir().map_err(|_| "storage")?;
+    if delete_data {
+        data::resolve(&data_root, id)?;
+    }
+    let dest = root.join(id);
+    let backup = root.join(format!(".{id}.backup"));
+    let parked = dest.try_exists().map_err(|_| "storage")?;
+    if parked {
+        park_installed(&dest, &backup)?;
+    }
+    if let Err(error) = unload_idle(app, id) {
+        if parked {
+            restore_backup(&dest, &backup)?;
+        }
+        return Err(error);
+    }
+    let result = (|| {
+        let _records = record_guard();
+        let mut records = read_records_file(&root)?;
+        records.retain(|item| item.id != id);
+        write_records_file(&root, &records)
+    })();
+    if let Err(error) = result {
+        if parked {
+            restore_backup(&dest, &backup)?;
+            reactivate(app, &root, &record)?;
+        }
+        return Err(error);
+    }
+    discard_tree(&backup);
+    if real_dir(&root.join(RUNTIME_DIR)) {
+        discard_tree(&root.join(RUNTIME_DIR).join(id));
+    }
+    let _ = app.emit("plugin://changed", serde_json::json!({"id":id}));
+    if delete_data {
+        remove_plugin_data(&data_root, id).map_err(|_| "cleanup_failed")?;
+    }
     Ok(())
+}
+
+fn removal_record(records: &[InstalledRecord], id: &str) -> Result<InstalledRecord, String> {
+    if !valid_id(id) {
+        return Err("invalid_input".into());
+    }
+    records.iter().find(|item| item.id == id).cloned().ok_or_else(|| "not_found".into())
 }
 
 /// Deletes one plugin directory that sits directly inside `root`.
@@ -912,10 +872,8 @@ fn remove_direct_child(root: &Path, name: &str) -> Result<(), String> {
 }
 
 fn remove_plugin_data(root: &Path, id: &str) -> Result<(), String> {
-    if id == "plugins" {
-        return Err("invalid_input".into());
-    }
-    remove_direct_child(root, id)
+    data::resolve(root, id)?;
+    remove_direct_child(&root.join("plugin-data"), id)
 }
 
 #[tauri::command]
@@ -962,11 +920,9 @@ pub async fn plugin_installed(
         Ok(records
             .iter()
             .map(|record| {
-                let mut view = view_record(&root, record, &language, record.ready);
-                if workspace::contains(&app, &record.id) {
-                    view.workspace = true;
-                    view.ui_path = workspace_ui(&record.id).unwrap_or_default().to_string_lossy().into_owned();
-                }
+                let mut view = workspace::view(&app, &root, &record.id, &language)
+                    .unwrap_or_else(|| view_record(&root, record, &language, None));
+                view.ready &= worker_running(&app, &record.id);
                 view
             })
             .collect())
@@ -981,81 +937,84 @@ pub async fn plugin_call(
     id: String,
     command: String,
     payload: Option<serde_json::Value>,
+    timeout_ms: Option<u64>,
 ) -> Result<serde_json::Value, serde_json::Value> {
     if !valid_id(&id) || !valid_invocation(&id, &command) {
         return Err(error_value("invalid_input"));
     }
-    let payload = serde_json::to_string(&payload.unwrap_or(serde_json::Value::Null))
+    let timeout = timeout_ms.unwrap_or(300_000);
+    if !(1..=86_400_000).contains(&timeout) {
+        return Err(error_value("invalid_input"));
+    }
+    let args = payload.unwrap_or(serde_json::Value::Null);
+    let payload = serde_json::to_string(&args)
         .map_err(|_| error_value("invalid_input"))?;
     if payload.len() > MAX_BYTES {
         return Err(error_value("invalid_input"));
     }
-    tauri::async_runtime::spawn_blocking(move || call_loaded(&app, &id, &command, &payload))
+    tauri::async_runtime::spawn_blocking(move || dispatch_loaded(&app, &id, &command, &payload, Some((&args, None)), Duration::from_millis(timeout)))
         .await
         .map_err(|_| error_value("unknown"))?
 }
 
-enum StreamSlot {
-    Raw(Channel<InvokeResponseBody>),
-    Json(Channel<serde_json::Value>),
-}
-
-static STREAMS: LazyLock<Mutex<std::collections::HashMap<u64, StreamSlot>>> =
-    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
-static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
+mod streams;
 
 #[tauri::command]
-pub fn plugin_open_stream(channel: Channel<InvokeResponseBody>) -> u64 {
-    let id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
-    STREAMS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(id, StreamSlot::Raw(channel));
-    id
+pub fn plugin_open_stream(app: AppHandle, id: Option<String>, channel: Channel<InvokeResponseBody>) -> Result<u64,String> {
+    streams::open(&app, id, streams::ChannelKind::Raw(channel))
 }
 
 #[tauri::command]
-pub fn plugin_open_json(channel: Channel<serde_json::Value>) -> u64 {
-    let id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
-    STREAMS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(id, StreamSlot::Json(channel));
-    id
+pub fn plugin_open_json(app: AppHandle, id: Option<String>, channel: Channel<serde_json::Value>) -> Result<u64,String> {
+    streams::open(&app, id, streams::ChannelKind::Json(channel))
 }
 
 #[tauri::command]
-pub async fn plugin_ui(app: AppHandle, id: String) -> Result<Option<String>, String> {
+pub fn plugin_close_stream(app: AppHandle, id: String, stream: u64) -> Result<bool,String> {
+    Ok(streams::close(streams::generation(&app,&id)?,stream))
+}
+
+#[tauri::command]
+pub async fn plugin_ui(app: AppHandle, id: String, isolated: Option<bool>) -> Result<Option<String>, String> {
     if !valid_id(&id) {
         return Err("invalid_input".into());
     }
-    tauri::async_runtime::spawn_blocking(move || read_ui(&app, &id))
+    tauri::async_runtime::spawn_blocking(move || read_ui(&app, &id, isolated.unwrap_or(false)))
         .await
         .map_err(|_| "storage".to_string())?
 }
 
 mod workspace;
+mod data;
+mod process;
+pub(crate) use process::run_worker;
+
+#[tauri::command]
+pub fn plugin_development(window: crate::plugin_runtime::Window, action: String, id: String, revision: u64) -> Result<serde_json::Value, String> {
+    #[cfg(debug_assertions)]
+    if workspace::enabled() && window.label() == "main" {
+        return workspace::watch::control(window.app_handle(), &action, &id, revision);
+    }
+    let _ = (window, action, id, revision);
+    Err("unavailable".into())
+}
 
 pub fn load_installed(app: &AppHandle) {
     let Ok(root) = plugins_root(app) else {
         return;
     };
     ensure_host(app);
-    workspace::load(app, &root);
-    let Ok(records) = read_records(&root) else {
-        return;
-    };
+    let records = read_records(&root).unwrap_or_else(|error| {
+        eprintln!("Cannot read installed plugins: {error}");
+        Vec::new()
+    });
     let mut changed = false;
     let mut next = Vec::new();
     for mut record in records {
-        if workspace::contains(app, &record.id) {
-            next.push(record);
-            continue;
-        }
         recover_parked(&root, &record);
         let matched = archive_matches(&root, &record);
         let ready = matched
-            && activate(app, &root.join(&record.id), &record.id, &record.permissions).is_ok();
+            && activate(app, &root.join(&record.id), &record).is_ok();
         if ready != record.ready {
             record.ready = ready;
             changed = true;
@@ -1066,6 +1025,7 @@ pub fn load_installed(app: &AppHandle) {
         let _records = record_guard();
         let _ = write_records_file(&root, &next);
     }
+    workspace::load(app, &root);
 }
 
 fn call_loaded(
@@ -1074,10 +1034,18 @@ fn call_loaded(
     command: &str,
     payload: &str,
 ) -> Result<serde_json::Value, serde_json::Value> {
+    dispatch_loaded(app,id,command,payload,None, Duration::from_secs(300))
+}
+
+fn dispatch_loaded(
+    app: &AppHandle, id: &str, command: &str, payload: &str,
+    streams_from: Option<(&serde_json::Value, Option<u64>)>,
+    timeout: Duration,
+) -> Result<serde_json::Value, serde_json::Value> {
     let Some(host) = app.try_state::<PluginHost>() else {
         return Err(error_value("not_loaded"));
     };
-    let (call, free, _keep) = {
+    let (peer, generation, fresh) = {
         let guard = host
             .plugins
             .lock()
@@ -1088,9 +1056,19 @@ fn call_loaded(
         if !loaded.commands.iter().any(|name| name == command) {
             return Err(error_value("unknown_command"));
         }
-        (loaded.call, loaded.free, Arc::clone(&loaded.keep))
+        let fresh = streams_from.map(|(args, from)| {
+            streams::bind_args(loaded.generation, from, args)
+        }).unwrap_or_default();
+        (loaded.worker.peer.clone(), loaded.generation, fresh)
     };
-    invoke_call(call, free, command, payload)
+    let result = peer.call_timeout(command, payload, timeout);
+    // A timed-out native job may still be producing output.
+    if result.as_ref().is_err_and(|error| error["code"] != "timeout") {
+        for stream in fresh {
+            streams::close(generation, stream);
+        }
+    }
+    result
 }
 
 fn invoke_call(
@@ -1140,9 +1118,7 @@ pub(crate) struct TrayMenu {
 struct TrayProbe {
     id: String,
     command: String,
-    call: CallFn,
-    free: FreeFn,
-    keep: Arc<LibraryKeep>,
+    peer: Arc<process::Peer>,
     labels: std::collections::HashMap<String, String>,
 }
 
@@ -1172,9 +1148,7 @@ pub(crate) fn scan_tray(
                 pending.push(TrayProbe {
                     id: plugin.id.clone(),
                     command: command.clone(),
-                    call: plugin.call,
-                    free: plugin.free,
-                    keep: Arc::clone(&plugin.keep),
+                    peer: plugin.worker.peer.clone(),
                     labels: bag.clone(),
                 });
             }
@@ -1183,13 +1157,12 @@ pub(crate) fn scan_tray(
     };
     let mut found = Vec::new();
     for probe in pending {
-        let _keep = probe.keep;
         let payload =
             serde_json::json!({ "kind": "menu", "language": language, "labels": probe.labels });
         let Ok(body) = serde_json::to_string(&payload) else {
             continue;
         };
-        let Ok(value) = invoke_call(probe.call, probe.free, &probe.command, &body) else {
+        let Ok(value) = probe.peer.call(&probe.command, &body) else {
             continue;
         };
         if let Some(menu) = menu_from_value(&probe.id, &probe.command, &value, found.len()) {
@@ -1220,21 +1193,27 @@ pub(crate) fn activate_tray(app: &AppHandle, id: &str) -> bool {
     true
 }
 
-pub(crate) fn tray_events(app: &AppHandle) -> Vec<String> {
-    let Some(host) = app.try_state::<PluginHost>() else {
-        return Vec::new();
-    };
-    let guard = host
-        .plugins
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let mut names = Vec::new();
-    for plugin in guard.iter().filter(|plugin| !plugin.tray.is_empty()) {
-        for event in &plugin.events {
-            names.push(format!("{}://{event}", plugin.id));
-        }
+// Tauri unlisten removes handlers but retains each dynamically named event
+// bucket. Keep one app-scoped callback instead of one listener per plugin ID.
+pub(crate) struct TrayRefresh(pub fn(&AppHandle));
+
+pub(crate) fn emit_plugin_event(
+    app: &AppHandle,
+    id: &str,
+    event: &str,
+    payload: serde_json::Value,
+) -> tauri::Result<()> {
+    app.emit(&format!("{id}://{event}"), payload)?;
+    if let Some(refresh) = app.try_state::<TrayRefresh>() {
+        let relevant = app.try_state::<PluginHost>().is_some_and(|host| {
+            host.plugins.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|plugin| {
+                plugin.id == id && !plugin.tray.is_empty() && plugin.events.iter().any(|e| e == event)
+            })
+        });
+        // Refresh can call back into a plugin. Release the registry lock first.
+        if relevant { (refresh.0)(app); }
     }
-    names
+    Ok(())
 }
 
 fn plugin_order(app: &AppHandle) -> Vec<(String, u32)> {
@@ -1364,10 +1343,9 @@ fn ensure_host(app: &AppHandle) {
     }
 }
 
-fn activate(app: &AppHandle, dir: &Path, id: &str, permissions: &[String]) -> Result<(), String> {
-    let manifest = read_manifest(dir)?;
-    let package = read_package(&manifest, std::env::consts::OS)?;
-    activate_package(app, dir, dir, id, permissions, package)
+fn activate(app: &AppHandle, dir: &Path, record: &InstalledRecord) -> Result<(), String> {
+    let (package, _) = trust::installed(dir, record)?;
+    activate_package(app, dir, dir, &record.id, &record.permissions, package)
 }
 
 fn activate_package(
@@ -1386,70 +1364,41 @@ fn activate_package(
     {
         return Err("invalid_archive".into());
     }
+    let local = library_dir != dir;
+    let restricted = !local && !trust::official(id);
+    if restricted && (!permissions.is_empty() || !package.process.is_empty() || !process::sandbox_supported()) {
+        return Err("sandbox_unavailable".into());
+    }
     let commands = package.commands;
     let events = package.events.clone();
     let tray = package.tray;
     ensure_host(app);
-    unload(app, id);
     let root = dir.parent().ok_or_else(|| "load".to_string())?;
-    // The installed file stays put so an update can replace it. The running image is a private copy:
-    // macOS keeps a library mapped after dlclose, and a second start of that same image fails.
-    let (library, load_path) = open_plugin_library(root, id, &library_dir.join(&package.main))?;
-    let (start, call, free, stop) = match unsafe { plugin_symbols(&library) } {
-        Ok(symbols) => symbols,
-        Err(error) => {
-            release_failed_library(library, &load_path);
-            return Err(error);
-        }
-    };
-    let mut link = Box::new(PluginLink {
+    static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+    let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+    let link = Arc::new(PluginLink {
+        restricted,
+        local,
         app: app.clone(),
         id: id.to_string(),
         permissions: permissions.to_vec(),
-        events,
+        events: events.clone(),
         file_types: package.file_types,
+        generation,
     });
-    let fns = Box::new(HostFns {
-        size: std::mem::size_of::<HostFns>(),
-        api: pixo_plugin_abi::API_VERSION,
-        user: link.as_mut() as *mut PluginLink as *mut c_void,
-        emit: host_emit,
-        data_dir: host_data_dir,
-        op: host_op,
-        free: host_free,
-        stream: host_stream,
-    });
-    // The boxed table stays put when this value moves into the Arc below.
-    let mut keep = LibraryKeep {
-        stop: None,
-        library,
-        fns,
-        link,
-    };
-    let code = unsafe { start(keep.fns.as_ref()) };
-    if code != 0 {
-        release_failed_keep(keep, &load_path);
+    let worker = process::Worker::start(link, root, &library_dir.join(&package.main), local, package.library_hash.as_deref())?;
+    let host = app.try_state::<PluginHost>().ok_or("load")?;
+    let loaded = LoadedPlugin { generation, id: id.to_string(), commands, events, tray, worker };
+    // Publish only after the new process acknowledges startup.
+    let mut plugins = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+    if !loaded.worker.peer.connected() {
         return Err("load".into());
     }
-    let Some(host) = app.try_state::<PluginHost>() else {
-        release_failed_keep(keep, &load_path);
-        return Err("load".into());
-    };
-    keep.stop = stop;
-    let events = keep.link.events.clone();
-    let loaded = LoadedPlugin {
-        id: id.to_string(),
-        commands,
-        events,
-        tray,
-        call,
-        free,
-        keep: Arc::new(keep),
-    };
-    host.plugins
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .push(loaded);
+    let previous = plugins.iter().position(|item| item.id == id)
+        .map(|index| plugins.swap_remove(index));
+    plugins.push(loaded);
+    drop(plugins);
+    drop(previous);
     Ok(())
 }
 
@@ -1477,42 +1426,7 @@ unsafe fn plugin_symbols(
     }
 }
 
-fn release_failed_library(library: libloading::Library, load_path: &Path) {
-    drop(library);
-    if let Some(dir) = load_path.parent() {
-        discard_tree(dir);
-    }
-}
-
-fn release_failed_keep(keep: LibraryKeep, load_path: &Path) {
-    drop(keep);
-    if let Some(dir) = load_path.parent() {
-        discard_tree(dir);
-    }
-}
-
-/// Copy the plugin library to a fresh file and open that file.
-/// Opening the installed path again returns the image that is already running.
-fn open_plugin_library(
-    root: &Path,
-    id: &str,
-    source: &Path,
-) -> Result<(libloading::Library, PathBuf), String> {
-    let slot = stage_private_library(root, id, source)?;
-    let library = match unsafe { libloading::Library::new(&slot) } {
-        Ok(library) => library,
-        Err(_) => {
-            release_failed_library_path(&slot);
-            return Err("load".into());
-        }
-    };
-    if let Some(dir) = slot.parent() {
-        sweep_runtime_slots(root, id, dir);
-    }
-    Ok((library, slot))
-}
-
-fn release_failed_library_path(slot: &Path) {
+fn release_library_path(slot: &Path) {
     if let Some(dir) = slot.parent() {
         discard_tree(dir);
     }
@@ -1534,11 +1448,6 @@ fn stage_private_library(root: &Path, id: &str, source: &Path) -> Result<PathBuf
     if fs::copy(source, &dest).is_err() {
         discard_tree(&slot);
         return Err("load".into());
-    }
-    #[cfg(target_os = "linux")]
-    if let Err(error) = retarget_loaded_name(&dest, name, seq) {
-        discard_tree(&slot);
-        return Err(error);
     }
     Ok(dest)
 }
@@ -1591,99 +1500,66 @@ fn sweep_runtime_slots(root: &Path, id: &str, keep: &Path) {
     }
 }
 
-/// Give this copy its own SONAME so Linux does not hand back the library that is already loaded.
-#[cfg(target_os = "linux")]
-fn retarget_loaded_name(path: &Path, original: &str, seq: u64) -> Result<(), String> {
-    let mut bytes = fs::read(path).map_err(|_| "load".to_string())?;
-    if retarget_soname(&mut bytes, original, seq) {
-        fs::write(path, bytes).map_err(|_| "load".to_string())?;
-    }
-    Ok(())
+fn worker_running(app: &AppHandle, id: &str) -> bool {
+    app.try_state::<PluginHost>().is_some_and(|host| {
+        host.plugins.lock().unwrap_or_else(|e| e.into_inner()).iter()
+            .any(|plugin| plugin.id == id && plugin.worker.peer.connected())
+    })
 }
 
-#[cfg(any(test, target_os = "linux"))]
-fn retarget_soname(bytes: &mut [u8], original: &str, seq: u64) -> bool {
-    let old = original.as_bytes();
-    let stamp = format!("{seq:x}");
-    if old.is_empty() || stamp.len() > old.len() {
-        return false;
-    }
-    let mut next = old.to_vec();
-    next[..stamp.len()].copy_from_slice(stamp.as_bytes());
-    let mut found = false;
-    let mut index = 0;
-    while index + old.len() < bytes.len() {
-        let end = index + old.len();
-        let standalone = (index == 0 || bytes[index - 1] == 0) && bytes[end] == 0;
-        if standalone && &bytes[index..end] == old {
-            bytes[index..end].copy_from_slice(&next);
-            found = true;
-            index = end;
+fn unload_idle(app: &AppHandle, id: &str) -> Result<(), String> {
+    if let Some(host) = app.try_state::<PluginHost>() {
+        let plugins = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(plugin) = plugins.iter().find(|plugin| plugin.id == id) {
+            if !plugin.worker.peer.retire_if_idle() {
+                return Err("busy".into());
+            }
         }
-        index += 1;
     }
-    found
+    unload(app, id);
+    Ok(())
 }
 
 fn unload(app: &AppHandle, id: &str) {
     let Some(host) = app.try_state::<PluginHost>() else {
         return;
     };
-    host.plugins
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .retain(|item| item.id != id);
+    let mut plugins = host.plugins.lock().unwrap_or_else(|error| error.into_inner());
+    let previous = plugins.iter().position(|item| item.id == id)
+        .map(|index| plugins.swap_remove(index));
+    drop(plugins);
+    drop(previous);
 }
 
 fn workspace_ui(id: &str) -> Option<std::path::PathBuf> {
     if !workspace::enabled() || !valid_id(id) {
         return None;
     }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins")
+    let path = crate::plugin_runtime::source()
         .join(id)
-        .join("target/ui/ui.js");
+        .join("target/ui")
+        .join(browser_file(&workspace_manifest(id)?).ok()?);
     let canonical = path.canonicalize().ok()?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins")
+    let root = crate::plugin_runtime::source()
         .join(id)
         .canonicalize()
         .ok()?;
     canonical.starts_with(&root).then_some(canonical)
 }
 
-fn read_ui(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
-    if workspace::contains(app, id) {
-        let path = workspace_ui(id).ok_or_else(|| "storage".to_string())?;
-        let text = fs::read_to_string(path).map_err(|_| "storage".to_string())?;
-        if text.len() > MAX_BYTES {
-            return Err("invalid_archive".into());
-        }
+fn read_ui(app: &AppHandle, id: &str, isolated: bool) -> Result<Option<String>, String> {
+    if let Some(text) = workspace::ui(app, id) {
+        if isolated { return Err("approval_changed".into()); }
         return Ok(Some(text));
     }
     let root = plugins_root(app)?;
-    let browser = read_manifest(&root.join(id))
-        .ok()
-        .and_then(|manifest| read_package(&manifest, std::env::consts::OS).ok())
-        .map(|package| package.browser)
-        .unwrap_or_else(|| "ui.js".to_string());
-    let path = root.join(id).join(browser);
-    if !path.is_file() {
+    let Some(record) = read_records(&root)?.into_iter().find(|r| r.id == id && r.ready) else {
         return Ok(None);
-    }
-    let canonical = path.canonicalize().map_err(|_| "storage".to_string())?;
-    let allowed = root
-        .join(id)
-        .canonicalize()
-        .map_err(|_| "storage".to_string())?;
-    if !canonical.starts_with(&allowed) {
-        return Err("invalid_input".into());
-    }
-    let text = fs::read_to_string(&canonical).map_err(|_| "storage".to_string())?;
-    if text.len() > MAX_BYTES {
-        return Err("invalid_archive".into());
-    }
-    Ok(Some(text))
+    };
+    if isolated == trust::official(id) { return Err("approval_changed".into()); }
+    if !worker_running(app,id) { return Ok(None); }
+    let (_, ui) = trust::installed(&root.join(id), &record)?;
+    Ok(Some(ui))
 }
 
 fn read_manifest(dir: &Path) -> Result<serde_json::Value, String> {
@@ -1693,6 +1569,7 @@ fn read_manifest(dir: &Path) -> Result<serde_json::Value, String> {
 }
 
 struct PackageManifest {
+    library_hash: Option<String>,
     name: String,
     version: String,
     display_zh: String,
@@ -1786,6 +1663,7 @@ fn read_package(manifest: &serde_json::Value, host_os: &str) -> Result<PackageMa
     contribution_search(contributes, &commands)?;
     let file_types = read_file_types(manifest)?;
     Ok(PackageManifest {
+        library_hash: None,
         display_zh: localized(manifest, "displayName", "zh-CN")
             .map_err(|_| "invalid_archive".to_string())?,
         display_en: localized(manifest, "displayName", "en")
@@ -2096,8 +1974,7 @@ unsafe extern "C" fn host_emit(
         };
         serde_json::from_str(text).unwrap_or(serde_json::Value::Null)
     };
-    let name = format!("{}://{event}", link.id);
-    if link.app.emit(&name, payload).is_ok() {
+    if emit_plugin_event(&link.app, &link.id, event, payload).is_ok() {
         0
     } else {
         1
@@ -2119,8 +1996,10 @@ unsafe extern "C" fn host_data_dir(user: *mut c_void, buf: *mut u8, len: usize) 
     let Ok(root) = link.app.path().app_data_dir() else {
         return -1;
     };
-    let bytes = root
-        .join(&link.id)
+    let Ok(path) = data::resolve(&root, &link.id) else {
+        return -1;
+    };
+    let bytes = path
         .to_string_lossy()
         .into_owned()
         .into_bytes();
@@ -2161,6 +2040,7 @@ unsafe extern "C" fn host_op(
         };
     }
     if op == "app:dependents" {
+        if !link.local && link.id != "ssh" { return 1; }
         let Some(host_id) = payload
             .get("hostId")
             .and_then(|value| value.as_i64())
@@ -2190,6 +2070,10 @@ unsafe extern "C" fn host_op(
         if !valid_id(id) || !valid_invocation(id, command) {
             return 1;
         }
+        if !link.local && !(link.id == "docker" && id == "ssh" &&
+            matches!(command, "ssh.status" | "ssh.socket_op" | "ssh.hostkey_decide" | "ssh.answer")) {
+            return 1;
+        }
         let inner = payload
             .get("payload")
             .cloned()
@@ -2200,7 +2084,7 @@ unsafe extern "C" fn host_op(
         if body.len() > MAX_BYTES {
             return 1;
         }
-        return match call_loaded(&link.app, id, command, &body) {
+        return match dispatch_loaded(&link.app, id, command, &body, Some((&inner, Some(link.generation))), Duration::from_secs(300)) {
             Ok(value) => write_out(out, &value),
             Err(error) => {
                 let _ = write_out(out, &error);
@@ -2298,15 +2182,14 @@ fn dependent_names(app: &AppHandle, caller: &str, host_id: i64) -> Result<Vec<St
             if !plugin.commands.iter().any(|name| name == &command) {
                 continue;
             }
-            probes.push((command, plugin.call, plugin.free, Arc::clone(&plugin.keep)));
+            probes.push((command, plugin.worker.peer.clone()));
         }
         probes
     };
     let body = serde_json::to_string(&serde_json::json!({ "hostId": host_id })).map_err(|_| ())?;
     let mut names = Vec::new();
-    for (command, call, free, keep) in probes {
-        let _keep = keep;
-        let value = invoke_call(call, free, &command, &body).map_err(|_| ())?;
+    for (command, peer) in probes {
+        let value = peer.call(&command, &body).map_err(|_| ())?;
         if !value.is_array() {
             return Err(());
         }
@@ -2344,8 +2227,7 @@ unsafe extern "C" fn host_stream(
     data: *const u8,
     len: usize,
 ) -> i32 {
-    let _ = user;
-    if len > MAX_BYTES || (data.is_null() && len > 0) {
+    if user.is_null() || len > MAX_BYTES || (data.is_null() && len > 0) {
         return 1;
     }
     let bytes = if len == 0 {
@@ -2353,26 +2235,8 @@ unsafe extern "C" fn host_stream(
     } else {
         unsafe { std::slice::from_raw_parts(data, len) }
     };
-    let mut slots = STREAMS.lock().unwrap_or_else(|error| error.into_inner());
-    let Some(slot) = slots.get(&id) else { return 1 };
-    let sent = match (kind, slot) {
-        (0, StreamSlot::Raw(channel)) => channel
-            .send(InvokeResponseBody::Raw(bytes.to_vec()))
-            .is_ok(),
-        (1, StreamSlot::Json(channel)) => {
-            match serde_json::from_slice::<serde_json::Value>(bytes) {
-                Ok(value) => channel.send(value).is_ok(),
-                Err(_) => false,
-            }
-        }
-        _ => false,
-    };
-    if sent {
-        0
-    } else {
-        slots.remove(&id);
-        1
-    }
+    let link = unsafe { &*(user as *const PluginLink) };
+    streams::send(link.generation, id, kind, bytes)
 }
 
 fn pick_path(
@@ -2505,7 +2369,7 @@ fn reveal_plugin_path(
         .get("path")
         .and_then(|value| value.as_str())
         .ok_or(1)?;
-    let root = app.path().app_data_dir().map_err(|_| 1)?.join(id);
+    let root = data::resolve(&app.path().app_data_dir().map_err(|_| 1)?, id).map_err(|_| 1)?;
     let path = revealable(&root, raw).ok_or(1)?;
     app.opener().reveal_item_in_dir(&path).map_err(|_| 1)?;
     Ok(serde_json::json!({}))
@@ -2546,11 +2410,25 @@ fn view_record(
     root: &Path,
     record: &InstalledRecord,
     language: &str,
-    ready: bool,
+    local: Option<&serde_json::Value>,
 ) -> InstalledView {
+    let installed = if local.is_none() {
+        read_manifest(&root.join(&record.id)).ok()
+    } else {
+        None
+    };
+    let manifest = local.or(installed.as_ref());
     let zh = language.to_ascii_lowercase().starts_with("zh");
-    let (icon, category_id, category) = presented(root, record, zh);
+    let (icon, category_id, category) = presented(manifest, record, zh);
+    let commands = manifest.and_then(|m| contribution_commands(&m["contributes"], &record.id).ok()).unwrap_or_default();
+    let capability = |key: &str, default: &str| {
+        let value = &manifest?["capabilities"][key];
+        if value == false { return None }
+        let name = value.as_str().map(str::to_owned).unwrap_or_else(|| format!("{}.{}", record.id, default));
+        commands.iter().find(|cmd| **cmd == name).cloned()
+    };
     InstalledView {
+        isolated: local.is_none() && !trust::official(&record.id),
         id: record.id.clone(),
         version: record.version.clone(),
         order: record.order,
@@ -2567,7 +2445,7 @@ fn view_record(
         permissions: record.permissions.clone(),
         process: record.process.clone(),
         route: record.route.clone(),
-        nav_group: view_group(root, record),
+        nav_group: view_group(manifest, record),
         icon,
         category_id,
         category,
@@ -2580,16 +2458,22 @@ fn view_record(
             })
             .to_string_lossy()
             .into_owned(),
-        ready,
-        search_command: view_search(root, record),
+        ready: record.ready,
+        search_command: view_search(manifest, record),
+        status_command: capability("status", "status"),
+        toggle_command: capability("toggle", "set_enabled"),
+        enabled_event: manifest.and_then(|m| {
+            contribution_events(&m["contributes"], &record.id).ok()?.into_iter()
+                .find(|event| event == "enabled" && m["capabilities"]["toggle"] != false)
+                .map(|event| format!("{}://{event}", record.id))
+        }),
         workspace: false,
+        workspace_revision: 0,
     }
 }
 
-fn view_search(root: &Path, record: &InstalledRecord) -> String {
-    workspace_manifest(&record.id)
-        .or_else(|| read_manifest(&root.join(&record.id)).ok())
-        .as_ref()
+fn view_search(manifest: Option<&serde_json::Value>, record: &InstalledRecord) -> String {
+    manifest
         .and_then(|manifest| {
             manifest
                 .get("contributes")?
@@ -2602,10 +2486,8 @@ fn view_search(root: &Path, record: &InstalledRecord) -> String {
         .to_string()
 }
 
-fn view_group(root: &Path, record: &InstalledRecord) -> String {
-    workspace_manifest(&record.id)
-        .or_else(|| read_manifest(&root.join(&record.id)).ok())
-        .as_ref()
+fn view_group(manifest: Option<&serde_json::Value>, record: &InstalledRecord) -> String {
+    manifest
         .and_then(|manifest| {
             manifest
                 .get("contributes")?
@@ -2620,15 +2502,13 @@ fn view_group(root: &Path, record: &InstalledRecord) -> String {
         .unwrap_or_else(|| record.nav_group.clone())
 }
 
-fn presented(root: &Path, record: &InstalledRecord, zh: bool) -> (String, String, String) {
+fn presented(manifest: Option<&serde_json::Value>, record: &InstalledRecord, zh: bool) -> (String, String, String) {
     let fallback = ViewCategory {
         id: record.category_id.clone(),
         zh: record.category_zh.clone(),
         en: record.category_en.clone(),
     };
-    let view = workspace_manifest(&record.id)
-        .or_else(|| read_manifest(&root.join(&record.id)).ok())
-        .as_ref()
+    let view = manifest
         .and_then(|manifest| {
             manifest
                 .get("contributes")?
@@ -2654,13 +2534,11 @@ fn workspace_manifest(id: &str) -> Option<serde_json::Value> {
     if !workspace::enabled() || !valid_id(id) {
         return None;
     }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins")
+    let path = crate::plugin_runtime::source()
         .join(id)
         .join("plugin.json");
     let canonical = path.canonicalize().ok()?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins")
+    let root = crate::plugin_runtime::source()
         .join(id)
         .canonicalize()
         .ok()?;
@@ -2798,20 +2676,7 @@ fn valid_icon(icon: &str) -> bool {
         && icon.chars().all(|ch| ch.is_ascii_alphanumeric())
 }
 
-fn plugins_root(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "storage".to_string())?
-        .join("plugins");
-    fs::create_dir_all(&dir).map_err(|_| "storage".to_string())?;
-    Ok(dir)
-}
-
 fn save_record(root: &Path, record: &InstalledRecord) -> Result<(), String> {
-    let package = root.join(&record.id).join("package.tar.gz");
-    // The archive hash is checked on the bytes already accepted. The caller stores them.
-    let _ = package;
     let _records = record_guard();
     let mut records = read_records_file(root)?;
     records.retain(|item| item.id != record.id);
@@ -2826,8 +2691,12 @@ fn read_records(root: &Path) -> Result<Vec<InstalledRecord>, String> {
 
 fn read_records_file(root: &Path) -> Result<Vec<InstalledRecord>, String> {
     let path = root.join("installed.json");
-    if !path.exists() {
-        return Ok(Vec::new());
+    // Only a genuinely missing registry means a fresh installation. Never
+    // overwrite the previous list after a metadata error or a broken link.
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Ok(meta) if meta.is_file() => {}
+        _ => return Err("storage".into()),
     }
     let body = fs::read_to_string(path).map_err(|_| "storage".to_string())?;
     serde_json::from_str(&body).map_err(|_| "storage".to_string())
@@ -2835,7 +2704,15 @@ fn read_records_file(root: &Path) -> Result<Vec<InstalledRecord>, String> {
 
 fn write_records_file(root: &Path, records: &[InstalledRecord]) -> Result<(), String> {
     let body = serde_json::to_string_pretty(records).map_err(|_| "storage".to_string())?;
-    fs::write(root.join("installed.json"), body).map_err(|_| "storage".to_string())
+    let temp = root.join(".installed.json.tmp");
+    if fs::symlink_metadata(&temp).is_ok() {
+        fs::remove_file(&temp).map_err(|_| "storage")?;
+    }
+    let mut file = fs::File::create_new(&temp).map_err(|_| "storage")?;
+    io::Write::write_all(&mut file, body.as_bytes()).map_err(|_| "storage")?;
+    file.sync_all().map_err(|_| "storage")?;
+    drop(file);
+    fs::rename(temp, root.join("installed.json")).map_err(|_| "storage".to_string())
 }
 
 fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<(), String> {
@@ -3080,6 +2957,9 @@ fn valid_command(name: &str) -> bool {
 }
 
 fn valid_id(id: &str) -> bool {
+    if matches!(id, "clipboard" | "screenshot" | "plugins" | "plugin-data" | "hosts" | "updates" | "logs") {
+        return false;
+    }
     let mut chars = id.chars();
     match chars.next() {
         Some(first) if first.is_ascii_lowercase() => {}
@@ -3119,23 +2999,29 @@ fn safe_relative(path: &Path) -> bool {
 }
 
 #[cfg(test)]
+fn fixture_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    format!("p{}x{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+#[cfg(test)]
 mod tests {
     use super::{DOWNLOAD_PREFIX, accept_archive, parse_catalog};
 
-    fn catalog(downloads: serde_json::Value) -> String {
+    fn catalog(id: &str, downloads: serde_json::Value) -> String {
         serde_json::json!({
             "manifestVersion": 1,
             "plugins": [{
-                "name": "docker",
+                "name": id,
                 "version": "1.0.0",
                 "engines": {"pixo": "^1.0.0"},
                 "platforms": ["macos"],
                 "order": 20,
-                "displayName": {"zh-CN": "Docker", "en": "Docker"},
+                "displayName": {"zh-CN": "Example", "en": "Example"},
                 "description": {"zh-CN": "容器", "en": "Containers"},
                 "permissions": ["dialog:allow-open"],
-                "process": ["docker"],
-                "icon": "DockerOutlined",
+                "process": [id],
+                "icon": "CodeOutlined",
                 "category": {"id": "containers", "zh-CN": "容器", "en": "Containers"},
                 "downloads": downloads
             }]
@@ -3144,23 +3030,32 @@ mod tests {
     }
 
     #[test]
+    fn removal_requires_an_installed_non_reserved_id() {
+        let records = [installed_record("notes", "abc"), installed_record("clipboard", "abc")];
+        assert!(super::removal_record(&records, "notes").is_ok());
+        assert!(super::removal_record(&records, "ssh").is_err());
+        assert!(super::removal_record(&records, "clipboard").is_err());
+    }
+
+    #[test]
     fn removing_a_plugin_clears_only_that_directory() {
+        let [id, other] = std::array::from_fn(|_| super::fixture_id());
         let root = std::env::temp_dir().join(format!("pixo-plugin-remove-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("alpha")).unwrap();
-        std::fs::write(root.join("alpha").join("store.db"), b"db").unwrap();
-        std::fs::create_dir_all(root.join("beta")).unwrap();
-        std::fs::write(root.join("beta").join("store.db"), b"db").unwrap();
-        super::remove_plugin_data(&root, "alpha").unwrap();
-        assert!(!root.join("alpha").exists());
+        std::fs::create_dir_all(root.join("plugin-data").join(&id)).unwrap();
+        std::fs::write(root.join("plugin-data").join(&id).join("store.db"), b"db").unwrap();
+        std::fs::create_dir_all(root.join("plugin-data").join(&other)).unwrap();
+        std::fs::write(root.join("plugin-data").join(&other).join("store.db"), b"db").unwrap();
+        super::remove_plugin_data(&root, &id).unwrap();
+        assert!(!root.join("plugin-data").join(&id).exists());
         assert_eq!(
-            std::fs::read(root.join("beta").join("store.db")).unwrap(),
+            std::fs::read(root.join("plugin-data").join(&other).join("store.db")).unwrap(),
             b"db"
         );
         assert!(super::remove_plugin_data(&root, "plugins").is_err());
         assert!(super::remove_direct_child(&root, "..").is_err());
-        assert!(super::remove_direct_child(&root, "ssh/../../ssh").is_err());
-        super::remove_plugin_data(&root, "missing").unwrap();
+        assert!(super::remove_direct_child(&root, &format!("{id}/../../{id}")).is_err());
+        super::remove_plugin_data(&root, &super::fixture_id()).unwrap();
         #[cfg(unix)]
         {
             let outside = root.join("outside");
@@ -3176,9 +3071,10 @@ mod tests {
 
     #[test]
     fn debug_ui_stays_inside_the_named_plugin() {
-        assert!(super::workspace_ui("../ssh").is_none());
-        assert!(super::workspace_ui("ssh/../../ssh").is_none());
-        assert!(super::workspace_ui("SSH").is_none());
+        let id = super::fixture_id();
+        assert!(super::workspace_ui(&format!("../{id}")).is_none());
+        assert!(super::workspace_ui(&format!("{id}/../../{id}")).is_none());
+        assert!(super::workspace_ui(&id.to_uppercase()).is_none());
     }
 
     #[test]
@@ -3191,25 +3087,26 @@ mod tests {
 
     #[test]
     fn selects_plugin_updates_only_when_the_catalog_version_is_newer() {
+        let ids: [_; 4] = std::array::from_fn(|_| super::fixture_id());
         let updates = super::select_plugin_updates(
             &[
-                ("ssh", "1.0.0"),
-                ("docker", "1.2.0"),
-                ("brew", "beta"),
-                ("notes", "1.0.0"),
+                (ids[0].as_str(), "1.0.0"),
+                (ids[1].as_str(), "1.2.0"),
+                (ids[2].as_str(), "beta"),
+                (ids[3].as_str(), "1.0.0"),
             ],
             &[
-                ("ssh", "1.1.0"),
-                ("docker", "1.2.0"),
-                ("brew", "1.0.0"),
-                ("notes", "1.0"),
+                (ids[0].as_str(), "1.1.0"),
+                (ids[1].as_str(), "1.2.0"),
+                (ids[2].as_str(), "1.0.0"),
+                (ids[3].as_str(), "1.0"),
             ],
         );
         assert_eq!(updates.len(), 2);
-        assert_eq!(updates[0].id, "ssh");
+        assert_eq!(updates[0].id, ids[0].as_str());
         assert_eq!(updates[0].current, "1.0.0");
         assert_eq!(updates[0].latest, "1.1.0");
-        assert_eq!(updates[1].id, "brew");
+        assert_eq!(updates[1].id, ids[2].as_str());
         assert_eq!(updates[1].latest, "1.0.0");
     }
 
@@ -3246,19 +3143,20 @@ mod tests {
 
     #[test]
     fn catalog_keeps_the_current_architecture_and_rejects_a_foreign_url() {
+        let id = super::fixture_id();
         let sha = "ab".repeat(32);
-        let arm = format!("{DOWNLOAD_PREFIX}v1/docker-macos-arm64.tar.gz");
-        let intel = format!("{DOWNLOAD_PREFIX}v1/docker-macos-x64.tar.gz");
-        let body = catalog(serde_json::json!({
+        let arm = format!("{DOWNLOAD_PREFIX}v1/{id}-macos-arm64.tar.gz");
+        let intel = format!("{DOWNLOAD_PREFIX}v1/{id}-macos-x64.tar.gz");
+        let body = catalog(&id, serde_json::json!({
             "macos-arm64": {"url": arm, "sha256": sha},
             "macos-x64": {"url": intel, "sha256": sha},
         }));
         let entries = parse_catalog(&body, "macos", "aarch64", "zh-CN").unwrap();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].name, "Docker");
+        assert_eq!(entries[0].name, "Example");
         assert_eq!(entries[0].category_id, "containers");
         assert_eq!(entries[0].category, "容器");
-        assert_eq!(entries[0].icon, "DockerOutlined");
+        assert_eq!(entries[0].icon, "CodeOutlined");
         assert_eq!(entries[0].url, arm);
         assert_eq!(
             parse_catalog(&body, "macos", "x86_64", "en").unwrap()[0].url,
@@ -3273,17 +3171,17 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        let only_arm = catalog(serde_json::json!({ "macos-arm64": {"url": arm, "sha256": sha} }));
+        let only_arm = catalog(&id, serde_json::json!({ "macos-arm64": {"url": arm, "sha256": sha} }));
         assert!(
             parse_catalog(&only_arm, "macos", "x86_64", "en")
                 .unwrap()
                 .is_empty()
         );
-        let bad = catalog(serde_json::json!({
-            "macos-arm64": {"url": "https://example.com/docker.tar.gz", "sha256": sha},
+        let bad = catalog(&id, serde_json::json!({
+            "macos-arm64": {"url": format!("https://example.com/{id}.tar.gz"), "sha256": sha},
         }));
         assert!(parse_catalog(&bad, "macos", "aarch64", "en").is_err());
-        let foreign = catalog(serde_json::json!({
+        let foreign = catalog(&id, serde_json::json!({
             "macos-arm64": {"url": arm, "sha256": sha},
             "linux-amd64": {"url": arm, "sha256": sha},
         }));
@@ -3291,70 +3189,35 @@ mod tests {
     }
 
     #[test]
-    fn source_manifests_follow_the_contribution_schema() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-        for name in ["docker", "brew", "ssh"] {
-            let text = std::fs::read_to_string(root.join(name).join("plugin.json")).unwrap();
-            let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
-            let package = super::read_package(&manifest, "macos").unwrap();
-            assert_eq!(package.name, name);
-            assert_eq!(package.route, format!("/{name}"));
-            assert!(!package.commands.is_empty());
-            let (icon, category_id, category_zh) = match name {
-                "ssh" => ("CloudServerOutlined", "remote", "远程"),
-                "brew" => ("CoffeeOutlined", "packages", "软件包"),
-                "docker" => ("DockerOutlined", "containers", "容器"),
-                _ => ("", "", ""),
-            };
-            assert_eq!(package.icon, icon);
-            assert_eq!(package.category_id, category_id);
-            assert_eq!(package.category_zh, category_zh);
-        }
-        let ssh = std::fs::read_to_string(root.join("ssh/plugin.json")).unwrap();
-        let ssh: serde_json::Value = serde_json::from_str(&ssh).unwrap();
-        let package = super::read_package(&ssh, "macos").unwrap();
-        assert_eq!(package.tray, ["ssh.tray"]);
-        assert_eq!(package.group, "more");
-        let docker = std::fs::read_to_string(root.join("docker/plugin.json")).unwrap();
-        let docker: serde_json::Value = serde_json::from_str(&docker).unwrap();
-        assert!(
-            super::read_package(&docker, "macos")
-                .unwrap()
-                .commands
-                .iter()
-                .any(|command| command == "docker.dependents")
-        );
-    }
-
-    #[test]
     fn package_manifest_uses_contribution_points() {
+        let id = super::fixture_id();
         let manifest = serde_json::json!({
             "manifestVersion": 1,
-            "name": "docker",
-            "displayName": { "zh-CN": "Docker", "en": "Docker" },
+            "name": id,
+            "displayName": { "zh-CN": "Example", "en": "Example" },
             "description": { "zh-CN": "容器", "en": "Containers" },
             "version": "1.0.0",
             "engines": { "pixo": "^1.0.0" },
             "activationEvents": ["onStartupFinished"],
             "platforms": ["macos"],
-            "main": { "macos": "libpixo_docker.dylib" },
+            "main": { "macos": format!("lib{id}.dylib") },
             "browser": "ui.js",
             "permissions": ["dialog:allow-open"],
-            "process": ["docker"],
+            "process": [id],
             "contributes": {
-                "views": [{ "id": "docker", "group": "more" }],
-                "commands": [{ "command": "docker.status", "title": "Status" }],
-                "events": ["docker.enabled"],
-                "menus": { "tray": [{ "command": "docker.status" }] }
+                "views": [{ "id": id, "group": "more" }],
+                "commands": [{ "command": format!("{id}.status"), "title": "Status" }],
+                "events": [format!("{id}.enabled")],
+                "menus": { "tray": [{ "command": format!("{id}.status") }] }
             }
         });
         let package = super::read_package(&manifest, "macos").unwrap();
         assert_eq!(package.icon, "");
         assert_eq!(package.category_id, "");
-        assert_eq!(package.commands, ["docker.status"]);
+        assert_eq!(package.commands, [format!("{id}.status")]);
         assert_eq!(package.events, ["enabled"]);
-        assert_eq!(package.tray, ["docker.status"]);
-        assert_eq!(package.route, "/docker");
+        assert_eq!(package.tray, [format!("{id}.status")]);
+        assert_eq!(package.route, format!("/{id}"));
         assert!(package.file_types.is_empty());
         let mut typed = manifest.clone();
         typed["fileTypes"] = serde_json::json!([{ "name": "Markdown", "extensions": ["md", "markdown"] }]);
@@ -3366,15 +3229,15 @@ mod tests {
         assert!(super::read_package(&bad_types, "macos").is_err());
         let mut searchable = manifest.clone();
         searchable["contributes"]["commands"] = serde_json::json!([
-            { "command": "docker.status", "title": "Status" },
-            { "command": "docker.search", "title": "Search" }
+            { "command": format!("{id}.status"), "title": "Status" },
+            { "command": format!("{id}.search"), "title": "Search" }
         ]);
-        searchable["contributes"]["search"] = serde_json::json!({ "command": "docker.search" });
+        searchable["contributes"]["search"] = serde_json::json!({ "command": format!("{id}.search") });
         assert!(super::read_package(&searchable, "macos").is_ok());
-        searchable["contributes"]["search"] = serde_json::json!({ "command": "docker.missing" });
+        searchable["contributes"]["search"] = serde_json::json!({ "command": format!("{id}.missing") });
         assert!(super::read_package(&searchable, "macos").is_err());
         let mut bad = manifest.clone();
-        bad["permissions"] = serde_json::json!(["ssh.use"]);
+        bad["permissions"] = serde_json::json!([format!("{id}.use")]);
         assert!(super::read_package(&bad, "macos").is_err());
         bad = manifest.clone();
         bad["contributes"]["commands"] =
@@ -3400,26 +3263,17 @@ mod tests {
 
     #[test]
     fn workspace_icon_stays_inside_the_named_plugin() {
-        assert!(super::workspace_manifest_icon("../ssh").is_none());
-        assert!(super::workspace_manifest_icon("ssh/../../ssh").is_none());
-        assert!(super::workspace_manifest_icon("SSH").is_none());
-        if super::workspace::enabled() {
-            assert_eq!(
-                super::workspace_manifest_icon("ssh").as_deref(),
-                Some("CloudServerOutlined")
-            );
-            assert_eq!(
-                super::workspace_manifest_icon("brew").as_deref(),
-                Some("CoffeeOutlined")
-            );
-        }
+        let id = super::fixture_id();
+        assert!(super::workspace_manifest_icon(&format!("../{id}")).is_none());
+        assert!(super::workspace_manifest_icon(&format!("{id}/../../{id}")).is_none());
+        assert!(super::workspace_manifest_icon(&id.to_uppercase()).is_none());
     }
 
     #[test]
     fn archive_must_match_the_published_checksum() {
         let bytes = b"plugin";
         let sha = super::hex_sha256(bytes);
-        let url = format!("{DOWNLOAD_PREFIX}v1/docker.tar.gz");
+        let url = format!("{DOWNLOAD_PREFIX}v1/{}.tar.gz", super::fixture_id());
         assert!(accept_archive(&url, bytes, &sha).is_ok());
         assert_eq!(
             accept_archive(&url, bytes, &"ab".repeat(32)).unwrap_err(),
@@ -3433,9 +3287,11 @@ mod tests {
 
     #[test]
     fn tray_scan_keeps_a_plugin_menu_and_drops_a_turned_off_one() {
+        let id = super::fixture_id();
+        let command = format!("{id}.tray");
         let shown = super::menu_from_value(
-            "ssh",
-            "ssh.tray",
+            &id,
+            &command,
             &serde_json::json!({
                 "title": "主机",
                 "enabled": true,
@@ -3458,26 +3314,26 @@ mod tests {
         );
         assert!(
             super::menu_from_value(
-                "ssh",
-                "ssh.tray",
+                &id,
+                &command,
                 &serde_json::json!({ "enabled": false }),
                 1
             )
             .is_none()
         );
         assert_eq!(
-            super::split_tray_id("ssh/tray/4"),
-            Some(("ssh".into(), "ssh.tray".into(), "4".into()))
+            super::split_tray_id(&format!("{id}/tray/4")),
+            Some((id.clone(), command, "4".into()))
         );
-        assert!(super::split_tray_id("ssh/tray/../4").is_none());
+        assert!(super::split_tray_id(&format!("{id}/tray/../4")).is_none());
     }
 
     #[test]
     fn opener_urls_stay_on_http_and_reveals_stay_in_the_data_dir() {
-        assert!(super::openable_url("https://brew.sh"));
+        assert!(super::openable_url("https://example.org"));
         assert!(super::openable_url("http://127.0.0.1:8080/path"));
         assert!(!super::openable_url("file:///etc/passwd"));
-        assert!(!super::openable_url("https://brew.sh/a b"));
+        assert!(!super::openable_url("https://example.org/a b"));
         let root = std::env::temp_dir().join(format!("pixo-reveal-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("nested")).unwrap();
@@ -3500,10 +3356,40 @@ mod tests {
     }
 
     #[test]
+    fn runtime_rechecks_legacy_manifest_library_and_ui_against_the_archive() {
+        let dir = std::env::temp_dir().join(super::fixture_id());
+        std::fs::create_dir(&dir).unwrap();
+        let manifest = include_bytes!("../../plugins/notes/plugin.json");
+        let package = super::read_package(&serde_json::from_slice(manifest).unwrap(), std::env::consts::OS).unwrap();
+        let main = package.main.clone();
+        let browser = package.browser.clone();
+        let files = [("plugin.json", &manifest[..]), (&main[..], &b"library"[..]), (&browser[..], &b"module"[..])];
+        let archive = gzip_tar(|builder| {
+            for (path, bytes) in files {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(bytes.len() as u64);
+                header.set_cksum();
+                builder.append_data(&mut header, path, bytes).unwrap();
+            }
+        });
+        super::extract_tar_gz(&archive, &dir).unwrap();
+        let mut record = super::package_record(package, 0, super::hex_sha256(&archive)).unwrap();
+        assert_eq!(super::trust::installed(&dir, &record).unwrap().1, "module");
+        for (path, bytes) in files {
+            std::fs::write(dir.join(path), b"changed").unwrap();
+            assert!(super::trust::installed(&dir, &record).is_err());
+            std::fs::write(dir.join(path), bytes).unwrap();
+        }
+        record.permissions.clear();
+        assert!(super::trust::installed(&dir, &record).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn archive_entries_stay_inside_the_plugin_directory() {
         let root = std::env::temp_dir().join(format!("pixo-tar-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let dest = root.join("plugin");
+        let dest = root.join(super::fixture_id());
         std::fs::create_dir_all(&dest).unwrap();
         let plain = gzip_tar(|builder| {
             let mut header = tar::Header::new_gnu();
@@ -3600,6 +3486,7 @@ mod tests {
             permissions: Vec::new(),
             process: Vec::new(),
             sha256: sha.to_string(),
+            signature: None,
             ready: true,
             route: format!("/{id}"),
             nav_group: "more".into(),
@@ -3612,11 +3499,63 @@ mod tests {
     }
 
     #[test]
-    fn an_update_restores_the_backup_when_the_download_never_lands() {
+    fn failed_registry_commit_recovers_previous_package_and_preserves_data() {
+        let id = super::fixture_id();
+        let root = std::env::temp_dir().join(format!("pixo-commit-{id}"));
+        let dest = root.join(&id);
+        let backup = root.join(format!(".{id}.backup"));
+        std::fs::create_dir_all(&dest).unwrap();
+        let data = super::data::resolve(&root, &id).unwrap().join("user-data");
+        std::fs::create_dir(data.parent().unwrap()).unwrap();
+        std::fs::write(&data, b"notes").unwrap();
+        std::fs::write(dest.join("package.tar.gz"), b"old").unwrap();
+        let old = installed_record(&id, &super::hex_sha256(b"old"));
+        super::save_record(&root, &old).unwrap();
+        super::park_installed(&dest, &backup).unwrap();
+        std::fs::create_dir(&dest).unwrap();
+        std::fs::write(dest.join("package.tar.gz"), b"new").unwrap();
+        // Block the temporary write, then simulate restart before rollback.
+        let obstruction = root.join(".installed.json.tmp");
+        std::fs::create_dir(&obstruction).unwrap();
+        let new = installed_record(&id, &super::hex_sha256(b"new"));
+        assert!(super::save_record(&root, &new).is_err());
+        let records = super::read_records(&root).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].sha256, old.sha256);
+        for _ in 0..2 {
+            super::recover_parked(&root, &records[0]);
+            assert!(super::archive_matches(&root, &old));
+        }
+        assert_eq!(std::fs::read(data).unwrap(), b"notes");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn damaged_registry_is_not_replaced_on_install() {
+        let id = super::fixture_id();
+        let root = std::env::temp_dir().join(format!("pixo-damaged-{id}"));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("installed.json");
+        std::fs::write(&path, b"[{").unwrap();
+        assert!(super::save_record(&root, &installed_record(&id, "new")).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"[{");
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(root.join("missing"), &path).unwrap();
+            assert!(super::save_record(&root, &installed_record(&id, "new")).is_err());
+            assert!(path.is_symlink());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_update_restores_the_backup_after_a_failed_switch() {
         let root = std::env::temp_dir().join(format!("pixo-park-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let dest = root.join("api");
-        let backup = root.join(".api.backup");
+        let id = super::fixture_id();
+        let dest = root.join(&id);
+        let backup = root.join(format!(".{id}.backup"));
         std::fs::create_dir_all(dest.join("nested")).unwrap();
         std::fs::write(dest.join("nested/note.txt"), b"old").unwrap();
         super::park_installed(&dest, &backup).unwrap();
@@ -3625,7 +3564,7 @@ mod tests {
             std::fs::read(backup.join("nested/note.txt")).unwrap(),
             b"old"
         );
-        super::restore_backup(&dest, &backup);
+        super::restore_backup(&dest, &backup).unwrap();
         assert_eq!(std::fs::read(dest.join("nested/note.txt")).unwrap(), b"old");
         assert!(!backup.exists());
         let _ = std::fs::remove_dir_all(&root);
@@ -3635,9 +3574,10 @@ mod tests {
     fn an_update_keeps_the_backup_until_the_new_tree_replaces_it() {
         let root = std::env::temp_dir().join(format!("pixo-park-commit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let dest = root.join("api");
-        let staging = root.join(".api.staging");
-        let backup = root.join(".api.backup");
+        let id = super::fixture_id();
+        let dest = root.join(&id);
+        let staging = root.join(format!(".{id}.staging"));
+        let backup = root.join(format!(".{id}.backup"));
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(dest.join("old"), b"old").unwrap();
         super::park_installed(&dest, &backup).unwrap();
@@ -3647,7 +3587,7 @@ mod tests {
         assert_eq!(std::fs::read(dest.join("new")).unwrap(), b"new");
         assert_eq!(std::fs::read(backup.join("old")).unwrap(), b"old");
         assert!(!staging.exists());
-        super::restore_backup(&dest, &backup);
+        super::restore_backup(&dest, &backup).unwrap();
         assert_eq!(std::fs::read(dest.join("old")).unwrap(), b"old");
         assert!(std::fs::read(dest.join("new")).is_err());
         let _ = std::fs::remove_dir_all(&root);
@@ -3658,8 +3598,9 @@ mod tests {
     fn parking_refuses_a_symlink_and_leaves_the_plugin_directory() {
         let root = std::env::temp_dir().join(format!("pixo-park-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let dest = root.join("api");
-        let backup = root.join(".api.backup");
+        let id = super::fixture_id();
+        let dest = root.join(&id);
+        let backup = root.join(format!(".{id}.backup"));
         let outside = root.join("outside.txt");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(dest.join("old"), b"old").unwrap();
@@ -3676,13 +3617,14 @@ mod tests {
     fn a_missing_plugin_comes_back_from_the_backup_that_matches_the_record() {
         let root = std::env::temp_dir().join(format!("pixo-recover-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let backup = root.join(".api.backup");
+        let id = super::fixture_id();
+        let backup = root.join(format!(".{id}.backup"));
         std::fs::create_dir_all(&backup).unwrap();
         std::fs::write(backup.join("package.tar.gz"), b"recorded").unwrap();
-        let record = installed_record("api", &super::hex_sha256(b"recorded"));
+        let record = installed_record(&id, &super::hex_sha256(b"recorded"));
         super::recover_parked(&root, &record);
         assert_eq!(
-            std::fs::read(root.join("api/package.tar.gz")).unwrap(),
+            std::fs::read(root.join(&id).join("package.tar.gz")).unwrap(),
             b"recorded"
         );
         assert!(!backup.exists());
@@ -3690,16 +3632,53 @@ mod tests {
     }
 
     #[test]
+    fn recovery_never_overwrites_a_package_with_an_unverified_backup() {
+        let id = super::fixture_id();
+        let root = std::env::temp_dir().join(format!("pixo-invalid-backup-{id}"));
+        let dest = root.join(&id);
+        let backup = root.join(format!(".{id}.backup"));
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(dest.join("package.tar.gz"), b"new").unwrap();
+        std::fs::write(backup.join("package.tar.gz"), b"incomplete").unwrap();
+        let record = installed_record(&id, &super::hex_sha256(b"recorded"));
+        super::recover_parked(&root, &record);
+        assert_eq!(std::fs::read(dest.join("package.tar.gz")).unwrap(), b"new");
+        assert!(backup.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_rejects_a_linked_backup_even_when_the_archive_digest_matches() {
+        let id = super::fixture_id();
+        let root = std::env::temp_dir().join(format!("pixo-linked-backup-{id}"));
+        let dest = root.join(&id);
+        let backup = root.join(format!(".{id}.backup"));
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::create_dir(&backup).unwrap();
+        std::fs::write(dest.join("package.tar.gz"), b"current").unwrap();
+        let outside = root.join("outside");
+        std::fs::write(&outside, b"old").unwrap();
+        std::os::unix::fs::symlink(&outside, backup.join("package.tar.gz")).unwrap();
+        super::recover_parked(&root, &installed_record(&id, &super::hex_sha256(b"old")));
+        assert_eq!(std::fs::read(dest.join("package.tar.gz")).unwrap(), b"current");
+        assert_eq!(std::fs::read(outside).unwrap(), b"old");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_half_updated_plugin_returns_to_the_recorded_archive() {
         let root = std::env::temp_dir().join(format!("pixo-recover-half-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let dest = root.join("api");
-        let backup = root.join(".api.backup");
+        let id = super::fixture_id();
+        let dest = root.join(&id);
+        let backup = root.join(format!(".{id}.backup"));
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::create_dir_all(&backup).unwrap();
         std::fs::write(dest.join("package.tar.gz"), b"new").unwrap();
         std::fs::write(backup.join("package.tar.gz"), b"recorded").unwrap();
-        let record = installed_record("api", &super::hex_sha256(b"recorded"));
+        let record = installed_record(&id, &super::hex_sha256(b"recorded"));
         super::recover_parked(&root, &record);
         assert_eq!(
             std::fs::read(dest.join("package.tar.gz")).unwrap(),
@@ -3713,13 +3692,14 @@ mod tests {
     fn a_finished_plugin_drops_a_leftover_backup() {
         let root = std::env::temp_dir().join(format!("pixo-recover-done-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let dest = root.join("api");
-        let backup = root.join(".api.backup");
+        let id = super::fixture_id();
+        let dest = root.join(&id);
+        let backup = root.join(format!(".{id}.backup"));
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::create_dir_all(&backup).unwrap();
         std::fs::write(dest.join("package.tar.gz"), b"recorded").unwrap();
         std::fs::write(backup.join("package.tar.gz"), b"old").unwrap();
-        let record = installed_record("api", &super::hex_sha256(b"recorded"));
+        let record = installed_record(&id, &super::hex_sha256(b"recorded"));
         super::recover_parked(&root, &record);
         assert_eq!(
             std::fs::read(dest.join("package.tar.gz")).unwrap(),
@@ -3745,18 +3725,19 @@ mod tests {
     fn a_private_library_copy_lives_outside_the_plugin_directory() {
         let root = std::env::temp_dir().join(format!("pixo-private-lib-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let plugin = root.join("demo");
+        let id = super::fixture_id();
+        let plugin = root.join(&id);
         std::fs::create_dir_all(&plugin).unwrap();
-        let source = plugin.join("libdemo.dylib");
+        let source = plugin.join(format!("lib{id}.dylib"));
         std::fs::write(&source, b"plugin-bytes").unwrap();
-        let first = super::stage_private_library(&root, "demo", &source).unwrap();
-        let second = super::stage_private_library(&root, "demo", &source).unwrap();
+        let first = super::stage_private_library(&root, &id, &source).unwrap();
+        let second = super::stage_private_library(&root, &id, &source).unwrap();
         assert_ne!(first, second);
-        assert!(first.starts_with(root.join(".runtime").join("demo")));
+        assert!(first.starts_with(root.join(".runtime").join(&id)));
         assert!(!first.starts_with(&plugin));
         assert_eq!(std::fs::read(&first).unwrap(), b"plugin-bytes");
         assert_eq!(std::fs::read(&source).unwrap(), b"plugin-bytes");
-        super::sweep_runtime_slots(&root, "demo", second.parent().unwrap());
+        super::sweep_runtime_slots(&root, &id, second.parent().unwrap());
         assert!(!first.parent().unwrap().exists());
         assert!(second.is_file());
         let _ = std::fs::remove_dir_all(&root);
@@ -3767,86 +3748,19 @@ mod tests {
     fn a_symlinked_library_is_not_loaded_from_outside_the_plugin_directory() {
         let root = std::env::temp_dir().join(format!("pixo-private-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let plugin = root.join("demo");
+        let id = super::fixture_id();
+        let plugin = root.join(&id);
         let outside = root.join("outside.dylib");
         std::fs::create_dir_all(&plugin).unwrap();
         std::fs::write(&outside, b"outside").unwrap();
-        std::os::unix::fs::symlink(&outside, plugin.join("libdemo.dylib")).unwrap();
+        std::os::unix::fs::symlink(&outside, plugin.join(format!("lib{id}.dylib"))).unwrap();
         assert!(
-            super::stage_private_library(&root, "demo", &plugin.join("libdemo.dylib")).is_err()
+            super::stage_private_library(&root, &id, &plugin.join(format!("lib{id}.dylib"))).is_err()
         );
         assert!(!root.join(".runtime").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn a_copied_library_name_does_not_keep_the_original_soname() {
-        let mut bytes = b"\0libpixo_brew.so\0other".to_vec();
-        assert!(super::retarget_soname(&mut bytes, "libpixo_brew.so", 1));
-        let mut expected = b"\0libpixo_brew.so\0other".to_vec();
-        expected[1] = b'1';
-        assert_eq!(bytes, expected);
-        assert!(!super::retarget_soname(&mut bytes, "missing.so", 2));
-    }
-
-    #[test]
-    fn a_second_private_copy_starts_while_the_first_image_is_still_loaded() {
-        let dylib = super::fixture_dylib();
-        let root = std::env::temp_dir().join(format!("pixo-reload-image-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let plugin = root.join("demo");
-        std::fs::create_dir_all(&plugin).unwrap();
-        let main = plugin.join(dylib.file_name().unwrap());
-        std::fs::copy(&dylib, &main).unwrap();
-        unsafe {
-            let direct = libloading::Library::new(&main).unwrap();
-            let again = libloading::Library::new(&main).unwrap();
-            type Start = unsafe extern "C" fn() -> i32;
-            let first: libloading::Symbol<Start> = direct.get(b"pixo_plugin_start\0").unwrap();
-            let second: libloading::Symbol<Start> = again.get(b"pixo_plugin_start\0").unwrap();
-            assert_eq!(first(), 0);
-            assert_eq!(second(), 1);
-            let loaded = super::open_plugin_library(&root, "demo", &main).unwrap();
-            let third: libloading::Symbol<Start> = loaded.0.get(b"pixo_plugin_start\0").unwrap();
-            assert_eq!(third(), 0);
-            let updated = super::open_plugin_library(&root, "demo", &main).unwrap();
-            let fourth: libloading::Symbol<Start> = updated.0.get(b"pixo_plugin_start\0").unwrap();
-            assert_eq!(fourth(), 0);
-        }
-        let _ = std::fs::remove_dir_all(&root);
-    }
-}
-
-#[cfg(test)]
-fn fixture_dylib() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("pixo-plugin-image-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let name = if cfg!(windows) {
-        "demo.dll"
-    } else if cfg!(target_os = "macos") {
-        "libdemo.dylib"
-    } else {
-        "libdemo.so"
-    };
-    let out = dir.join(name);
-    if out.is_file() {
-        return out;
-    }
-    let src = dir.join("start.rs");
-    std::fs::write(
-        &src,
-        "use std::sync::OnceLock;\nstatic STARTED: OnceLock<()> = OnceLock::new();\n#[no_mangle]\npub extern \"C\" fn pixo_plugin_start() -> i32 {\n    if STARTED.set(()).is_ok() { 0 } else { 1 }\n}\n",
-    )
-    .unwrap();
-    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let status = std::process::Command::new(rustc)
-        .args(["--crate-type", "cdylib", "--edition", "2021", "-o"])
-        .arg(&out)
-        .arg(&src)
-        .status()
-        .expect("rustc");
-    assert!(status.success());
-    out
 }
 
 #[cfg(test)]
@@ -3873,10 +3787,11 @@ mod download_tests {
 
     #[test]
     fn the_same_plugin_cannot_be_claimed_twice() {
-        let first = claim_install("claim-test").unwrap();
-        assert!(matches!(claim_install("claim-test"), Err(error) if error == "busy"));
+        let id = super::fixture_id();
+        let first = claim_install(&id).unwrap();
+        assert!(matches!(claim_install(&id), Err(error) if error == "busy"));
         drop(first);
-        let second = claim_install("claim-test").unwrap();
+        let second = claim_install(&id).unwrap();
         drop(second);
     }
 
@@ -3885,8 +3800,8 @@ mod download_tests {
         let root = std::env::temp_dir().join(format!("pixo-records-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let left = record("ssh", "aa");
-        let right = record("docker", "bb");
+        let left = record(&super::fixture_id(), "aa");
+        let right = record(&super::fixture_id(), "bb");
         std::thread::scope(|scope| {
             scope.spawn(|| save_record(&root, &left).unwrap());
             scope.spawn(|| save_record(&root, &right).unwrap());
@@ -3897,7 +3812,9 @@ mod download_tests {
             .map(|record| record.id)
             .collect();
         ids.sort();
-        assert_eq!(ids, vec!["docker".to_string(), "ssh".to_string()]);
+        let mut expected = vec![left.id, right.id];
+        expected.sort();
+        assert_eq!(ids, expected);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3913,6 +3830,7 @@ mod download_tests {
             permissions: Vec::new(),
             process: Vec::new(),
             sha256: sha.to_string(),
+            signature: None,
             ready: true,
             route: format!("/{id}"),
             nav_group: "more".into(),

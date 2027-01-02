@@ -35,12 +35,12 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
+      { find: "@pixo/plugin-sdk", replacement: path.resolve(pluginRoot, "../../plugin-sdk/runtime.ts") },
       { find: /^react$/, replacement: shim("react.ts") },
       { find: /^react\/jsx-runtime$/, replacement: shim("jsx-runtime.ts") },
       { find: /^react\/jsx-dev-runtime$/, replacement: shim("jsx-runtime.ts") },
       { find: /^antd$/, replacement: shim("antd.ts") },
       { find: /^react-i18next$/, replacement: shim("i18n.ts") },
-      { find: /^@\/components\/Page$/, replacement: shim("page.tsx") },
       { find: /^@plugins\/sdk/, replacement: pluginRoot },
     ],
   },

@@ -1,4 +1,6 @@
-import WorkspaceMenu from "@/components/WorkspaceMenu";
+import Workbench from "@plugins/devtools/ui/components/Workbench";
+import FileTools from "@plugins/devtools/ui/components/FileTools";
+import { WorkspaceMenu } from "@pixo/plugin-sdk";
 import { ArrowLeftOutlined, PoweroffOutlined } from "@ant-design/icons";
 import { listen } from "@tauri-apps/api/event";
 
@@ -20,8 +22,8 @@ import { devtoolsErrorText } from "@plugins/devtools/ui/message";
 import { confirmToolChange } from "@plugins/devtools/ui/toggle";
 import { toolGroups, TOOLS, type ToolId } from "@plugins/devtools/ui/tools";
 import { useLocation } from "react-router";
-import Page from "@/components/Page";
-import ToolState from "@/components/ToolState";
+import { Page } from "@pixo/plugin-sdk";
+import { ToolState } from "@pixo/plugin-sdk";
 
 const PANES: Record<ToolId, () => ReactNode> = {
   timestamp: TimestampTool,
@@ -36,6 +38,21 @@ const PANES: Record<ToolId, () => ReactNode> = {
   rsa: RsaTool,
   regex: RegexTool,
   json: JsonDiffTool,
+  formats: () => <Workbench kind="formats" />,
+  model: () => <Workbench kind="model" />,
+  sql: () => <Workbench kind="sql" />,
+  path: () => <Workbench kind="path" />,
+  diff: () => <Workbench kind="diff" />,
+  text: () => <Workbench kind="text" />,
+  codec: () => <Workbench kind="codec" />,
+  radix: () => <Workbench kind="radix" />,
+  storage: () => <Workbench kind="storage" />,
+  cidr: () => <Workbench kind="cidr" />,
+  dates: () => <Workbench kind="dates" />,
+  lookup: () => <Workbench kind="lookup" />,
+  certificate: () => <Workbench kind="certificate" />,
+  file: () => <FileTools />,
+  qr: () => <FileTools qr />,
 };
 
 function GroupIcon({id}: {id: ToolId}) {

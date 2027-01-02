@@ -48,3 +48,5 @@ export type DevtoolsStatus = { enabled: boolean };
 
 export const devtoolsStatus = () => call<DevtoolsStatus>("devtools.status");
 export const devtoolsSetEnabled = (enabled: boolean) => call<DevtoolsStatus>("devtools.set_enabled", { enabled });
+
+export const scanQr = (image: string) => call<string[]>("devtools.scan_qr", { image });

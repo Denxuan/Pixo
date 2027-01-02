@@ -7,7 +7,7 @@ import {
   normalizeThemeId,
   resolvePalette,
   terminalFontFamily,
-} from "@/utils/sshAppearance";
+} from "@plugins/ssh/ui/lib/sshAppearance";
 import { expect, test } from "vitest";
 
 test("follow uses the dark scheme in dark mode and the light scheme otherwise", () => {

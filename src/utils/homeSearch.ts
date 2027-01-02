@@ -12,6 +12,7 @@ export type HomeHit = {
   pluginId?: string;
   hostId?: number;
   focus?: string;
+  mode?: "capture" | "scroll" | "record" | "ocr";
   route?: string;
   clipId?: number;
   shotId?: number;
@@ -24,9 +25,32 @@ const GROUP_ORDER: Record<HomeHitGroup, number> = {
   tool: 3,
 };
 
-export function rankHomeHits(hits: HomeHit[]): HomeHit[] {
+export function parseHomeQuery(raw: string, plugins: string[]) {
+  const input = raw.trim();
+  if (input.startsWith(">")) return { commands: true, term: input.slice(1).trim() };
+  const match = /^(\S+)\s+(.+)$/.exec(input);
+  const prefix = match?.[1].toLowerCase();
+  const plugin = prefix && (plugins.find(id => id.toLowerCase() === prefix)
+    ?? plugins.find(id => id.toLowerCase() === prefix + "s"));
+  if (match && plugin) return { commands: false, plugin, term: match[2] };
+  return { commands: false, term: input };
+}
+
+function relevance(hit: HomeHit, term: string) {
+  if (!term) return 0;
+  const title = hit.title.toLowerCase();
+  if (hit.group === "tool" && (hit.id === "tool:" + term || title === term)) return 5;
+  if (title === term) return 4;
+  if (title.startsWith(term)) return 3;
+  if (title.includes(term)) return 2;
+  return 1;
+}
+
+export function rankHomeHits(hits: HomeHit[], query = ""): HomeHit[] {
+  const term = query.trim().toLowerCase();
   return [...hits].sort((left, right) => (
-    right.usedAt - left.usedAt
+    relevance(right, term) - relevance(left, term)
+    || right.usedAt - left.usedAt
     || GROUP_ORDER[left.group] - GROUP_ORDER[right.group]
     || left.title.localeCompare(right.title)
   ));

@@ -1,6 +1,16 @@
 {
   "zdx": {
     "label": {
+      "development": {
+        "title": "Local development ({{total}})",
+        "watch": "Auto reload",
+        "auto": "Auto reload {{id}}",
+        "rebuild": "Rebuild",
+        "reload": "Reload artifacts",
+        "open": "Open folder",
+        "log": "Build log",
+        "details": "Build log for {{id}}"
+      },
       "theme": {
         "title": "Theme",
         "system": "System",
@@ -34,6 +44,15 @@
       "home": {
         "connect": "Connect",
         "open": "Open",
+        "palette": "Command palette",
+        "commands": "> Commands only",
+        "select": "Select",
+        "run": "Run",
+        "back": "Back",
+        "capture": "Take screenshot",
+        "scroll": "Scrolling screenshot",
+        "record": "Record screen",
+        "ocr": "Capture text",
         "quickSearch": "Search",
         "title": "Tools",
         "app": "App",
@@ -63,6 +82,7 @@
         "install": "Install",
         "update": "Update",
         "refresh": "Refresh",
+        "deleteData": "Permanently delete this tool’s private local data too",
         "remove": "Remove",
         "cancel": "Cancel",
         "other": "Other",
@@ -414,6 +434,7 @@
         "clipboard": "Clipboard",
         "screenshot": "Screenshot",
         "autostart": "Start at login",
+        "paletteShortcut": "Global command palette shortcut",
         "background": "Run in background",
         "clipboardFeature": "Clipboard",
         "screenshotFeature": "Screenshot",
@@ -469,10 +490,21 @@
       }
     },
     "text": {
+      "development": {
+        "errors": "{{total}} failed",
+        "failed": "Operation failed",
+        "empty": "Waiting for local plugins",
+        "building": "Building",
+        "checking": "Checking UI",
+        "ready": "Running",
+        "retained": "Update failed, previous version active",
+        "duration": "{{ms}} ms",
+        "loaded": "Last loaded {{time}}"
+      },
       "plugin": {
-        "disconnect": "Disabling {{name}} disconnects active sessions. Save your work first.",
-        "stop": "Active tasks in {{name}} may stop. Saved data will be kept.",
+        "stop": "Disabling {{name}} may stop tasks and disconnect sessions. Save your work first. Saved data will be kept.",
         "dirty": "Save pending edits in {{name}} before disabling it.",
+        "loadFailed": "Could not read the local plugin list. Try again.",
         "changeFailed": "Could not switch {{name}}. Check active tasks and try again.",
         "noMatch": "No matching plugins" },
       "app": {
@@ -601,6 +633,9 @@
       "system": {
         "trayIcon": "Shown in the menu bar at the top of the screen.",
         "autostart": "Start Pixo automatically when you sign in.",
+        "paletteShortcut": "Open Pixo from another app with Control + Option + K on macOS or Ctrl + Alt + K on Windows / Linux.",
+        "paletteFailed": "Could not set the global shortcut. Check for conflicts. The in-app palette is still available.",
+        "paletteWayland": "This global shortcut is unavailable on Wayland. Use the in-app palette.",
         "background": "Keep Pixo running after closing the window. On macOS, hide the Dock icon and use the menu bar to reopen or quit.",
         "clipboardFeature": "Records copied text, images, and files. Turning it off stops listening and marks the home card as off.",
         "screenshotFeature": "Captures and records the screen. Turning it off stops the shortcuts and marks the home card as off.",
@@ -629,20 +664,31 @@
           "loading": "Loading the plugin catalog.",
           "catalogFailed": "The plugin catalog could not be loaded. Installed tools still work.",
           "unavailable": "Installed, but it did not load.",
+          "integrityFailed": "Package or runtime file verification failed. Loading stopped. Refresh the list and download the package again.",
+          "signatureFailed": "Plugin signature verification failed. Check the release source and your app version.",
+          "approvalChanged": "The version, permissions or package changed. Refresh and review it again.",
+          "sandboxUnavailable": "The required isolation or permissions are unavailable on this system.",
+          "newAccess": "New permissions or programs",
+          "verified": "Publisher signature verified.",
+          "unsigned": "Unsigned package. Only the download checksum is checked.",
+          "isolated": "The interface and native process run in restricted environments.",
+          "trusted": "This tool can access files and the network with your user privileges. Continue only if you trust the publisher.",
+          "uiTimeout": "The tool took too long to load. Try again.",
           "uiFailed": "This tool's interface did not open.",
           "installFailed": "Install did not finish. The package address or checksum was rejected.",
           "downloading": "Downloaded {{percent}}%",
           "downloadingBytes": "Downloaded {{size}}",
+          "busy": "The tool is busy. Try again when the request finishes.",
+          "cleanupFailed": "The tool was removed, but some local data could not be deleted.",
           "removeFailed": "Remove did not finish.",
           "updateFailed": "The update did not finish.",
           "updateVersion": "{{current}} → {{latest}}",
-          "updateConfirm": "Update {{name}} to {{version}}.",
+          "updateConfirm": "Update {{name}} to {{version}}. Switching versions restarts the tool and may interrupt sessions and tasks. Save your work first.",
           "removeTitle": "Remove {{name}}",
-          "removeBody": "This unloads the tool and deletes its data and package on this computer. Installing it again downloads the package.",
+          "removeBody": "Removing the tool and its package keeps local data for reinstallation.",
           "process": "It will run {{names}}.",
           "loaded": "The package is on this computer. The tool's own interface opens from ui.js inside the package.",
           "permission": {
-            "ssh": "Use SSH",
             "dialog": "Choose and save files",
             "data": "Read and write its own data",
             "reveal": "Show a file in the file manager",
@@ -662,7 +708,7 @@
         "exportDone": "Saved to the file you chose.",
         "importDone": "Imported {{imported}}.",
         "importSkipped": "Skipped {{skipped}} duplicates.",
-        "importUnmatched": "{{unmatched}} had no matching SSH host.",
+        "importUnmatched": "{{unmatched}} had no matching host.",
         "importDropped": "{{dropped}} jump hosts were not connected.",
         "importEmpty": "The file had nothing new to import.",
         "importInvalid": "This file is not a host or connection list that can be imported.",
@@ -842,6 +888,7 @@
         "watermark": "Watermark text"
       },
       "home": {
+        "palette": "Search tools and records or type > for commands",
         "search": "Search records, images, hosts, or tools"
       }
     }

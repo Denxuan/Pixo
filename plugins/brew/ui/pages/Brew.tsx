@@ -1,4 +1,4 @@
-import WorkspaceMenu from "@/components/WorkspaceMenu";
+import { WorkspaceMenu } from "@pixo/plugin-sdk";
 import type { TFunction } from "i18next";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
@@ -17,16 +17,16 @@ import {
   brewUpgrade,
   brewUpgradeAll,
 } from "@plugins/brew/ui/api";
-import Page from "@/components/Page";
-import ToolState, { StatusDot } from "@/components/ToolState";
-import { useHostOs } from "@/hooks/useHostOs";
+import { Page } from "@pixo/plugin-sdk";
+import { ToolState, StatusDot } from "@pixo/plugin-sdk";
+import { useHostOs } from "@pixo/plugin-sdk";
 import type { BrewFilter, BrewPackage, BrewSearchHit, BrewView } from "@plugins/brew/ui/types";
 import { allowsKind, installedMatches } from "@plugins/brew/ui/list";
 import { ancestorKeys, branchKeys, dependencyTree, toTableRows, type BrewTableRow } from "@plugins/brew/ui/tree";
 import { brewErrorText } from "@plugins/brew/ui/message";
 import { packageBusy, packageKey, upgradingAll } from "@plugins/brew/ui/jobs";
-import { isDesktop } from "@/utils/desktop";
-import { confirmToolChange } from "@/utils/toolToggle";
+import { isDesktop } from "@pixo/plugin-sdk";
+import { confirmToolChange } from "@pixo/plugin-sdk";
 import { brewToggle } from "@plugins/brew/ui/toggle";
 
 export default function BrewPage() {

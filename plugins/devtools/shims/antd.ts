@@ -17,3 +17,4 @@ export const Tag = pick("Tag");
 export const Tooltip = pick("Tooltip");
 export const Typography = pick("Typography");
 export const theme = pick("theme");
+export const QRCode = pick("QRCode");

@@ -10,8 +10,8 @@ import { readFileBase64 } from "@plugins/notes/ui/image";
 import notesCss from "@plugins/notes/ui/notes.css?inline";
 import { normalizeNoteBody } from "@plugins/notes/ui/body";
 import { findInElement, revealHeadingIn, type EditorBridge } from "@plugins/notes/ui/find";
-import { useSettingsStore } from "@/stores/settings";
-import { isDarkTheme } from "@/utils/theme";
+import { useSettingsStore } from "@pixo/plugin-sdk";
+import { isDarkTheme } from "@pixo/plugin-sdk";
 
 function crepeLocale(t: (key: string) => string, placeholder: string) {
   return {

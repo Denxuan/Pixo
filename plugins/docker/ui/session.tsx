@@ -1,4 +1,4 @@
-import { SettingRow } from "@/components/SettingGroup";
+import { SettingRow } from "@pixo/plugin-sdk";
 
 export function DockerSession() {
   const { t } = useTranslation();

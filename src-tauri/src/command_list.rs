@@ -43,6 +43,7 @@ fn macos_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 
         crate::permissions::permissions_open,
         crate::system_settings::system_autostart_enabled,
         crate::system_settings::system_set_autostart,
+        crate::shortcut::system_palette_shortcut,
         crate::system_settings::system_set_background,
         crate::system_settings::system_check_update,
         crate::app_update::system_install_update,
@@ -50,8 +51,6 @@ fn macos_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 
         crate::diagnostics::system_log_tail,
         crate::diagnostics::system_reveal_log,
         crate::system_settings::system_data_profile,
-        crate::system_settings::system_export_bundle,
-        crate::system_settings::system_import_bundle,
         crate::screenshot::commands::screenshot_status,
         crate::screenshot::commands::screenshot_get_settings,
         crate::screenshot::commands::screenshot_update_settings,
@@ -131,8 +130,10 @@ fn macos_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 
         crate::plugin_host::plugin_updates,
         crate::plugin_host::plugin_call,
         crate::plugin_host::plugin_ui,
+        crate::plugin_host::plugin_development,
         crate::plugin_host::plugin_open_stream,
         crate::plugin_host::plugin_open_json,
+        crate::plugin_host::plugin_close_stream,
     ]
 }
 
@@ -171,6 +172,7 @@ fn shared_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync +
         crate::permissions::permissions_open,
         crate::system_settings::system_autostart_enabled,
         crate::system_settings::system_set_autostart,
+        crate::shortcut::system_palette_shortcut,
         crate::system_settings::system_set_background,
         crate::system_settings::system_check_update,
         crate::app_update::system_install_update,
@@ -178,8 +180,6 @@ fn shared_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync +
         crate::diagnostics::system_log_tail,
         crate::diagnostics::system_reveal_log,
         crate::system_settings::system_data_profile,
-        crate::system_settings::system_export_bundle,
-        crate::system_settings::system_import_bundle,
         crate::screenshot::commands::screenshot_status,
         crate::screenshot::commands::screenshot_get_settings,
         crate::screenshot::commands::screenshot_update_settings,
@@ -259,7 +259,9 @@ fn shared_commands() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync +
         crate::plugin_host::plugin_updates,
         crate::plugin_host::plugin_call,
         crate::plugin_host::plugin_ui,
+        crate::plugin_host::plugin_development,
         crate::plugin_host::plugin_open_stream,
         crate::plugin_host::plugin_open_json,
+        crate::plugin_host::plugin_close_stream,
     ]
 }

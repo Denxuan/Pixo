@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { SAVE_REQUEST_SHORTCUT } from "@plugins/api/ui/saveShortcut";
-import { eventMatchesShortcut, formatShortcut } from "@/utils/shortcut";
+import { eventMatchesShortcut, formatShortcut } from "@pixo/plugin-sdk";
 
 const save = { code: "KeyS", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
 

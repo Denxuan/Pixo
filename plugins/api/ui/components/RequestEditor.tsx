@@ -1,5 +1,5 @@
 import { ClearOutlined, FolderOpenOutlined, SaveOutlined, SendOutlined, StopOutlined } from "@ant-design/icons";
-import { formatShortcut, isApplePlatform } from "@/utils/shortcut";
+import { formatShortcut, isApplePlatform } from "@pixo/plugin-sdk";
 
 import { apiPickFile } from "@plugins/api/ui/api";
 import { SAVE_REQUEST_SHORTCUT } from "@plugins/api/ui/saveShortcut";

@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
-import { SshRequestError, sshHostForwardDelete, sshHostForwardSave, sshHostForwards } from "@/api/ssh";
-import type { SshForwardKind, SshSavedForward } from "@/types/ssh";
-import { sshErrorText } from "@/utils/sshMessage";
+import { SshRequestError, sshHostForwardDelete, sshHostForwardSave, sshHostForwards } from "@plugins/ssh/ui/api";
+import type { SshForwardKind, SshSavedForward } from "@plugins/ssh/ui/types";
+import { sshErrorText } from "@plugins/ssh/ui/lib/sshMessage";
 
 export default function HostForwards({ hostId }: { hostId: number }) {
   const { t } = useTranslation();

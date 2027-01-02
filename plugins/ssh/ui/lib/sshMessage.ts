@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { SshRequestError } from "@/api/ssh";
+import type { SshRequestError } from "@plugins/ssh/ui/api";
 
 type Translate = TFunction;
 

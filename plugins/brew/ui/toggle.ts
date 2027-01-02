@@ -1,4 +1,4 @@
-import type { ToolToggleCopy } from "@/utils/toolToggle";
+import type { ToolToggleCopy } from "@pixo/plugin-sdk";
 
 export const brewToggle: ToolToggleCopy = {
   enableTitle: "zdx.text.brew.enableTitle",

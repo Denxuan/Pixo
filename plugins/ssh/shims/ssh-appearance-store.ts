@@ -1,6 +1,6 @@
 import { externals } from "./externals";
 
-type AppearanceStore = typeof import("@/stores/sshAppearance").useSshAppearanceStore;
+type AppearanceStore = typeof import("@plugins/ssh/ui/lib/sshAppearanceStore").useSshAppearanceStore;
 
 export const useSshAppearanceStore = new Proxy((() => undefined) as unknown as AppearanceStore, {
   apply(_target, thisArg, args: unknown[]) {

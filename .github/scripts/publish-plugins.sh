@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Only the signing process needs the private key. Do not pass it to gh.
+signing_key=${PIXO_PLUGIN_SIGNING_KEY:-}
+unset PIXO_PLUGIN_SIGNING_KEY
+
 here=$(cd "$(dirname "$0")" && pwd)
 plugin=${PLUGIN:?}
 repo=${GITHUB_REPOSITORY:-Denxuan/Pixo}
@@ -43,7 +47,7 @@ else
   exit 1
 fi
 
-node "$here/package-plugins.mjs" release \
+PIXO_PLUGIN_SIGNING_KEY="$signing_key" node "$here/package-plugins.mjs" release \
   --repo "$repo" \
   --plugin "$plugin" \
   --previous previous/plugins.json \
@@ -53,6 +57,7 @@ node "$here/package-plugins.mjs" release \
   --upload-list upload.txt \
   --delete-list delete.txt
 
+unset signing_key
 upload=(plugins.json)
 while IFS= read -r name; do
   [ -n "$name" ] || continue

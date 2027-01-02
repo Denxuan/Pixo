@@ -1,8 +1,8 @@
-import { SshRequestError, sshForgetKey, sshGenerateKey, sshPickKey, sshProbe, sshSaveHost } from "@/api/ssh";
+import { SshRequestError, sshForgetKey, sshGenerateKey, sshPickKey, sshProbe, sshSaveHost } from "@plugins/ssh/ui/api";
 import HostForwards from "./HostForwards";
-import type { SshAuth, SshHost, SshHostDraft } from "@/types/ssh";
-import { isSshAuth } from "@/types/ssh";
-import { sshErrorText } from "@/utils/sshMessage";
+import type { SshAuth, SshHost, SshHostDraft } from "@plugins/ssh/ui/types";
+import { isSshAuth } from "@plugins/ssh/ui/types";
+import { sshErrorText } from "@plugins/ssh/ui/lib/sshMessage";
 
 type FormValues = {
   name: string;

@@ -9,7 +9,14 @@ permissions:
   contents: read
 
 jobs:
+  plugin-acceptance:
+    uses: ./.github/workflows/plugin-hot-reload.yml
+    with:
+      stress: true
+
   build:
+    env:
+      PIXO_PLUGIN_PUBLIC_KEY: ${{ vars.PIXO_PLUGIN_PUBLIC_KEY }}
     strategy:
       fail-fast: false
       matrix:
@@ -155,7 +162,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, plugin-acceptance]
     runs-on: ubuntu-latest
     permissions:
       contents: write

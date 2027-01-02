@@ -398,6 +398,9 @@
           "config_unreadable": "The SSH config could not be read.",
           "transfer_failed": "This file was not fully transferred.",
           "desktop_only": "SSH is available in the Pixo desktop app.",
+          "worker_exited": "The tool process exited. Reload the tool.",
+          "queue_full": "The tool is handling too many requests. Try again later.",
+          "execution_failed": "The tool returned an invalid result.",
           "unknown": "The action did not finish. Try again."
         }
       },

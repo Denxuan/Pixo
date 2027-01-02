@@ -3,7 +3,7 @@ import en from "@plugins/docker/ui/lang/en.json";
 import { dockerSetEnabled, dockerStatus } from "@plugins/docker/ui/api";
 import DockerPage from "@plugins/docker/ui/pages/Docker";
 import { dockerToggle } from "@plugins/docker/ui/toggle";
-import type { PixoPlugin } from "@/plugins/types";
+import type { PixoPlugin } from "@pixo/plugin-sdk";
 
 export const dockerPlugin: PixoPlugin = {
   id: "docker",

@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@pixo/plugin-sdk": ["../plugin-sdk/index.ts"],
+      "@/*": ["../src/*"],
+      "@plugins/*": ["./*"]
+    }
+  },
+  "include": ["../src/types/**/*.d.ts", "*/**/*.ts", "*/**/*.tsx"],
+  "exclude": ["*/vite.config.ts", "*/target", "*/node_modules"]
+}

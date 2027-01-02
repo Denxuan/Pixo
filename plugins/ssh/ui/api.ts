@@ -1,8 +1,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-import type { SshConfigPreview, SshForward, SshHost, SshHostDraft, SshRemoteListing, SshSavedForward, SshSessionEvent, SshSnippet, SshStatus, TrustedHost } from "@/types/ssh";
-import type { SshTransferEvent } from "@/utils/sshTransfer";
-import { isDesktop } from "@/utils/desktop";
+import type { SshConfigPreview, SshForward, SshHost, SshHostDraft, SshRemoteListing, SshSavedForward, SshSessionEvent, SshSnippet, SshStatus, TrustedHost } from "@plugins/ssh/ui/types";
+import type { SshTransferEvent } from "@plugins/ssh/ui/lib/sshTransfer";
+import { isDesktop } from "@pixo/plugin-sdk";
 
 export class SshRequestError extends Error {
   readonly code: string;
@@ -47,11 +47,11 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 }
 
 async function openRaw(channel: Channel<unknown>) {
-  return invoke<number>("plugin_open_stream", { channel });
+  return invoke<number>("plugin_open_stream", { id: "ssh", channel });
 }
 
 async function openJson<T>(channel: Channel<T>) {
-  return invoke<number>("plugin_open_json", { channel });
+  return invoke<number>("plugin_open_json", { id: "ssh", channel });
 }
 
 export const sshStatus = () => call<SshStatus>("ssh.status");

@@ -1,4 +1,4 @@
-import { sshTerminalShortcut } from "@/utils/sshTerminalKey";
+import { sshTerminalShortcut } from "@plugins/ssh/ui/lib/sshTerminalKey";
 import { expect, test } from "vitest";
 
 const down = { type: "keydown", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };

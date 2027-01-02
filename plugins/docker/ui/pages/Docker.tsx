@@ -3,19 +3,19 @@ import { listen } from "@tauri-apps/api/event";
 
 import { DockerRequestError, dockerAnswer, dockerConnect, dockerDeleteEndpoint, dockerDisconnect, dockerEndpoints, dockerHostKeyDecide, dockerHosts, dockerRenew, dockerSetEnabled, dockerStatus, dockerSummary } from "@plugins/docker/ui/api";
 import { sshStatus } from "@plugins/docker/shims/ssh";
-import Page from "@/components/Page";
-import ToolState from "@/components/ToolState";
-import { SettingGroup, SettingRow } from "@/components/SettingGroup";
+import { Page } from "@pixo/plugin-sdk";
+import { ToolState } from "@pixo/plugin-sdk";
+import { SettingGroup, SettingRow } from "@pixo/plugin-sdk";
 import ConnectPrompt, { type DockerDecision } from "@plugins/docker/ui/components/ConnectPrompt";
 import EndpointForm from "@plugins/docker/ui/components/EndpointForm";
 import EndpointList from "@plugins/docker/ui/components/EndpointList";
 import ImportContexts from "@plugins/docker/ui/components/ImportContexts";
 import ResourcePanel from "@plugins/docker/ui/components/ResourcePanel";
 import DockerSettingsPage from "@plugins/docker/ui/pages/DockerSettings";
-import { confirmToolChange } from "@/utils/toolToggle";
+import { confirmToolChange } from "@pixo/plugin-sdk";
 import { dockerToggle } from "@plugins/docker/ui/toggle";
 import type { DockerConnectEvent, DockerEndpoint, DockerHost, EngineSummary } from "@plugins/docker/ui/types";
-import { isDesktop } from "@/utils/desktop";
+import { isDesktop } from "@pixo/plugin-sdk";
 import { dockerErrorText } from "@plugins/docker/ui/message";
 
 export default function DockerPage() {

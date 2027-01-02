@@ -6,9 +6,9 @@ export type PixoExternals = {
   useTranslation: typeof import("react-i18next").useTranslation;
   useLocation: typeof import("react-router").useLocation;
   useNavigate: typeof import("react-router").useNavigate;
-  Page: typeof import("@/components/Page").default;
-  ToolState: typeof import("@/components/ToolState").default;
-  StatusDot: typeof import("@/components/ToolState").StatusDot;
+  Page: typeof import("@pixo/plugin-sdk").Page;
+  ToolState: typeof import("@pixo/plugin-sdk").ToolState;
+  StatusDot: typeof import("@pixo/plugin-sdk").StatusDot;
   listen: (event: string, handler: (payload: unknown) => void) => Promise<() => void>;
   openUrl: (url: string) => Promise<void>;
 };

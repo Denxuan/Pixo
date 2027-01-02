@@ -14,7 +14,7 @@ import {
   type SshPalette,
   type SshPaletteKey,
   type SshThemeId,
-} from "@/utils/sshAppearance";
+} from "@plugins/ssh/ui/lib/sshAppearance";
 
 type SshAppearanceState = {
   themeId: SshThemeId;
