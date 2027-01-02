@@ -56,6 +56,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libwayland-dev libxkbcommon-dev libssl-dev libfuse2 libpipewire-0.3-dev libasound2-dev libgbm-dev libdrm-dev libegl1-mesa-dev
+      - name: Load Ubuntu's Bubblewrap user namespace profile
+        if: runner.os == 'Linux'
+        run: |
+          if [ -f /etc/apparmor.d/bwrap ]; then
+            sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          fi
+          /usr/bin/bwrap --unshare-all --die-with-parent --cap-drop ALL --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 -- /usr/bin/true
       - run: pnpm install --frozen-lockfile
       - name: Compile integration host
         id: build

@@ -3,7 +3,10 @@
 use std::{
     fs::{self, File},
     io::{self, Write},
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    os::windows::{
+        ffi::OsStrExt,
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    },
     path::Path,
 };
 use windows::{
@@ -194,13 +197,19 @@ fn stage_and_launch(
 
 fn launch(dir: &Path, exe: &Path, dll: &Path, argument: &str) -> io::Result<(Process, File, File)> {
     let name = HSTRING::from(format!("Pixo.Worker.{:?}", GUID::new()?));
-    let sid = Sid(unsafe { CreateAppContainerProfile(&name, &name, &name, None)? });
+    let sid = Sid(
+        unsafe { CreateAppContainerProfile(&name, &name, &name, None) }
+            .map_err(|e| io::Error::other(format!("CreateAppContainerProfile: {e}")))?,
+    );
     let profile = Profile(name);
     for path in [dir, exe, dll] {
-        grant_read(path, sid.0)?;
+        grant_read(path, sid.0).map_err(|e| io::Error::other(format!("grant read access: {e}")))?;
     }
     let (stdin, input) = pipe()?;
     let (output, stdout) = pipe()?;
+    #[cfg(test)]
+    let stderr = stdout.try_clone()?;
+    #[cfg(not(test))]
     let stderr = File::options().write(true).open("NUL")?;
     let inherited = [raw(&stdin), raw(&stdout), raw(&stderr)];
     let mut root = [0u16; 32768];
@@ -208,9 +217,27 @@ fn launch(dir: &Path, exe: &Path, dll: &Path, argument: &str) -> io::Result<(Pro
     if len == 0 || len >= root.len() {
         return Err(io::Error::last_os_error());
     }
-    let mut env: Vec<_> = "PIXO_RESTRICTED=1\0SystemRoot=".encode_utf16().collect();
+    // AppContainer startup uses profile paths to redirect per-user storage.
+    // Pass only standard directory variables, never PATH or host credentials.
+    let mut env = Vec::new();
+    let directory = |env: &mut Vec<u16>, key: &str| {
+        if let Some(path) = std::env::var_os(key) {
+            env.extend(key.encode_utf16());
+            env.push(b'=' as u16);
+            env.extend(path.encode_wide());
+            env.push(0);
+        }
+    };
+    for key in ["APPDATA", "LOCALAPPDATA"] {
+        directory(&mut env, key);
+    }
+    env.extend("PIXO_RESTRICTED=1\0SystemRoot=".encode_utf16());
     env.extend_from_slice(&root[..len]);
-    env.extend([0, 0]);
+    env.push(0);
+    for key in ["TEMP", "TMP", "USERPROFILE"] {
+        directory(&mut env, key);
+    }
+    env.push(0);
     let exe = HSTRING::from(exe.as_os_str());
     let dir = HSTRING::from(dir.as_os_str());
     let mut cmd = vec![34u16];
@@ -297,7 +324,8 @@ fn launch(dir: &Path, exe: &Path, dll: &Path, argument: &str) -> io::Result<(Pro
             &dir,
             &startup.StartupInfo,
             &mut pi,
-        )?;
+        )
+        .map_err(|e| io::Error::other(format!("CreateProcessW: {e}")))?;
         let _thread = OwnedHandle::from_raw_handle(pi.hThread.0);
         Ok((
             Process {
